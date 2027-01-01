@@ -38,6 +38,7 @@ mod view;
 #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
 mod walkthrough;
 mod weather;
+mod world_tools;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use menus::mode_select;
@@ -97,6 +98,7 @@ pub struct Desktop {
     #[cfg(not(target_arch = "wasm32"))]
     save_as: Option<files::SaveAs>,
     rename: Option<(usize, String)>,
+    tools: world_tools::Tools,
     confirm_delete: bool,
     journal: journal::Journal,
     feedback: Option<(Instant, String)>,
@@ -246,6 +248,7 @@ impl Desktop {
             #[cfg(not(target_arch = "wasm32"))]
             save_as: None,
             rename: None,
+            tools: Default::default(),
             confirm_delete: false,
             journal: Default::default(),
             feedback: None,
@@ -571,6 +574,8 @@ impl eframe::App for Desktop {
     }
 
     fn on_exit(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.tools.finish_disk_operation();
         #[cfg(not(target_arch = "wasm32"))]
         self.detach_guests();
         self.finish_local_rest();

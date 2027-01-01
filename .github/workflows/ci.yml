@@ -159,7 +159,8 @@ jobs:
         run: |
           cargo test --locked --workspace --lib --bin rustcraft-native --test weapon_use --features rustcraft-native/item-studio -- \
             game_app::input:: game_app::gamepad:: online:: lan_timeout_guidance hotbar transfer ::chat:: ::commands:: \
-            block:: detour ::sharing:: sleep sword physics:: crafting:: movement:: protocol::
+            block:: detour ::sharing:: sleep sword physics:: crafting:: movement:: protocol:: \
+            registry::tests:: migration:: save::every_saved_state realm::checkpoint::tests:: recovery::tests:: slots::upgrade::
 
   workspace:
     name: Check Windows workspace

@@ -97,6 +97,23 @@ fn main() -> Result<(), Box<dyn Error>> {
     if args.first().is_some_and(|arg| arg == "--item-studio") {
         return renderer::studio::run(&args[1..]);
     }
+    if args.first().is_some_and(|arg| arg == "--slot") {
+        let [_, action, folder, rest @ ..] = args.as_slice() else {
+            return Err("Use --slot ACTION WORLD [NEW_DESTINATION]".into());
+        };
+        if rest.len() > 1 {
+            return Err("Expected a single destination".into());
+        }
+        println!(
+            "{}",
+            slots::Slot::maintain(
+                action.to_str().ok_or("Invalid action")?,
+                std::path::Path::new(folder),
+                rest.first().map(std::path::Path::new)
+            )?
+        );
+        return Ok(());
+    }
     let mut connect = None;
     let benchmark_path = match args.as_slice() {
         [arg, path] => benchmark::Route::parse(arg).map(|route| (PathBuf::from(path), route)),

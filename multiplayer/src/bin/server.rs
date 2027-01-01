@@ -1,7 +1,7 @@
 mod admin;
 use anyhow::{Context, Result, ensure};
 use clap::{CommandFactory, FromArgMatches, Parser, ValueEnum, parser::ValueSource};
-use rustcraft_net::host::{BrowserConfig, Config, RunningHost, StartupPermissions};
+use rustcraft_net::host::{BrowserConfig, Config, Invitation, RunningHost, StartupPermissions};
 use std::{
     io::BufRead,
     net::SocketAddr,
@@ -81,6 +81,9 @@ struct Options {
     seed: String,
     #[arg(long, env = "RUSTCRAFT_WORLD", default_value = "world")]
     world: PathBuf,
+    /// Check a stopped checkpoint without play. Only upgrade writes a new root.
+    #[arg(long, value_enum, conflicts_with_all = ["backup_to", "restore_from", "health_check"])]
+    world_action: Option<rustcraft_net::WorldAction>,
     /// Export a stopped world into a new backup folder and exit.
     #[arg(long, conflicts_with_all = ["restore_from", "health_check"])]
     backup_to: Option<PathBuf>,
@@ -170,7 +173,7 @@ impl Options {
         Ok(Some(web))
     }
 
-    fn join_code(&self) -> Result<(String, bool)> {
+    fn join_code(&self) -> Result<(String, Invitation)> {
         let access = if self.private {
             Some(Access::Private)
         } else if self.public {
@@ -191,20 +194,17 @@ impl Options {
                 !code.is_empty(),
                 "Choose --private or provide a nonempty join code"
             );
-            return Ok((code, false));
+            return Ok((code, Invitation::Configured));
         }
         if access == Some(Access::Private) {
-            return Ok((
-                rustcraft_net::identity::private_join_code(&self.world)?,
-                true,
-            ));
+            return Ok((String::new(), Invitation::WorldFile));
         }
         ensure!(
             (self.bind.ip().is_loopback() && self.web.0.is_none_or(|addr| addr.ip().is_loopback()))
                 || access == Some(Access::Public),
             "Choose --private, set RUSTCRAFT_JOIN_CODE or explicitly allow open access with --public"
         );
-        Ok((String::new(), false))
+        Ok((String::new(), Invitation::Configured))
     }
 }
 async fn quit(host: &RunningHost) {
@@ -299,6 +299,10 @@ fn print_settings(host: &RunningHost, matches: &clap::ArgMatches, capacity: u32)
 async fn main() -> Result<()> {
     let matches = Options::command().get_matches();
     let o = Options::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
+    if let Some(action) = o.world_action {
+        println!("{}", rustcraft_net::world_action(&o.world, action)?);
+        return Ok(());
+    }
     if let Some(path) = o.backup_to {
         rustcraft_net::backup_world(&o.world, &path)?;
         println!("Backup verified. Keep the backup private. It includes the server identity.");
@@ -312,8 +316,12 @@ async fn main() -> Result<()> {
     if o.health_check {
         return rustcraft_net::client::check_local(o.bind, &o.world).await;
     }
+    ensure!(
+        !o.world.join("rustcraft-backup.json").try_exists()?,
+        "Restore this backup to a fresh world folder before starting a server."
+    );
     let browser = o.browser()?;
-    let (code, generated) = o.join_code()?;
+    let (code, invitation) = o.join_code()?;
     let services =
         admin::Services::bind(o.query.0, o.rcon.0, o.rcon_password_file.as_deref()).await?;
     let mode = if o.creative {
@@ -357,6 +365,7 @@ async fn main() -> Result<()> {
             operators: o.operator_keys.into_iter().collect(),
             banned: o.banned_keys.into_iter().collect(),
         },
+        invitation,
     )
     .await?;
     println!(
@@ -372,7 +381,7 @@ async fn main() -> Result<()> {
         }
     }
     print_settings(&host, &matches, o.capacity);
-    if generated {
+    if invitation == Invitation::WorldFile {
         println!("Private game. Read the join-code file in the world folder to invite players.");
     }
     println!("Type help for server commands. Type stop to save and shut down.");

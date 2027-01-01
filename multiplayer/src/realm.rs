@@ -506,16 +506,38 @@ impl<S> Simulation<S> {
         self.online.len() as u32
     }
     pub fn join(&mut self, id: Id, name: String, capacity: u32) -> Result<(Arrival, Baseline)> {
+        // Keep the original local owner where possible. Two different
+        // player records can share a prefix, including after an import.
+        let preferred = u64::from_le_bytes(id[..8].try_into().unwrap()).max(1);
+        self.join_with_owner(id, name, capacity, preferred)
+    }
+
+    fn join_with_owner(
+        &mut self,
+        id: Id,
+        name: String,
+        capacity: u32,
+        preferred: u64,
+    ) -> Result<(Arrival, Baseline)> {
         ensure!(self.count() < capacity, "Host is full");
         ensure!(!self.online.contains_key(&id), "Player already connected");
         ensure!(
             self.offline.contains_key(&id) || self.offline.len() + self.online.len() < 65536,
             "Saved player limit reached"
         );
+        let current = self.explorers.get(&id).map_or(0, |actor| actor.owner);
+        let owner = if current != 0 {
+            current
+        } else if self.explorers.values().any(|p| p.owner == preferred) {
+            let used: BTreeSet<_> = self.explorers.values().map(|p| p.owner).collect();
+            (1..=used.len() as u64 + 1)
+                .find(|n| !used.contains(n))
+                .expect("more candidates than saved owners")
+        } else {
+            preferred
+        };
         let actor = self.explorers.entry(id).or_default();
-        if actor.owner == 0 {
-            actor.owner = u64::from_le_bytes(id[..8].try_into().unwrap()).max(1);
-        }
+        actor.owner = owner;
         actor.mode = self.mode;
         actor.journey.home_emeralds = self.layers[&Dimension::Overworld]
             .world

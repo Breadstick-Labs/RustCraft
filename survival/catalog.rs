@@ -52,8 +52,11 @@ pub(super) fn compile(out: &Path, limits: &BTreeMap<u16, u8>) {
         }
     }
     assert!(!palette.is_empty());
+    // Include non-menu forms. Their keys still identify items on disk and on the wire.
+    let variants: Vec<_> = stacks.iter().map(|(&k, &v)| (k, v)).collect();
     let data = format!(
-        "pub const PALETTE: &[(u16,u16)] = &{palette:?};\n\
+        "pub const VARIANTS: &[(&str, (u16,u16))] = &{variants:?};\n\
+         pub const PALETTE: &[(u16,u16)] = &{palette:?};\n\
          const KEYS: &[&str] = &{keys:?};\n\
          pub(crate) fn variant_key(id: u16, meta: u64) -> Option<&'static str> {{\n\
          match (id,meta) {{\n{identity}_ => None }}\n}}\n\

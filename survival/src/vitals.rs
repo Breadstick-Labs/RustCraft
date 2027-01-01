@@ -86,6 +86,15 @@ impl<'de> Deserialize<'de> for Vitals {
             }
             return Ok(saved);
         }
+        Ok(Self::from(PositionalVitals::deserialize(d)?))
+    }
+}
+
+// Both Postcard v2 and the compact network view carry these nine values.
+// The save adapter keeps the tuple even if live vitals later grow.
+pub(crate) type PositionalVitals = (u8, u8, f32, f32, i16, u16, u8, u8, u8);
+impl From<PositionalVitals> for Vitals {
+    fn from(values: PositionalVitals) -> Self {
         let (
             health,
             food,
@@ -96,8 +105,8 @@ impl<'de> Deserialize<'de> for Vitals {
             food_timer,
             hurt_ticks,
             last_hit,
-        ) = Deserialize::deserialize(d)?;
-        Ok(Self {
+        ) = values;
+        Self {
             health,
             food,
             saturation,
@@ -108,7 +117,7 @@ impl<'de> Deserialize<'de> for Vitals {
             hurt_ticks,
             last_hit,
             ..Self::default()
-        })
+        }
     }
 }
 

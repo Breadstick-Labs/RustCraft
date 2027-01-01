@@ -19,7 +19,7 @@ use crate::{
     operators::{Action, Id, Operators},
     realm::Realm,
 };
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 
 use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer};
 use sha2::{Digest, Sha256};
@@ -45,6 +45,13 @@ pub struct Config {
     pub capacity: u32,
     pub code: String,
     pub lan: bool,
+}
+
+/// Provision saved invitations only after validating and locking the world.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Invitation {
+    Configured,
+    WorldFile,
 }
 
 // Tokio grants queued readers the lock before their tasks run again.
@@ -197,17 +204,19 @@ impl RunningHost {
             rules,
             web.map(BrowserConfig::new),
             Default::default(),
+            Invitation::Configured,
         )
         .await
     }
 
     pub async fn start_with_permissions(
-        cfg: Config,
+        mut cfg: Config,
         mode: rustcraft_survival::progress::Mode,
         structures: bool,
         rules: RuleOptions,
         web: Option<BrowserConfig>,
         permissions: StartupPermissions,
+        invitation: Invitation,
     ) -> Result<Self> {
         let listener = match web {
             Some(web) => Some((tokio::net::TcpListener::bind(web.address).await?, web)),
@@ -247,13 +256,22 @@ impl RunningHost {
         )?;
         realm.configure(rules);
         let settings = realm.settings();
-        let keys = HostKey::open(&cfg.folder)?;
+        let keys = if settings.resumed {
+            HostKey::load(&cfg.folder)
+                .context("Missing or damaged host identity. Restore the original host.key.")?
+        } else {
+            HostKey::open(&cfg.folder)?
+        };
+        let operators = Operators::open(&cfg.folder, permissions)?;
+        if invitation == Invitation::WorldFile {
+            cfg.code = crate::identity::private_join_code(&cfg.folder)?;
+        }
         let fingerprint = Sha256::digest(&keys.cert).into();
         let endpoint = endpoint(cfg.bind, keys.cert, keys.key, cfg.capacity)?;
         let address = endpoint.local_addr()?;
         let game = GameHost::new(
             realm,
-            Operators::open(&cfg.folder, permissions)?,
+            operators,
             session::Admissions::private(cfg.capacity, cfg.code.clone()),
         );
         let occupancy = Arc::new(AtomicU32::new(0));
@@ -348,11 +366,9 @@ impl WorldTask {
                         ticks += 1;
                         if saving.as_ref().is_some_and(JoinHandle::is_finished)
                             && let Some(job) = saving.take()
+                            && let Err(e) = job.await?
                         {
-                            match job.await? {
-                                Ok(()) => state.realm.committed(),
-                                Err(e) => eprintln!("Autosave failed: {e}"),
-                            }
+                            eprintln!("Autosave failed: {e}");
                         }
                         #[cfg(test)]
                         let mut capture = None;
@@ -421,9 +437,9 @@ impl WorldTask {
             }
             tasks.shutdown().await;
             if let Some(job) = saving
-                && job.await?.is_ok()
+                && let Err(e) = job.await?
             {
-                state.write().await.realm.committed();
+                eprintln!("Autosave failed: {e}");
             }
             let checkpoint = {
                 let mut state = state.write().await;

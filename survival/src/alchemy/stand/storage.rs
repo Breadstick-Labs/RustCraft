@@ -8,8 +8,10 @@ use serde::{Deserializer, Serializer, de::Error};
 #[serde(deny_unknown_fields)]
 struct Contents {
     bottles: [Option<Stack>; 3],
+    #[serde(deserialize_with = "Option::deserialize")]
     ingredient: Option<Stack>,
     remaining: u16,
+    #[serde(deserialize_with = "Option::deserialize")]
     active_ingredient: Option<u16>,
 }
 

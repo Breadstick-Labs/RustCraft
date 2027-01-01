@@ -986,14 +986,24 @@ fn chicken_jockey_scene_round_trips_two_observers_and_one_host_restart() -> Resu
             }
         }
     }
-    game.layers
-        .get_mut(&Dimension::Overworld)
-        .unwrap()
-        .life
-        .entities
-        .retain(|e| e.id != rider);
-    game.checkpoint().write()?;
+    let index = dir.path().join("level.rcnet");
+    let intact = std::fs::read(&index)?;
+    let life = &mut game.layers.get_mut(&Dimension::Overworld).unwrap().life;
+    life.entities.retain(|e| e.id != rider);
+    let broken = serde_json::to_value(&*life)?;
+    assert!(game.checkpoint().write().is_err());
     drop(game);
+    assert_eq!(std::fs::read(&index)?, intact);
+    let saved = Realm::open(dir.path(), "intact", None)?;
+    assert!(saved.layers[&Dimension::Overworld].life.valid_horses());
+    drop(saved);
+
+    // Corrupt the stored relationship independently of the guarded writer.
+    let mut root: serde_json::Value = serde_json::from_slice(&intact[1..])?;
+    root["life"] = broken;
+    let mut damaged = vec![intact[0]];
+    serde_json::to_writer(&mut damaged, &root)?;
+    std::fs::write(&index, damaged)?;
     assert!(Realm::open(dir.path(), "broken", None).is_err());
     Ok(())
 }

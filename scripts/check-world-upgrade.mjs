@@ -9,9 +9,14 @@ import { dirname, join } from 'node:path'
 // The optional fifth argument selects the expected format and Overworld generator.
 // Preserve the 1.1.1 default used in the 1.2 release instructions.
 const releases = new Map([['1.1', [1, 2]], ['1.2', [2, 6]], ['1.3', [2, 7]], ['1.4', [2, 9]]])
+// The 1.5 family switched to tall regional dimensions. Fields replaced
+// Watersheds for newly created worlds in 1.5.3, never for existing ones.
+for (let patch = 0; patch <= 5; patch++) {
+  releases.set(`1.5.${patch}`, [3, patch < 3 ? 47 : 54])
+}
 const from = process.argv[6] ?? '1.1'
 if (![6, 7].includes(process.argv.length) || !releases.has(from)) {
-  throw new Error('Pass old server, old check_server, new server, new check_server and optionally 1.1, 1.2, 1.3 or 1.4')
+  throw new Error('Pass old server, old check_server, new server, new check_server and optionally 1.1, 1.2, 1.3, 1.4 or an exact 1.5.0–1.5.5 patch')
 }
 const [format, overworld] = releases.get(from)
 const [previous, oldClient, current, newClient] = process.argv.slice(2, 6).map(p => realpathSync(p))
@@ -72,13 +77,18 @@ function terrain(world) {
 try {
   const address = await session(previous, original, 'play')
   const checkpoint = readFileSync(join(original, 'level.rcnet'))
+  for (const mode of ['inspect', 'dry-run', 'verify']) {
+    run(current, ['--world', original, '--world-action', mode])
+    assert.deepEqual(readFileSync(join(original, 'level.rcnet')), checkpoint)
+  }
   run(current, ['--world', original, '--backup-to', backup])
   run(current, ['--world', restored, '--restore-from', backup])
   for (const name of ['level.rcnet', 'host.key', 'join-code']) {
     assert(readFileSync(join(original, name)).equals(readFileSync(join(restored, name))), name)
   }
   await session(current, restored, 'restore', address)
-  const generators = [overworld, 3, 4].sort((a, b) => a - b)
+  const generators = (format === 3 ? [overworld, 50, 52] : [overworld, 3, 4]).sort((a, b) => a - b)
+  const upgradedFormat = Math.max(format, 2)
   let step = 0
   const verify = (world, expected) => {
     // The stopped server may retain a previous generation. Export only the
@@ -89,12 +99,29 @@ try {
     assert.deepEqual(rows, generators.map(id => [expected, id]))
   }
   verify(original, format)
-  verify(restored, 2)
+  verify(restored, upgradedFormat)
   await session(current, restored, 'restore', address)
-  verify(restored, 2)
-  assert(checkpoint.equals(readFileSync(join(original, 'level.rcnet'))))
-  await session(previous, original, 'restore', address)
-  verify(original, format)
+  verify(restored, upgradedFormat)
+  const currentIndex = readFileSync(join(restored, 'level.rcnet'))
+  assert.equal(currentIndex[0], 4)
+  run(current, ['--world', restored, '--world-action', 'upgrade'])
+  assert.deepEqual(readFileSync(join(restored, 'level.rcnet')), currentIndex)
+
+  // An actual older binary must reject the new envelope before it can tick.
+  const rejected = spawnSync(previous, ['--world', restored, '--bind', '127.0.0.1:0', '--no-lan'],
+    { ...options, timeout: 15000 })
+  if (rejected.error) throw rejected.error
+  assert.notEqual(rejected.status, 0)
+  assert.match(String(rejected.stderr), /checkpoint|unsupported|world format/i)
+  assert.deepEqual(readFileSync(join(restored, 'level.rcnet')), currentIndex)
+  const recoveries = readdirSync(restored).filter(name => name.startsWith('before-upgrade-'))
+  assert.equal(recoveries.length, 1)
+  const recovered = join(folder, 'recovered')
+  run(current, ['--world', recovered, '--restore-from', join(restored, recoveries[0])])
+  assert.deepEqual(readFileSync(join(recovered, 'level.rcnet')), checkpoint)
+  assert.deepEqual(readFileSync(join(original, 'level.rcnet')), checkpoint)
+  await session(previous, recovered, 'restore', address)
+  verify(recovered, format)
   console.log('Both profiles resumed after restore, restart and rollback from ' + from + '. All three generators matched.')
 } finally {
   temp.remove()

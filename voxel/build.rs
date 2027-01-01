@@ -3,6 +3,7 @@ use std::{env, fmt::Write, fs, path::PathBuf};
 
 fn main() {
     write_boards();
+    write_saved_states();
     println!("cargo:rerun-if-changed=garden.csv");
     let data = fs::read_to_string("garden.csv").expect("read garden materials");
     let mut lines = data.lines();
@@ -222,4 +223,28 @@ fn write_boards() {
         out,
     )
     .unwrap();
+}
+
+// The row number in this table is the RCVOXEL state number. Extend the
+// table at the end. Never derive old IDs from today's enum discriminants.
+fn write_saved_states() {
+    const FILE: &str = "registry/states-v1.txt";
+    println!("cargo:rerun-if-changed={FILE}");
+    let source = fs::read_to_string(FILE).expect("read saved state registry");
+    let mut names = std::collections::BTreeSet::new();
+    let mut table = String::from("const BY_ID: &[Block] = &[");
+    for name in source.lines() {
+        assert!(
+            !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'),
+            "invalid saved state key {name}"
+        );
+        assert!(names.insert(name), "duplicate saved state {name}");
+        writeln!(table, "Block::{name},").unwrap();
+    }
+    table.push_str("];");
+    fs::write(
+        PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("saved_states.rs"),
+        table,
+    )
+    .expect("write saved state registry");
 }

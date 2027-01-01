@@ -15,7 +15,13 @@ pub use movement::{TICK_DURATION, frame_ticks};
 mod operators;
 mod realm;
 #[cfg(not(target_arch = "wasm32"))]
-pub use realm::checkpoint::backup::{backup_world, restore_world};
+pub mod recovery;
+#[cfg(not(target_arch = "wasm32"))]
+pub use realm::checkpoint::{
+    WorldAction,
+    backup::{backup_world, restore_world},
+    world_action,
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub use realm::guests::{Guest, Guests};
 pub use realm::{

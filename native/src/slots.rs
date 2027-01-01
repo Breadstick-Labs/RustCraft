@@ -1,6 +1,8 @@
 use crate::controller::Player;
 #[cfg(not(target_arch = "wasm32"))]
 use directories::ProjectDirs;
+#[cfg(not(target_arch = "wasm32"))]
+use rustcraft_net::recovery::{Pending, Session};
 use rustcraft_survival::travel::Dimension;
 #[cfg(test)]
 use rustcraft_survival::travel::Travel;
@@ -11,6 +13,7 @@ use std::collections::BTreeMap;
 use std::{
     fs::{self, File},
     io::Write,
+    sync::Arc,
 };
 use std::{
     io,
@@ -23,11 +26,15 @@ use tempfile::NamedTempFile;
 mod browser;
 #[cfg(target_arch = "wasm32")]
 pub use browser::list;
+mod fields;
 #[cfg(not(target_arch = "wasm32"))]
 mod shared;
 pub(crate) mod transfer;
+#[cfg(not(target_arch = "wasm32"))]
+mod upgrade;
 
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Info {
     // Old saves inherit the original Creative owner permissions.
     #[serde(default)]
@@ -41,18 +48,39 @@ pub struct Info {
     pub life: rustcraft_survival::life::Life,
     #[serde(default)]
     pub explorer: rustcraft_survival::life::Explorer,
-    #[serde(default)]
+    #[serde(
+        default,
+        deserialize_with = "rustcraft_survival::migration::dimensions"
+    )]
     pub other_life: BTreeMap<Dimension, rustcraft_survival::life::Life>,
     pub name: String,
     pub player: Player,
 }
 impl Info {
+    fn check_marker(&self, fallen: bool) -> io::Result<()> {
+        if fallen && self.explorer.mode != rustcraft_survival::progress::Mode::Hardcore {
+            return Err(io::Error::other(
+                "The fallen marker conflicts with this world's mode. Restore a complete backup.",
+            ));
+        }
+        Ok(())
+    }
+
     pub(crate) fn allow_cheats(&self) -> bool {
         self.cheats
             .unwrap_or(self.explorer.mode == rustcraft_survival::progress::Mode::Creative)
     }
 
-    fn check_custody(&self) -> io::Result<()> {
+    // All writers must satisfy the same invariants as a subsequent open,
+    // including records in dimensions and inventories outside the camera.
+    fn validate(&self) -> io::Result<()> {
+        if !self.player.valid() || self.name.trim().is_empty() {
+            return Err(io::Error::other("Invalid player or world name."));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(sharing) = &self.sharing {
+            sharing.validate(self)?;
+        }
         let players = std::iter::once(&self.explorer);
         #[cfg(not(target_arch = "wasm32"))]
         let players = players.chain(
@@ -60,32 +88,22 @@ impl Info {
                 .iter()
                 .flat_map(|s| s.guests.records.iter().map(|g| &g.explorer)),
         );
-        rustcraft_survival::life::Life::check_custody(
-            std::iter::once((self.explorer.journey.dimension, &self.life))
-                .chain(self.other_life.iter().map(|(&dim, life)| (dim, life))),
+        rustcraft_survival::migration::validate_world(
+            self.explorer.journey.dimension,
+            &self.life,
+            &self.other_life,
             players,
         )
-    }
-
-    fn check_animals(&self) -> io::Result<()> {
-        self.check_custody()?;
-        if std::iter::once(&self.life)
-            .chain(self.other_life.values())
-            .all(|life| life.valid_horses() && life.valid_fish())
-        {
-            Ok(())
-        } else {
-            Err(io::Error::other("Invalid saved fish, horse or equipment"))
-        }
     }
 }
 pub struct Slot {
     path: PathBuf,
     #[cfg(not(target_arch = "wasm32"))]
-    _lock: File,
+    session: Arc<Session<()>>,
     pub info: Info,
     parked: BTreeMap<Dimension, World>,
 }
+
 #[cfg(not(target_arch = "wasm32"))]
 pub fn root() -> io::Result<PathBuf> {
     std::env::var_os("RUSTCRAFT_DATA_DIR")
@@ -127,23 +145,39 @@ pub fn list_folder(folder: &Path) -> io::Result<Vec<(PathBuf, WorldSummary)>> {
             continue;
         }
         let path = entry.path();
-        if path.join("player.json").is_file()
-            && let Ok(f) = File::open(path.join("player.json"))
-            && let Ok(info) = shared::decode(&f)
-        {
-            entries.push((
-                path,
-                WorldSummary {
-                    name: info.name,
-                    modified: f.metadata().and_then(|m| m.modified()).ok(),
-                    details: format!(
+        let index = path.join("player.json");
+        if !index.is_file() || path.join("rustcraft-backup.json").is_file() {
+            continue;
+        }
+        let modified = index.metadata().and_then(|m| m.modified()).ok();
+        let (name, details) = match fs::read(&index).and_then(|bytes| shared::read(&bytes)) {
+            Ok((info, schema)) => {
+                let older = schema.as_ref().map(|s| s.data_version)
+                    != Some(rustcraft_survival::migration::CURRENT);
+                let details = if older {
+                    "Open to back up and upgrade".to_string()
+                } else {
+                    format!(
                         "{:?}  ·  Day {}",
                         info.explorer.mode,
                         info.life.world_time() / 24_000 + 1
-                    ),
-                },
-            ));
-        }
+                    )
+                };
+                (info.name, details)
+            }
+            Err(_) => (
+                "Unavailable world".to_owned(),
+                "Check version or restore backup".to_owned(),
+            ),
+        };
+        entries.push((
+            path,
+            WorldSummary {
+                name,
+                details,
+                modified,
+            },
+        ));
     }
     entries.sort_by(|a, b| {
         b.1.modified
@@ -228,7 +262,7 @@ impl Slot {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn lock(path: &Path) -> io::Result<File> {
+    fn lock(path: &Path) -> io::Result<Arc<Session<()>>> {
         let file = File::options()
             .read(true)
             .write(true)
@@ -241,7 +275,7 @@ impl Slot {
                 format!("World is already open or could not be locked: {e}"),
             )
         })?;
-        Ok(file)
+        Ok(Session::new(file, ()))
     }
     #[cfg(not(target_arch = "wasm32"))]
     pub fn create(root: &Path, name: String, seed: u64) -> io::Result<(Self, World)> {
@@ -288,7 +322,7 @@ impl Slot {
         #[cfg(not(target_arch = "wasm32"))]
         fs::create_dir(&path)?;
         #[cfg(not(target_arch = "wasm32"))]
-        let _lock = Self::lock(&path)?;
+        let session = Self::lock(&path)?;
         let mut world = World::with_generator(seed, generator);
         let mut explorer = rustcraft_survival::life::Explorer::default();
         explorer.mode = mode;
@@ -298,7 +332,7 @@ impl Slot {
             parked: Default::default(),
             path,
             #[cfg(not(target_arch = "wasm32"))]
-            _lock,
+            session,
             info: Info {
                 cheats: Some(cheats),
                 #[cfg(not(target_arch = "wasm32"))]
@@ -357,47 +391,6 @@ impl Slot {
             fs::remove_file(entry.path())?;
         }
         fs::remove_dir(path)
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn open(path: PathBuf) -> io::Result<(Self, World)> {
-        #[cfg(not(target_arch = "wasm32"))]
-        let _lock = Self::lock(&path)?;
-        let mut info = shared::decode(File::open(path.join("player.json"))?)?;
-        if info.explorer.mode == rustcraft_survival::progress::Mode::Hardcore
-            && path.join("fallen").try_exists()?
-        {
-            info.explorer.vitals.health = 0;
-        }
-        info.check_animals()?;
-        if !info.player.valid() {
-            return Err(io::Error::other("Invalid saved player"));
-        }
-        let world = World::load(&path.join(terrain_file(info.checkpoint)))?;
-        let mut parked = BTreeMap::new();
-        for dim in info.other_life.keys() {
-            parked.insert(
-                *dim,
-                World::load(&path.join(extra_file(info.checkpoint, *dim)))?,
-            );
-        }
-        if let Err(error) = Self::resume_dimensions(&mut info, &world, &parked) {
-            if info.sharing.is_some() {
-                return Err(io::Error::other(
-                    "Incomplete shared checkpoint. Open the separate backup to recover.",
-                ));
-            }
-            return Err(error);
-        }
-        Ok((
-            Self {
-                path,
-                #[cfg(not(target_arch = "wasm32"))]
-                _lock,
-                info,
-                parked,
-            },
-            world,
-        ))
     }
     // Construct cross-dimension save fixtures without advancing their clocks.
     #[cfg(test)]
@@ -509,6 +502,8 @@ impl Slot {
         .is_ok();
         Save {
             path: self.path.clone(),
+            #[cfg(not(target_arch = "wasm32"))]
+            writer: self.session.reserve(),
             dimensions_valid,
             info,
             terrain: world.snapshot(),
@@ -579,7 +574,10 @@ mod modes {
         drop(restored);
         let player = path.join("player.json");
         let mut data: serde_json::Value = serde_json::from_slice(&fs::read(&player)?)?;
-        data["life"].as_object_mut().unwrap().remove("swimmers");
+        data["slot"]["life"]
+            .as_object_mut()
+            .unwrap()
+            .remove("swimmers");
         let raw = serde_json::to_vec(&data)?;
         fs::write(&player, &raw)?;
         assert!(Slot::open(path).is_err());
@@ -614,7 +612,10 @@ mod modes {
         drop(restored);
         let player = path.join("player.json");
         let mut incomplete: serde_json::Value = serde_json::from_slice(&fs::read(&player)?)?;
-        incomplete["life"].as_object_mut().unwrap().remove("horses");
+        incomplete["slot"]["life"]
+            .as_object_mut()
+            .unwrap()
+            .remove("horses");
         let raw = serde_json::to_vec(&incomplete)?;
         fs::write(&player, &raw)?;
         assert!(Slot::open(path).is_err());
@@ -684,7 +685,10 @@ mod modes {
         slot.save(&world)?;
         drop(slot);
         let raw: serde_json::Value = serde_json::from_slice(&fs::read(path.join("player.json"))?)?;
-        assert_eq!(raw["explorer"]["pack"]["cursor"]["meta"]["material"], 0);
+        assert_eq!(
+            raw["slot"]["explorer"]["pack"]["cursor"]["meta"]["material"],
+            0
+        );
         let (mut reopened, w) = Slot::open(path.clone())?;
         let info = &mut reopened.info;
         assert_eq!(info.explorer.pack.cursor, Some(stack));
@@ -824,6 +828,10 @@ mod modes {
         drop(slot);
         let file = path.join("player.json");
         let mut json: serde_json::Value = serde_json::from_reader(File::open(&file)?)?;
+        json = json["slot"].take(); // Historical private root, before the envelope.
+        // Hosted rules and the cheats option both arrived after modes.
+        json.as_object_mut().unwrap().remove("cheats");
+        json["life"].as_object_mut().unwrap().remove("rules");
         let actor = json["explorer"].as_object_mut().unwrap();
         for name in ["mode", "journal", "flying", "rail_origin", "pig_peak"] {
             actor.remove(name);
@@ -838,6 +846,8 @@ mod modes {
 
 pub struct Save {
     path: PathBuf,
+    #[cfg(not(target_arch = "wasm32"))]
+    writer: Pending<()>,
     dimensions_valid: bool,
     info: Info,
     terrain: rustcraft_voxel::Snapshot,
@@ -862,42 +872,54 @@ impl Save {
     #[cfg(not(target_arch = "wasm32"))]
     fn commit_with(&mut self, mut before_write: impl FnMut() -> io::Result<()>) -> io::Result<()> {
         self.check_dimensions()?;
-        self.info.check_custody()?;
-        let index = self.path.join("player.json");
-        let old = match fs::read(&index) {
-            Ok(bytes) => shared::previous(&bytes)?,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-            Err(e) => return Err(e),
-        };
-        let info = &mut self.info;
-        info.checkpoint = Some(!old.unwrap_or(true));
-        before_write()?;
-        self.terrain
-            .save(&self.path.join(terrain_file(info.checkpoint)))?;
-        for (dim, terrain) in &self.others {
+        self.info.validate()?;
+        self.writer.write(|_| {
+            self.info
+                .check_marker(self.path.join("fallen").try_exists()?)?;
+            let index = self.path.join("player.json");
+            let old = match fs::read(&index) {
+                Ok(bytes) => shared::previous(&bytes)?,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+                Err(e) => return Err(e),
+            };
+            let info = &mut self.info;
+            info.checkpoint = Some(!old.unwrap_or(true));
             before_write()?;
-            terrain.save(&self.path.join(extra_file(info.checkpoint, *dim)))?;
-        }
-        if info.sharing.is_some() {
-            // Read the staged checksummed generation before moving the commit pointer.
-            let active = World::load(&self.path.join(terrain_file(info.checkpoint)))?;
-            if Dimension::of(&active) != info.explorer.journey.dimension
-                || info.other_life.len() != self.others.len()
-            {
-                return Err(io::Error::other("Incomplete shared world checkpoint"));
+            let sum = self
+                .terrain
+                .save_checked(&self.path.join(terrain_file(info.checkpoint)))?;
+            let mut layers = BTreeMap::from([(info.explorer.journey.dimension, sum)]);
+            for (dim, terrain) in &self.others {
+                before_write()?;
+                let sum =
+                    terrain.save_checked(&self.path.join(extra_file(info.checkpoint, *dim)))?;
+                layers.insert(*dim, sum);
             }
-            for (dim, _) in &self.others {
-                let layer = World::load(&self.path.join(extra_file(info.checkpoint, *dim)))?;
-                if !info.other_life.contains_key(dim)
-                    || layer.seed() != active.seed()
-                    || Dimension::of(&layer) != *dim
+            if info.sharing.is_some() {
+                // Read the staged checksummed generation before moving the commit pointer.
+                let active = World::load(&self.path.join(terrain_file(info.checkpoint)))?;
+                if Dimension::of(&active) != info.explorer.journey.dimension
+                    || info.other_life.len() != self.others.len()
                 {
-                    return Err(io::Error::other("Inconsistent shared dimension"));
+                    return Err(io::Error::other("Incomplete shared world checkpoint"));
+                }
+                for (dim, _) in &self.others {
+                    let layer = World::load(&self.path.join(extra_file(info.checkpoint, *dim)))?;
+                    if !info.other_life.contains_key(dim)
+                        || layer.seed() != active.seed()
+                        || Dimension::of(&layer) != *dim
+                    {
+                        return Err(io::Error::other("Inconsistent shared dimension"));
+                    }
                 }
             }
-        }
-        before_write()?;
-        shared::publish(&self.path, info)
+            before_write()?;
+            shared::publish(
+                &self.path,
+                info,
+                &rustcraft_survival::migration::Schema::current(layers)?,
+            )
+        })
     }
 }
 
@@ -910,6 +932,8 @@ fn write_metadata(path: &Path, info: &impl Serialize) -> io::Result<()> {
     drop(writer);
     f.as_file().sync_all()?;
     f.persist(path.join("player.json"))?;
+    #[cfg(unix)]
+    File::open(path)?.sync_all()?;
     Ok(())
 }
 

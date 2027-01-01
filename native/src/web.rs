@@ -43,6 +43,7 @@ extern "C" {
     pub fn volumes(title: f32, ambient: f32);
     pub fn play_samples(samples: &[f32], rate: u32, music: bool, pan: f32);
     pub fn saving() -> bool;
+    pub fn problem() -> bool;
     pub fn storage_error() -> Option<String>;
 }
 

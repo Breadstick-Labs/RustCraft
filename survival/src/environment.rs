@@ -145,7 +145,13 @@ pub mod entries {
     >(
         d: D,
     ) -> Result<BTreeMap<K, V>, D::Error> {
-        Ok(Vec::<(K, V)>::deserialize(d)?.into_iter().collect())
+        let mut entries = BTreeMap::new();
+        for (key, value) in Vec::<(K, V)>::deserialize(d)? {
+            if entries.insert(key, value).is_some() {
+                return Err(serde::de::Error::custom("Duplicate saved key"));
+            }
+        }
+        Ok(entries)
     }
 }
 

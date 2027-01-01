@@ -8,9 +8,11 @@ publish = false
 studio = []
 
 [dependencies]
+sha2 = "0.10"
 rustcraft-voxel = {path = "../voxel"}
 serde = { version = "1", features = ["derive"] }
+serde_ignored = "0.1"
+serde_json = "1"
 
 [dev-dependencies]
-serde_json = "1"
 tempfile = "3"

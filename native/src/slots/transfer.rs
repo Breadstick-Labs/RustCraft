@@ -4,69 +4,168 @@ use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
 
-const HEADER: &[u8] = b"RCWORLD\x01";
+use rustcraft_survival::migration::{Layers, Plan, Schema, Source};
+
+const V1: &[u8] = b"RCWORLD\x01";
+const HEADER: &[u8] = b"RCWORLD\x02";
 const LIMIT: usize = 64 * 1024 * 1024;
 const TOO_LARGE: &str = "World transfers are limited to 64 MiB.";
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Record {
+    #[serde(
+        default,
+        deserialize_with = "rustcraft_survival::migration::schema",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) schema: Option<Schema>,
     pub(super) info: Info,
     terrain: String,
+    #[serde(deserialize_with = "rustcraft_survival::migration::dimensions")]
     others: BTreeMap<Dimension, String>,
 }
 
-fn encode(snapshot: &rustcraft_voxel::Snapshot) -> io::Result<String> {
+fn encode(
+    dim: Dimension,
+    snapshot: &rustcraft_voxel::Snapshot,
+    layers: &mut Layers,
+) -> io::Result<String> {
     let mut data = Vec::new();
-    snapshot.write_to(&mut data)?;
+    let sum = snapshot.write_checked(&mut data)?;
+    if layers.insert(dim, sum).is_some() {
+        return Err(io::Error::other("Duplicate terrain in checkpoint"));
+    }
     Ok(STANDARD.encode(data))
 }
 
-fn decode(text: &str) -> io::Result<World> {
-    World::from_bytes(&STANDARD.decode(text).map_err(io::Error::other)?)
+fn decode(text: &str) -> io::Result<(World, [u8; 32])> {
+    World::from_bytes_checked(&STANDARD.decode(text).map_err(io::Error::other)?)
+}
+
+pub(super) struct Prepared {
+    pub(super) world: World,
+    pub(super) parked: BTreeMap<Dimension, World>,
+    pub(super) migrated: bool,
 }
 
 impl Record {
+    pub(super) fn read(bytes: &[u8]) -> io::Result<Self> {
+        #[derive(Deserialize)]
+        struct Header {
+            info: fields::Fields,
+        }
+        let record: Self = rustcraft_survival::migration::read_json(bytes)?;
+        let header: Header = serde_json::from_slice(bytes)?;
+        header
+            .info
+            .check(fields::Container::Portable, record.schema.is_some())?;
+        Ok(record)
+    }
+
     pub(super) fn capture(save: &Save) -> io::Result<Self> {
         save.check_dimensions()?;
+        save.info.validate()?;
+        let mut layers = Layers::new();
         let mut others = BTreeMap::new();
         for (dim, snapshot) in &save.others {
-            others.insert(*dim, encode(snapshot)?);
+            others.insert(*dim, encode(*dim, snapshot, &mut layers)?);
         }
+        let terrain = encode(
+            save.info.explorer.journey.dimension,
+            &save.terrain,
+            &mut layers,
+        )?;
         Ok(Self {
+            schema: Some(Schema::current(layers)?),
             info: save.info.clone(),
-            terrain: encode(&save.terrain)?,
+            terrain,
             others,
         })
+    }
+
+    /// Validate in Rust, where every u64 is exact. Keep the original base64
+    /// during conversion, including legacy widths and interleaved edits.
+    pub(super) fn prepare(&mut self, origin: Source<'_>) -> io::Result<Prepared> {
+        self.info.validate()?;
+        let (world, sum) = decode(&self.terrain)?;
+        let mut layers = Layers::from([(self.info.explorer.journey.dimension, sum)]);
+        let mut parked = BTreeMap::new();
+        for (&dim, data) in &self.others {
+            let (layer, sum) = decode(data)?;
+            parked.insert(dim, layer);
+            layers.insert(dim, sum);
+        }
+        Slot::resume_dimensions(&mut self.info, &world, &parked)?;
+        let source = self.schema.as_ref().map_or(origin, Source::Versioned);
+        let plan = Plan::build(source, layers)?;
+        self.schema = Some(plan.schema);
+        Ok(Prepared {
+            world,
+            parked,
+            migrated: !plan.applied.is_empty(),
+        })
+    }
+
+    pub(super) fn verified_json(&self) -> io::Result<String> {
+        let data = serde_json::to_string(self)?;
+        let mut round_trip = Self::read(data.as_bytes())?;
+        if round_trip.prepare(Source::IndexedDb)?.migrated
+            || serde_json::to_string(&round_trip)? != data
+        {
+            return Err(io::Error::other(
+                "World changed during conversion. Keep the original archive.",
+            ));
+        }
+        Ok(data)
     }
 
     fn archive(mut self) -> io::Result<Vec<u8>> {
         self.info.checkpoint = None;
         let mut bytes = HEADER.to_vec();
         serde_json::to_writer(&mut bytes, &self)?;
-        if bytes.len() + 32 > LIMIT {
-            return Err(io::Error::other(TOO_LARGE));
-        }
-        bytes.extend_from_slice(&Sha256::digest(&bytes));
-        Ok(bytes)
+        seal(bytes)
     }
 
-    pub(super) fn unpack(self) -> io::Result<(Info, World, BTreeMap<Dimension, World>)> {
-        let mut info = self.info;
-        if !info.player.valid() || info.name.trim().is_empty() {
-            return Err(io::Error::other("Invalid player or world name."));
+    pub(super) fn unpack(mut self) -> io::Result<(Info, World, BTreeMap<Dimension, World>)> {
+        let prepared = self.prepare(Source::PortableV1)?;
+        if prepared.migrated {
+            self.verified_json()?;
         }
-        let mut parked = BTreeMap::new();
-        for (dim, data) in self.others {
-            parked.insert(dim, decode(&data)?);
-        }
-        let world = decode(&self.terrain)?;
-        Slot::resume_dimensions(&mut info, &world, &parked)?;
-        Ok((info, world, parked))
+        Ok((self.info, prepared.world, prepared.parked))
     }
 }
 
+fn seal(mut bytes: Vec<u8>) -> io::Result<Vec<u8>> {
+    if bytes.len() + 32 > LIMIT {
+        return Err(io::Error::other(TOO_LARGE));
+    }
+    bytes.extend_from_slice(&Sha256::digest(&bytes));
+    Ok(bytes)
+}
+
+/// A verified browser recovery can leave the browser in its original
+/// format. Do not round a seed or run current serializers on old payloads.
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(super) fn recovery_archive(data: &str, fallen: bool) -> io::Result<Vec<u8>> {
+    let mut record = Record::read(data.as_bytes())?;
+    let mut bytes = if record.schema.is_none() { V1 } else { HEADER }.to_vec();
+    record.prepare(Source::IndexedDb)?;
+    record.info.check_marker(fallen)?;
+    if fallen {
+        // Portable files have no localStorage marker. As with direct export,
+        // carry death in the player's health without reviving the explorer.
+        let mut document: serde_json::Value = serde_json::from_str(data)?;
+        document["info"]["explorer"]["vitals"]["health"] = 0.into();
+        serde_json::to_writer(&mut bytes, &document)?;
+    } else {
+        bytes.extend_from_slice(data.as_bytes());
+    }
+    seal(bytes)
+}
+
 fn archive(path: &Path) -> io::Result<Vec<u8>> {
-    let (slot, world) = Slot::open(path.to_owned())?;
+    let (slot, world) = Slot::inspect(path.to_owned())?;
     #[cfg(not(target_arch = "wasm32"))]
     if slot.info.sharing.is_some() {
         return Err(io::Error::other(
@@ -80,15 +179,17 @@ fn import(folder: &Path, bytes: &[u8]) -> io::Result<()> {
     if bytes.len() > LIMIT {
         return Err(io::Error::other(TOO_LARGE));
     }
-    if !bytes.starts_with(HEADER) || bytes.len() < HEADER.len() + 32 {
+    if !(bytes.starts_with(HEADER) || bytes.starts_with(V1)) || bytes.len() < HEADER.len() + 32 {
         return Err(io::Error::other("Choose a supported .rcworld file."));
     }
     let (body, digest) = bytes.split_at(bytes.len() - 32);
     if &Sha256::digest(body)[..] != digest {
         return Err(io::Error::other("Damaged world file. Export a fresh copy."));
     }
-    let record: Record = serde_json::from_slice(&body[HEADER.len()..])?;
-    record.info.check_animals()?;
+    let record = Record::read(&body[HEADER.len()..])?;
+    if bytes.starts_with(HEADER) != record.schema.is_some() {
+        return Err(io::Error::other("World archive version markers disagree."));
+    }
     let (mut info, world, parked) = record.unpack()?;
     #[cfg(not(target_arch = "wasm32"))]
     let existing = list_folder(folder)?;
@@ -105,7 +206,7 @@ fn import(folder: &Path, bytes: &[u8]) -> io::Result<()> {
     fs::create_dir(&path)?;
     let slot = Slot {
         #[cfg(not(target_arch = "wasm32"))]
-        _lock: Slot::lock(&path)?,
+        session: Slot::lock(&path)?,
         path,
         info,
         parked,
@@ -121,16 +222,21 @@ fn dialog() -> rfd::FileDialog {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn pick(root: &Path, custom: Option<&Path>) -> io::Result<bool> {
-    use std::io::Read;
     let Some(file) = dialog().pick_file() else {
         return Ok(false);
     };
+    import_file(&file, &save_folder(root, custom)?)?;
+    Ok(true)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn import_file(file: &Path, folder: &Path) -> io::Result<()> {
+    use std::io::Read;
     let mut bytes = Vec::new();
     File::open(file)?
         .take(LIMIT as u64 + 1)
         .read_to_end(&mut bytes)?;
-    import(&save_folder(root, custom)?, &bytes)?;
-    Ok(true)
+    import(folder, &bytes)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -138,7 +244,16 @@ pub(crate) fn export(path: &Path) -> io::Result<()> {
     let Some(file) = dialog().set_file_name("World.rcworld").save_file() else {
         return Ok(());
     };
-    let mut temp = NamedTempFile::new_in(file.parent().unwrap_or(Path::new(".")))?;
+    export_file(path, &file)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn export_file(path: &Path, file: &Path) -> io::Result<()> {
+    let parent = file
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut temp = NamedTempFile::new_in(parent)?;
     temp.write_all(&archive(path)?)?;
     temp.as_file().sync_all()?;
     temp.persist_noclobber(file).map_err(|e| {
@@ -163,7 +278,12 @@ extern "C" {
 
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn export(path: &Path) -> io::Result<()> {
-    download_world(&archive(path)?).map_err(|_| io::Error::other("Allow downloads and try again."))
+    download(&archive(path)?)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(super) fn download(bytes: &[u8]) -> io::Result<()> {
+    download_world(bytes).map_err(|_| io::Error::other("Allow downloads and try again."))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -208,6 +328,76 @@ mod tests {
     }
 
     #[test]
+    fn valid_digest_cannot_authorize_an_incomplete_profile_or_unknown_components() -> io::Result<()>
+    {
+        let tmp = tempfile::tempdir()?;
+        let (slot, world) = Slot::create(tmp.path(), "Lake".into(), 77)?;
+        let mut record = Record::capture(&slot.snapshot(&world))?;
+        let destination = tempfile::tempdir()?;
+        for header in [HEADER, V1] {
+            if header == V1 {
+                record.schema = None;
+            }
+            let valid = serde_json::to_value(&record)?;
+            let duplicate = valid.to_string().replacen(
+                r#""life":{"#,
+                r#""life":{"names":{"1":"before","\u0031":"after"},"#,
+                1,
+            );
+            assert!(duplicate.contains("before"));
+            assert!(Record::read(duplicate.as_bytes()).is_err());
+            let archive = seal([header, duplicate.as_bytes()].concat())?;
+            assert!(import(destination.path(), &archive).is_err());
+            assert_eq!(fs::read_dir(destination.path())?.count(), 0);
+            for fault in ["explorer", "life", "mode", "unknown"] {
+                let mut broken = valid.clone();
+                let info = &mut broken["info"];
+                match fault {
+                    "unknown" => info["explorer"]["vitals"]["future"] = u64::MAX.into(),
+                    "mode" => {
+                        info["explorer"].as_object_mut().unwrap().remove("mode");
+                    }
+                    key => {
+                        info.as_object_mut().unwrap().remove(key);
+                    }
+                }
+                let data = serde_json::to_string(&broken)?;
+                assert!(Record::read(data.as_bytes()).is_err(), "{fault}");
+                let archive = seal([header, data.as_bytes()].concat())?;
+                assert!(import(destination.path(), &archive).is_err());
+                assert_eq!(fs::read_dir(destination.path())?.count(), 0);
+            }
+            assert!(recovery_archive(&serde_json::to_string(&valid)?, true).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn browser_recovery_download_preserves_legacy_bytes_and_carries_hardcore_death()
+    -> io::Result<()> {
+        use rustcraft_survival::progress::Mode;
+        let root = tempfile::tempdir()?;
+        let (mut slot, world) = Slot::create(root.path(), "Camp".into(), u64::MAX - 13)?;
+        slot.info.explorer.owner = u64::MAX - 16;
+        slot.info.explorer.mode = Mode::Hardcore;
+        let mut record = Record::capture(&slot.snapshot(&world))?;
+        record.schema = None;
+        let data = serde_json::to_string(&record)?;
+        let archive = recovery_archive(&data, false)?;
+        assert!(archive.starts_with(V1));
+        assert_eq!(&archive[8..archive.len() - 32], data.as_bytes());
+        let fallen = recovery_archive(&data, true)?;
+        let folder = tempfile::tempdir()?;
+        import(folder.path(), &fallen)?;
+        let path = list_folder(folder.path())?.pop().unwrap().0;
+        let (recovered, terrain) = Slot::open(path)?;
+        assert_eq!(recovered.info.explorer.vitals.health, 0);
+        assert_eq!(recovered.info.explorer.owner, u64::MAX - 16);
+        assert_eq!(terrain.seed(), u64::MAX - 13);
+        Ok(())
+    }
+
+    #[test]
     fn browser_record_and_desktop_preserve_independent_dimensions() -> io::Result<()> {
         let root = tempfile::tempdir()?;
         let folder = profile_folder(root.path());
@@ -231,6 +421,7 @@ mod tests {
         let (info, mut world, parked) = record.unpack()?;
         world.set(3, 120, 2, Block::Glass);
         let save = Save {
+            writer: Slot::lock(root.path())?.reserve(),
             info,
             dimensions_valid: true,
             path: PathBuf::new(),
@@ -278,6 +469,59 @@ mod tests {
                 .to_string()
                 .contains("guest data")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn unversioned_browser_and_v1_portable_import_upgrade_without_rewriting_input() -> io::Result<()>
+    {
+        let root = tempfile::tempdir()?;
+        let folder = profile_folder(root.path());
+        let (mut slot, mut world) = Slot::create(root.path(), "Old".into(), u64::MAX - 33)?;
+        slot.info.explorer.owner = u64::MAX - 17;
+        slot.info.life.time = u64::MAX - 23000;
+        world.set(-33, 101, 2, Block::cauldron(2));
+        let mut record = Record::capture(&slot.snapshot(&world))?;
+        record.schema = None;
+        let original = serde_json::to_string(&record)?;
+        let mut bytes = V1.to_vec();
+        bytes.extend(original.as_bytes());
+        bytes.extend_from_slice(&Sha256::digest(&bytes));
+        let untouched = bytes.clone();
+        let mut browser: Record = serde_json::from_str(&original)?;
+        let checked = browser.prepare(Source::IndexedDb)?;
+        assert!(checked.migrated);
+        assert_eq!(checked.world.seed(), u64::MAX - 33);
+        assert_eq!(browser.info.explorer.owner, u64::MAX - 17);
+        let current = browser.verified_json()?;
+        let mut reopened: Record = serde_json::from_str(&current)?;
+        assert!(!reopened.prepare(Source::IndexedDb)?.migrated);
+        assert_eq!(reopened.info.life.time, u64::MAX - 23000);
+        drop(slot);
+        import(&folder, &bytes)?;
+        assert_eq!(bytes, untouched);
+        let (path, _) = list_folder(&folder)?
+            .into_iter()
+            .find(|(_, s)| s.name == "Old (import 1)")
+            .unwrap();
+        let (copy, mut world) = Slot::open(path.clone())?;
+        assert_eq!(world.get(-33, 101, 2), Block::cauldron(2));
+        assert_eq!(copy.info.explorer.owner, u64::MAX - 17);
+        drop(copy);
+        let archive = archive(&path)?;
+        assert!(archive.starts_with(HEADER));
+        let record: Record = serde_json::from_slice(&archive[HEADER.len()..archive.len() - 32])?;
+        let (info, world, _) = record.unpack()?;
+        assert_eq!(
+            (info.explorer.owner, world.seed()),
+            (u64::MAX - 17, u64::MAX - 33)
+        );
+        // A valid digest cannot make mismatched archive and data versions valid.
+        bytes[7] = 2;
+        bytes.truncate(bytes.len() - 32);
+        bytes.extend_from_slice(&Sha256::digest(&bytes));
+        assert!(import(&folder, &bytes).is_err());
+        assert_eq!(list_folder(&folder)?.len(), 2);
         Ok(())
     }
 

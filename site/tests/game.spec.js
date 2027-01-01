@@ -206,6 +206,135 @@ async function insertWorld(page, data, name) {
   }, { data, name })
 }
 
+async function savedRecords(page, store) {
+  return page.evaluate(store => new Promise((resolve, reject) => {
+    const db = indexedDB.open('rustcraft')
+    db.onerror = () => reject(db.error)
+    db.onsuccess = () => {
+      const transaction = db.result.transaction(store)
+      const request = transaction.objectStore(store).getAll()
+      transaction.oncomplete = () => resolve(request.result)
+      transaction.onabort = () => reject(transaction.error)
+      db.result.close()
+    }
+  }), store)
+}
+
+test('a portable v1 world imports and downloads with an exact large owner and no extra copies', async ({ page }) => {
+  test.skip(!process.env.RUSTCRAFT_TEST_PORTAL, 'Generate the browser_portal_fixture first')
+  const source = readFileSync(process.env.RUSTCRAFT_TEST_PORTAL, 'utf8')
+    .replace('"owner":827', '"owner":18446744073709551599')
+  expect(source).toContain('"owner":18446744073709551599')
+  const body = Buffer.from('RCWORLD\x01' + source)
+  const buffer = Buffer.concat([body, createHash('sha256').update(body).digest()])
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await page.mouse.click(640, 356)
+  await screen(page, 'load')
+  // Let the centered dialog measure its empty list before clicking Import.
+  await page.mouse.move(468, 340)
+  await frames(page)
+  const [picker] = await Promise.all([
+    page.waitForEvent('filechooser', { timeout: 5000 }),
+    page.mouse.click(468, 340),
+  ])
+  await picker.setFiles({ name: 'portal.rcworld', mimeType: 'application/octet-stream', buffer })
+  await expect.poll(async () => (await savedRecords(page, 'worlds')).length).toBe(1)
+  await frames(page, 6)
+  const [download] = await Promise.all([
+    page.waitForEvent('download', { timeout: 5000 }),
+    page.mouse.click(824, 412),
+  ])
+  const bytes = readFileSync(await download.path())
+  expect(bytes.subarray(0, 8).toString()).toBe('RCWORLD\x02')
+  expect(createHash('sha256').update(bytes.subarray(0, -32)).digest()).toEqual(bytes.subarray(-32))
+  const saved = bytes.subarray(8, -32).toString()
+  expect(saved).toContain('"owner":18446744073709551599')
+  expect(JSON.parse(saved).terrain).toBe(JSON.parse(source).terrain)
+  expect(await savedRecords(page, 'recovery')).toEqual([])
+  await download.saveAs(test.info().outputPath('portal-v2.rcworld'))
+})
+
+test('a conflicting Hardcore marker blocks browser conversion before publication', async ({ page }) => {
+  test.skip(!process.env.RUSTCRAFT_TEST_PORTAL, 'Generate the browser_portal_fixture first')
+  const data = readFileSync(process.env.RUSTCRAFT_TEST_PORTAL, 'utf8')
+  expect(JSON.parse(data).info.explorer.mode).toBe('Survival')
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await insertWorld(page, data, 'Portal')
+  const before = await savedRecords(page, 'worlds')
+  const key = 'rustcraft/' + before[0].key
+  await page.reload()
+  await screen(page, 'title')
+  await page.mouse.click(640, 356)
+  await screen(page, 'load')
+  await page.evaluate(key => {
+    localStorage.setItem(key, 'fallen')
+    const get = Storage.prototype.getItem
+    Storage.prototype.getItem = function (name) {
+      if (this === localStorage && name === key) window.markerChecked = true
+      return get.call(this, name)
+    }
+  }, key)
+  await page.mouse.click(552, 370)
+  await page.waitForFunction(() => window.markerChecked)
+  await frames(page, 8)
+  await screen(page, 'load')
+  expect(await savedRecords(page, 'worlds')).toEqual(before)
+  expect(await savedRecords(page, 'recovery')).toEqual([])
+  expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe('fallen')
+  // Undo only the injected fault. The same checkpoint must remain playable.
+  await page.evaluate(key => localStorage.removeItem(key), key)
+  await reopenWorld(page)
+  await frames(page, 16)
+  await saveAndLeave(page)
+  expect((await savedWorld(page)).info.explorer.journey.dimension).toBe('End')
+  expect(await savedRecords(page, 'recovery')).toHaveLength(1)
+})
+
+test('an aborted upgrade cannot enter play or advance the portal before retry', async ({ page }) => {
+  test.skip(!process.env.RUSTCRAFT_TEST_PORTAL, 'Generate the browser_portal_fixture first')
+  const data = readFileSync(process.env.RUSTCRAFT_TEST_PORTAL, 'utf8')
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await insertWorld(page, data, 'Portal')
+  await page.reload()
+  await screen(page, 'title')
+  await page.mouse.click(640, 356)
+  await screen(page, 'load')
+  const before = await savedRecords(page, 'worlds')
+  await page.evaluate(() => {
+    window.abortedUpgrade = false
+    window.leakedSession = false
+    const canvas = document.getElementById('world')
+    new MutationObserver(() => {
+      if (canvas.dataset.screen !== 'load') window.leakedSession = true
+    }).observe(canvas, { attributes: true, attributeFilter: ['data-screen'] })
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = function (...args) {
+      const request = put.apply(this, args)
+      if (this.name === 'worlds') {
+        request.addEventListener('success', () => {
+          this.transaction.abort()
+          window.abortedUpgrade = true
+        })
+      }
+      return request
+    }
+  })
+  await page.mouse.click(552, 370)
+  await page.waitForFunction(() => window.abortedUpgrade)
+  await frames(page, 8)
+  expect(await page.evaluate(() => window.leakedSession)).toBe(false)
+  expect(await savedRecords(page, 'worlds')).toEqual(before)
+  expect(await savedRecords(page, 'recovery')).toHaveLength(0)
+  await reopenWorld(page)
+  await frames(page, 16)
+  await saveAndLeave(page)
+  expect((await savedWorld(page)).info.explorer.journey.dimension).toBe('End')
+  expect(await savedRecords(page, 'recovery')).toHaveLength(1)
+})
+
 test('offline browser travels from a native portal checkpoint and restores both layers', async ({ page, context }) => {
   test.skip(!process.env.RUSTCRAFT_TEST_PORTAL, 'Generate the browser_portal_fixture first')
   const data = readFileSync(process.env.RUSTCRAFT_TEST_PORTAL, 'utf8')
@@ -233,8 +362,36 @@ test('offline browser travels from a native portal checkpoint and restores both 
     expect(record.info.explorer.owner).toBe(827)
     expect(record.info.explorer.pack.items.belt[5].id).toBe(264)
     expect(record.others.Overworld).toBe(JSON.parse(data).terrain)
+    const copies = await savedRecords(page, 'recovery')
+    expect(copies).toHaveLength(1)
+    expect(copies[0].original.data).toBe(data)
     await context.setOffline(false)
   }
+  await page.mouse.click(640, 356)
+  await screen(page, 'load')
+  const [current] = await savedRecords(page, 'worlds')
+  await page.mouse.click(611, 299)
+  await frames(page, 6)
+  const [download] = await Promise.all([
+    page.waitForEvent('download', { timeout: 8000 }),
+    page.mouse.click(620, 529),
+  ])
+  const original = readFileSync(await download.path())
+  expect(original.subarray(0, 8).toString()).toBe('RCWORLD\x01')
+  expect(original.subarray(8, -32).toString()).toBe(data)
+  expect(createHash('sha256').update(original.subarray(0, -32)).digest()).toEqual(original.subarray(-32))
+  await download.saveAs(test.info().outputPath('recovered-v1.rcworld'))
+  expect(await savedRecords(page, 'worlds')).toEqual([current])
+  await page.keyboard.press('Escape')
+  await frames(page, 6)
+  await page.mouse.click(611, 299)
+  await frames(page, 6)
+  await page.mouse.click(458, 529)
+  await expect.poll(async () => (await savedRecords(page, 'worlds')).length).toBe(2)
+  const rows = await savedRecords(page, 'worlds')
+  expect(rows.find(row => row.key === current.key)).toEqual(current)
+  expect(rows.find(row => row.key !== current.key).data).toBe(data)
+  expect(await savedRecords(page, 'recovery')).toHaveLength(1)
 })
 
 async function cycleViews(page, camera, debug) {

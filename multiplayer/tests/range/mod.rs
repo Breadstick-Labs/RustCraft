@@ -37,7 +37,7 @@ pub async fn skeleton(folder: &Path) -> Result<Config> {
     RunningHost::start(config.clone()).await?.shutdown().await?;
     let index = config.folder.join("level.rcnet");
     let bytes = fs::read(&index)?;
-    assert_eq!(bytes[0], 3);
+    assert_eq!(bytes[0], 4);
     let mut save: serde_json::Value = serde_json::from_slice(&bytes[1..])?;
     let mut life = Life::default();
     life.rules.spawn_animals = false;

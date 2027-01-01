@@ -11,6 +11,7 @@ fn v1_restores_positions_and_starts_life_at_the_saved_tick() -> Result<()> {
     let player = Player::new(9);
     let bytes = postcard::to_allocvec(&(1_u8, true, 215_u64, BTreeMap::from([(id, player)])))?;
     let state = Checkpoint::decode(&bytes)?;
+    state.validate()?;
     assert!(state.generation);
     assert_eq!(state.players[&id].feet, player.feet);
     assert_eq!(state.tick, 215);
@@ -116,7 +117,7 @@ fn loads_the_previous_postcard_player_and_clock_from_disk_format() {
     assert!(cp.players.contains_key(&id));
     assert_eq!(cp.explorers[&id].vitals.health, 20);
     assert_eq!(cp.life.time, 23000);
-    assert_eq!(cp.version, 3);
+    assert_eq!(cp.version, 2);
 }
 
 #[test]
@@ -129,9 +130,8 @@ fn incomplete_generation_keeps_the_last_committed_world_in_every_dimension() -> 
         layer.world.set(1, 96, 3, Block::Stone);
     }
     realm.checkpoint().write()?;
-    realm.committed();
     let index = fs::read(folder.join("level.rcnet"))?;
-    assert_eq!(index[0], 3);
+    assert_eq!(index[0], super::VERSION);
     for name in ["level-a.rcvox", "nether-b.rcvox", "end-b.rcvox"] {
         assert!(folder.join(name).is_file());
     }
@@ -162,6 +162,125 @@ fn corrupt_or_unrecognized_checkpoints_do_not_open() {
     for bytes in [b"".as_slice(), &[1], &[2], &[3], &[4, 0]] {
         assert!(Checkpoint::decode(bytes).is_err());
     }
+}
+
+#[test]
+fn returning_players_keep_distinct_owners_when_their_keys_start_alike() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let folder = tmp.path().join("harbor");
+    let mut realm = Realm::open(&folder, "Harbor", None)?;
+    let first = [7; 32];
+    let mut second = first;
+    second[31] = 8;
+    realm.join(first, "Harbor".into(), 2)?;
+    let original = realm.explorers[&first].owner;
+    assert_ne!(original, 0);
+    realm.leave(&first);
+    realm.join(second, "Harbor".into(), 2)?;
+    let other = realm.explorers[&second].owner;
+    assert_ne!(other, 0);
+    assert_ne!(other, original);
+    realm.checkpoint().write()?;
+    let mut overlapping = realm.checkpoint();
+    overlapping.state.explorers.get_mut(&second).unwrap().owner = original;
+    assert!(overlapping.write().is_err());
+    drop(realm);
+    let mut reopened = Realm::open(&folder, "Harbor", None)?;
+    for (key, owner) in [(second, other), (first, original)] {
+        reopened.join(key, "Harbor".into(), 2)?;
+        assert_eq!(reopened.explorers[&key].owner, owner);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_writer_cannot_strand_an_offline_inventory_in_another_profile() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let folder = tmp.path().join("harbor");
+    let mut realm = Realm::open(&folder, "Harbor", None)?;
+    let id = [17; 32];
+    realm.join(id, "Harbor".into(), 2)?;
+    let explorer = realm.explorers.get_mut(&id).unwrap();
+    explorer.gear.levels = 12;
+    explorer.pack.items.belt[5] = Some(rustcraft_survival::Stack::one(264));
+    realm.leave(&id);
+    realm.checkpoint().write()?;
+    let index = folder.join("level.rcnet");
+    let original = fs::read(&index)?;
+    let mut pending = realm.checkpoint();
+    let profile = pending.state.explorers.remove(&id).unwrap();
+    pending.state.explorers.insert([18; 32], profile);
+    assert!(pending.write().is_err());
+    assert_eq!(fs::read(&index)?, original);
+    drop(realm);
+    let mut reopened = Realm::open(&folder, "Harbor", None)?;
+    reopened.join(id, "Harbor".into(), 2)?;
+    let who = &reopened.explorers[&id];
+    assert_eq!(who.gear.levels, 12);
+    assert_eq!(
+        who.pack.items.belt[5],
+        Some(rustcraft_survival::Stack::one(264))
+    );
+    Ok(())
+}
+
+#[test]
+fn a_missing_offline_inventory_or_ambiguous_cargo_cannot_be_committed() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let folder = dir.path().join("harbor");
+    let mut realm = Realm::open(&folder, "Harbor", None)?;
+    let id = [17; 32];
+    realm.join(id, "Harbor".into(), 2)?;
+    realm.explorers.get_mut(&id).unwrap().gear.levels = 12;
+    realm.checkpoint().write()?;
+    drop(realm);
+    let file = folder.join("level.rcnet");
+    let original = fs::read(&file)?;
+    let mut header: serde_json::Value = serde_json::from_slice(&original[1..])?;
+    let check = |version: u8, data: &str| -> Result<()> {
+        let bytes = [&[version], data.as_bytes()].concat();
+        fs::write(&file, &bytes)?;
+        assert!(Checkpoint::decode(&bytes).is_err());
+        assert!(Realm::open(&folder, "Harbor", None).is_err());
+        assert_eq!(fs::read(&file)?, bytes);
+        Ok(())
+    };
+    let profile = &mut header["explorers"][0][1];
+    let gear = profile.as_object_mut().unwrap().remove("gear").unwrap();
+    assert_eq!(gear["levels"], 12);
+    check(super::VERSION, &header.to_string())?;
+    header["explorers"][0][1]["gear"] = gear;
+    for version in [super::VERSION, 3] {
+        if version == 3 {
+            header.as_object_mut().unwrap().remove("schema");
+            header["version"] = version.into();
+        }
+        let body = header.to_string();
+        Checkpoint::decode(&[&[version], body.as_bytes()].concat())?;
+        for field in ["gear", "bed"] {
+            let mut damaged = header.clone();
+            damaged["explorers"][0][1]
+                .as_object_mut()
+                .unwrap()
+                .remove(field)
+                .unwrap();
+            check(version, &damaged.to_string())?;
+        }
+        let duplicate = body.replacen(
+            r#""life":{"#,
+            r#""life":{"copper_cargo":{"1":{"id":264,"meta":0,"count":3},"1":{"id":1,"meta":0,"count":1}},"#,
+            1,
+        );
+        check(version, &duplicate)?;
+    }
+    fs::write(&file, original)?;
+    assert_eq!(
+        Realm::open(&folder, "Harbor", None)?.explorers[&id]
+            .gear
+            .levels,
+        12
+    );
+    Ok(())
 }
 
 #[test]
@@ -368,9 +487,12 @@ fn v2_belt(id: u16) -> Result<Pack> {
     assert!(pack.click(Slot::Belt(0), true, false, None));
     assert!(pack.click(Slot::Bag(0), false, false, None));
 
-    let mut current = vec![super::VERSION];
-    current.extend(serde_json::to_vec(&saved)?);
-    let mut restored = Checkpoint::decode(&current)?;
+    saved.version = super::VERSION;
+    saved.schema = Some(super::Schema::current(BTreeMap::from([(
+        Dimension::Overworld,
+        [8; 32],
+    )]))?);
+    let mut restored = Checkpoint::decode(&saved.encode()?)?;
     let pack = restored.explorers.remove(&owner).unwrap().pack;
     assert_eq!(pack.items.belt[0], Some(stack(32)));
     assert_eq!(pack.items.bag[0], Some(stack(32)));
@@ -459,3 +581,5 @@ fn v2_technical_stacks_remain_usable_without_becoming_palette_or_mining_rewards(
     }
     Ok(())
 }
+
+mod upgrade;

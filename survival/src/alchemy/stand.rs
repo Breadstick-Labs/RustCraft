@@ -14,6 +14,7 @@ pub(crate) const POWDER: u16 = 377;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BrewFuel {
+    #[serde(deserialize_with = "Option::deserialize")]
     pub powder: Option<Stack>,
     pub charges: u8,
 }
