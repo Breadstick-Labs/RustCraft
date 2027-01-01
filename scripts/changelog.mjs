@@ -95,6 +95,12 @@ function associatedPulls(repo, sha) {
     { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }))
 }
 
+// Only commits already shared with main can be merged PRs on main. Walking
+// a stacked base directly spends one API request per unmerged commit.
+export function previewHead(base) {
+  return base ? git('merge-base', 'origin/main', base) : git('rev-parse', 'origin/main')
+}
+
 // Match actual merges on main, including squash and rebase merges. Commit
 // titles alone cannot distinguish a pull request from a ticket reference.
 export function mergedSince(repo, tag, head, lookup = sha => associatedPulls(repo, sha)) {
@@ -114,7 +120,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   const pr = preview && process.env.GITHUB_EVENT_NAME === 'pull_request'
     ? JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')).pull_request : undefined
   const sha = git('rev-parse', 'HEAD')
-  const head = preview ? pr?.base.sha || git('rev-parse', 'origin/main') : sha
+  const head = preview ? previewHead(pr?.base.sha) : sha
   const pulls = mergedSince(repo, tag, head)
   const file = 'docs/releases/' + tag.slice(1) + '.md'
   const notes = existsSync(file) ? readFileSync(file, 'utf8') : ''
