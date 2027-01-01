@@ -10,7 +10,7 @@
 
 ## Run one comparable native route
 
-Use a stable checkout, a physical GPU, the same display and power settings and an unobscured window. Check other testers for unregistered work. Build outside the reservation. The following example assumes a POSIX shell and standalone work. Factory workers use their assigned queue IDs.
+Use a stable checkout, a physical GPU, the same display and power settings and an unobscured window. Check other testers for unregistered work. Build outside the reservation. The following example assumes a POSIX shell and standalone work.
 
 ```sh
 gpu=scripts/gameqa/gpu.mjs

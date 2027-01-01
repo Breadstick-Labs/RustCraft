@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { canPublish, dependencyKey, scope, suite } from '../../scripts/ci-scope.mjs'
 import { packages, studio, server, sums } from '../../scripts/release.mjs'
@@ -51,57 +51,54 @@ test('PRs use the merge base and check every path, including both sides of moves
   assert.equal(pullRequest(moved, commit()).siteOnly, false)
 })
 
-test('the stack profile names the release workflow and active check jobs', () => {
-  const profile = JSON.parse(readFileSync(new URL('../../.factory/github.json', import.meta.url)))
+test('the release workflow keeps its PR gate and active tip jobs', () => {
   const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').split(/\r?\n/)
-  assert.equal(profile.repository, 'Breadstick-Labs/RustCraft')
-  assert.equal(profile.trunk, 'main')
-  assert.equal(profile.revision, 'git-sha1')
-  assert.ok(workflow.includes('name: ' + profile.workflow))
-  assert.equal(profile.gate, 'Gate')
-  assert.deepEqual(profile.tip, [['Verify website and release tooling'], ['Check Windows workspace', 'Test core gameplay and input']])
-  assert.deepEqual(profile.whenTitleContains['[full ci]'], ['Check Windows workspace'])
-  for (const job of [profile.gate, ...profile.tip.flat()]) {
-    assert.ok(workflow.includes('    name: ' + job), 'Update the delivery profile for ' + job)
+  assert.ok(workflow.includes('name: RustCraft'))
+  for (const job of ['Gate', 'Verify website and release tooling', 'Check Windows workspace', 'Test core gameplay and input']) {
+    assert.ok(workflow.includes('    name: ' + job), 'Missing check ' + job)
   }
 })
 
-test('only the published Factory skill files count as maintenance', t => {
-  const before = repository(t)
+test('removing the retired catalog and skill is maintenance only for exact deletions', t => {
+  const start = repository(t)
   const skill = '.agents/skills/breadstick-factory'
+  const paths = ['factory.yaml', '.factory/github.json', skill + '/SKILL.md', skill + '/agents/openai.yaml']
   mkdirSync(skill + '/agents', { recursive: true })
-  for (const file of ['SKILL.md', 'agents/openai.yaml']) {
-    const path = skill + '/' + file
-    writeFileSync(path, readFileSync(new URL('../../' + path, import.meta.url)))
-    const after = commit()
-    assert.deepEqual(pullRequest(before, after), { siteOnly: true })
-    const push = { ref: 'refs/heads/main', before, after }
-    assert.deepEqual(scope('push', push, () => assert.fail('release lookup')), { siteOnly: true })
-    assert.equal(canPublish('website', before, after), true)
+  mkdirSync('.factory')
+  for (const path of paths) writeFileSync(path, 'old')
+  const before = commit()
+  for (const path of paths) rmSync(path)
+  const after = commit()
+  const push = (base, head) => scope('push', { ref: 'refs/heads/main', before: base, after: head },
+    () => assert.fail('unexpected release lookup'))
+  const check = (base, head, maintenance) => {
+    assert.deepEqual(pullRequest(base, head), { siteOnly: maintenance })
+    assert.deepEqual(push(base, head), { siteOnly: maintenance })
+    assert.equal(canPublish('game', base, head), maintenance)
+    assert.equal(canPublish('website', base, head), maintenance)
   }
-  const clean = git('rev-parse', 'HEAD')
-  for (const path of [skill + '/agents/other.yaml', skill + '/runner.mjs', '.agents/skills/other/SKILL.md', 'Cargo.toml']) {
-    git('checkout', '-q', '--detach', clean)
-    mkdirSync('.agents/skills/other', { recursive: true })
-    writeFileSync(path, 'unexpected change')
+  check(before, after, true)
+  check(start, before, false)
+  for (const path of [...paths, skill + '/runner.mjs', '.agents/skills/other/SKILL.md',
+    '.factory/unreviewed.mjs', '.factory/github.json/runner.mjs', 'Cargo.toml']) {
+    git('checkout', '-q', '--detach', after)
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, 'changed')
     const mixed = commit()
-    assert.deepEqual(pullRequest(before, mixed), { siteOnly: false })
-    assert.equal(canPublish('game', before, mixed), false)
+    check(before, mixed, false)
+    check(after, mixed, false)
   }
 })
 
-test('installing and editing the Factory catalog retain CI without publishing', t => {
+test('maintenance checks and tooling retain CI without publishing', t => {
   const before = repository(t)
-  mkdirSync('.factory')
-  writeFileSync('factory.yaml', 'catalog')
-  writeFileSync('.factory/github.json', 'profile')
-  writeFileSync('.factory/.gitignore', '/runs/')
+  mkdirSync('scripts/gameqa', { recursive: true })
+  writeFileSync('scripts/gameqa/README.md', 'local QA')
   const tooling = commit()
-  writeFileSync('factory.yaml', 'edited catalog')
-  const catalog = commit()
+  writeFileSync('scripts/gameqa/README.md', 'edited QA')
+  const guide = commit()
   mkdirSync('.github/workflows', { recursive: true })
   mkdirSync('site/tests', { recursive: true })
-  mkdirSync('scripts')
   writeFileSync('.github/workflows/ci.yml', 'workflow')
   writeFileSync('scripts/ci-scope.mjs', 'detector')
   writeFileSync('site/tests/ci-scope.test.mjs', 'tests')
@@ -110,7 +107,7 @@ test('installing and editing the Factory catalog retain CI without publishing', 
   const checks = (base, head, title = '') => suite('pull_request', {
     pull_request: { base: { sha: base }, head: { sha: head }, title },
   }, pullRequest(base, head))
-  for (const [base, head, suiteName] of [[before, tooling, 'site'], [tooling, catalog, 'site'], [before, after, 'quick']]) {
+  for (const [base, head, suiteName] of [[before, tooling, 'site'], [tooling, guide, 'site'], [before, after, 'quick']]) {
     assert.equal(checks(base, head), suiteName)
     assert.equal(checks(base, head, '[full ci]'), 'full')
     const push = { ref: 'refs/heads/main', before: base, after: head }
@@ -128,9 +125,6 @@ test('installing and editing the Factory catalog retain CI without publishing', 
   assert.equal(checks(before, game), 'quick')
   assert.equal(pullRequest(before, game).siteOnly, false)
   assert.deepEqual(scope('push', { ref: 'refs/heads/main', before, after: game }), { siteOnly: false })
-  git('checkout', '-q', '--detach', catalog)
-  writeFileSync('.factory/unreviewed.mjs', 'code')
-  assert.equal(pullRequest(before, commit()).siteOnly, false)
 })
 
 test('handbook Markdown is maintenance and cannot mask game changes or scripts', t => {
@@ -157,7 +151,6 @@ test('local game QA is maintenance on ordinary PRs and main pushes', t => {
   mkdirSync('scripts/gameqa/tests', { recursive: true })
   writeFileSync('scripts/gameqa/tests/check.mjs', 'test')
   const qa = commit()
-  writeFileSync('factory.yaml', 'catalog')
   writeFileSync('CONTRIBUTING.md', 'guide')
   const tooling = commit()
   for (const after of [qa, tooling]) {
@@ -288,9 +281,6 @@ test('only a verified combined tooling stack skips the version check and still r
   const lower = commit()
   mkdirSync('.agents/guides', { recursive: true })
   writeFileSync('.agents/guides/testing.md', 'guide')
-  writeFileSync('factory.yaml', 'catalog')
-  mkdirSync('.factory')
-  writeFileSync('.factory/github.json', 'profile')
   writeFileSync('CONTRIBUTING.md', 'guide')
   const tip = commit()
   const stack = { number: 5, base: { ref: 'main', sha: null }, position: 2, size: 2 }

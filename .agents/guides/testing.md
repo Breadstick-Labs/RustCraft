@@ -28,7 +28,7 @@ node scripts/gameqa/gpu.mjs status
 python3 scripts/gameqa/integration.py
 ```
 
-Factory testers append `--queue RUN CARD OWNER` with their assigned IDs. Run the integration script directly, including focused runs. It queues the GPU phases itself. Wrap other browser gameplay, Studio captures, native GPU tests and benchmarks once with the [queue helper](../../CONTRIBUTING.md#check-game-changes). Offline comparisons can run during another reservation.
+Run the integration script directly, including focused runs. It queues the GPU phases itself. Wrap other browser gameplay, Studio captures, native GPU tests and benchmarks once with the [queue helper](../../CONTRIBUTING.md#check-game-changes). Offline comparisons can run during another reservation.
 
 ## Diagnose the first failure
 

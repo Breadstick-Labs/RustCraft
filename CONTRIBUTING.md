@@ -13,7 +13,7 @@ For world-specific bugs, back up your save before testing. Mention whether a fre
 ## Submit a pull request
 
 1. For larger changes, discuss the approach in an issue first. Check [help wanted](https://github.com/Breadstick-Labs/RustCraft/labels/help%20wanted) for ideas.
-2. Fork the repository and branch from the latest `main` for standalone work. For a versioned feature, [find or start its Factory run and stack](.agents/guides/factory.md#start-a-versioned-feature-stack) before branching. Follow the [README](README.md) for platform setup.
+2. Fork the repository and branch from the latest `main` for standalone work. For a versioned feature, [find or start the version stack](.agents/guides/delivery.md#start-a-versioned-feature-stack) before branching. Follow the [README](README.md) for platform setup.
 3. Keep the patch focused. Add a regression test for a fix where practical. Leave local saves, logs and generated builds out of commits.
 4. Start with the [focused checks](#check-game-changes) for the affected area. For Rust changes, also run these checks with the pinned toolchain from the repository root.
 
@@ -37,7 +37,7 @@ Before handoff, run `python3 scripts/gameqa/integration.py` **once per combined 
 
 Use the JSON verdict. On failure, rerun the named case with `python3 scripts/gameqa/integration.py --only NAME`. A passing run needs no manual playthrough or image review. Reserve human input for intentional design choices.
 
-Local browser gameplay, native rendering, Studio captures and benchmarks share a GPU queue across worktrees and factories under one OS account. Check with active testers about unregistered runs and wait for release. Run `integration.py` directly so it can build on the CPU and queue only its GPU work. For separate GPU checks use the queue helper, as in this hotbar test after [browser setup](docs/delivery.md#check-a-release-locally).
+Local browser gameplay, native rendering, Studio captures and benchmarks share a GPU queue across worktrees under one OS account. Check with active testers about unregistered runs and wait for release. Run `integration.py` directly so it can build on the CPU and queue only its GPU work. For separate GPU checks use the queue helper, as in this hotbar test after [browser setup](docs/delivery.md#check-a-release-locally).
 
 ```sh
 gpu=scripts/gameqa/gpu.mjs
@@ -46,16 +46,6 @@ node "$gpu" run standalone browser my-agent -- npm --prefix site run test:browse
 ```
 
 For interactive design work run `node "$gpu" hold standalone browser my-agent` in a terminal, wait for acquisition, then close the clients and press Enter. Run `node "$gpu" status` to see active reservations and waiting agents. Tests launched outside the helper are invisible to the queue.
-
-## Run a large workload with Codex
-
-For a backlog or milestone, use [Breadstick Factory](https://factory.breadsticklabs.com/) with the [RustCraft workflow](factory.yaml). You can work on ordinary patches without a Factory account.
-
-1. Start a fresh session in this checkout. The [Breadstick Factory skill](.agents/skills/breadstick-factory/SKILL.md) ships with the repo. Try “$breadstick-factory Plan a RustCraft website change. Read the site guide and propose checks. Keep the plan here.”
-2. To inspect or coordinate live work, [connect the agent](.agents/guides/factory.md#connect-once). Try “$breadstick-factory Verify the RustCraft connection and show outstanding decisions. Make no changes.”
-3. Give each new feature or release its own run. For existing work, keep the run and current owner. Use independent review and testing for the same revision. Check delivery separately.
-
-Use a RustCraft-scoped connection to share approved status summaries. Keep briefs, worktree details, test evidence and keys private. GitHub issue tracking, publishing PRs and merging each need their own authorization.
 
 ## Pull request checks
 

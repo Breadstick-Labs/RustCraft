@@ -1,4 +1,0 @@
-interface:
-  display_name: "Breadstick Factory"
-  short_description: "Coordinate private or shared work and verify handoffs"
-  default_prompt: "Use $breadstick-factory to check the current task and its next permitted handoff."

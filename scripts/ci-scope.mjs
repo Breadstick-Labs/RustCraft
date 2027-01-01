@@ -11,14 +11,16 @@ export function dependencyKey(lock) {
   return createHash('sha256').update(dependencies).digest('hex')
 }
 
-// These paths affect neither the shipped game nor the deployed site.
-// Keep the scope detector and its regression tests independently maintainable.
-const factory = [
-  'factory.yaml', '.factory/github.json', '.factory/.gitignore',
+// Only deletion of these retired files is maintenance. Existing checkouts
+// still need the ignore rule for private runs, so leave it in place.
+const retired = [
+  'factory.yaml', '.factory/github.json',
   '.agents/skills/breadstick-factory/SKILL.md', '.agents/skills/breadstick-factory/agents/openai.yaml',
 ]
+// These paths affect neither the shipped game nor the deployed site.
+// Keep the scope detector and its regression tests independently maintainable.
 const support = ['CONTRIBUTING.md', '.agents/guides/*.md', 'scripts/ci-scope.mjs', 'site/tests/ci-scope.test.mjs']
-const tooling = [...factory, 'scripts/gameqa/**']
+const tooling = [...retired, 'scripts/gameqa/**']
 const outsideTooling = [...tooling, ...support].map(path => ':(exclude)' + path)
 const maintenance = [
   ...tooling, ...support, '.github/workflows/ci.yml',
@@ -34,8 +36,16 @@ function changed(range, ...paths) {
   throw Error('Could not compare commits')
 }
 
+function changedOutside(range, paths) {
+  if (changed(range, ...paths)) return true
+  // Compare both sides of moves. A restored file, edit or replacement
+  // directory must go through the normal game checks.
+  const diff = execFileSync('git', ['diff', '--name-status', '--no-renames', range, '--', ...retired], { encoding: 'utf8' })
+  return diff.split('\n').some(line => line && !retired.some(path => line === 'D\t' + path))
+}
+
 function scopeOfDiff(range) {
-  if (changed(range, ...outsideSite)) return 'game'
+  if (changedOutside(range, outsideSite)) return 'game'
   if (changed(range, ...sitePaths)) return 'site'
   return changed(range, ...maintenance) ? 'maintenance' : 'game'
 }
@@ -51,7 +61,7 @@ function toolingStack(stack, base, head) {
   if (spawnSync('git', ['merge-base', '--is-ancestor', main, base]).status !== 0 ||
       spawnSync('git', ['merge-base', '--is-ancestor', base, head]).status !== 0) return false
   const range = main + '..' + head
-  return changed(range, ...tooling) && !changed(range, ...outsideTooling)
+  return changed(range, ...tooling) && !changedOutside(range, outsideTooling)
 }
 
 // Compare the tested commit to main without checking out or executing newer code.
@@ -62,7 +72,7 @@ export function canPublish(target, tested, head) {
   if (ancestor.status === 1) return false
   if (ancestor.status !== 0) throw Error('Could not check main ancestry')
   const range = tested + '..' + head
-  if (changed(range, ...outsideSite)) return false
+  if (changedOutside(range, outsideSite)) return false
   return target === 'game' || !changed(range, ...sitePaths)
 }
 
@@ -75,7 +85,7 @@ function reusableTag(before, api) {
   // A superseded or failed game build must still ship, even if this push only edits the site.
   if (sha !== release.target_commitish ||
       spawnSync('git', ['merge-base', '--is-ancestor', sha, before]).status !== 0 ||
-      changed(sha + '..' + before, ...outsideSite)) return
+      changedOutside(sha + '..' + before, outsideSite)) return
 
   const files = [...packages, server, sums]
   if (assets.length !== files.length || !files.every(name => assets.some(asset =>
