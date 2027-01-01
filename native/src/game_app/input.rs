@@ -48,6 +48,7 @@ enum UseGesture {
     Meal,
     Weapon,
     Offhand,
+    OffhandMeal,
 }
 
 #[derive(Default)]
@@ -130,7 +131,13 @@ impl PlayInput {
         self.suspend_actions(input);
         if matches!(
             self.command,
-            Some(Command::Attack | Command::PickBlock | Command::Toss | Command::ToggleFlight)
+            Some(
+                Command::Attack
+                    | Command::PickBlock
+                    | Command::Toss
+                    | Command::SwapHands
+                    | Command::ToggleFlight
+            )
         ) {
             self.command = None;
         }
@@ -525,6 +532,17 @@ impl PlayInput {
                 self.command = Some(Command::ToggleFlight);
             }
         }
+        if actions.pressed(Binding::SwapHands) {
+            self.use_edges.clear();
+            self.weapon_pressed = false;
+            self.meal_buttons = 0;
+            self.brushing = false;
+            self.ordinary_press = None;
+            self.repeat_placement = false;
+            self.placement = Default::default();
+            self.command = Some(Command::SwapHands);
+            return;
+        }
         if self.pad.hit(gamepad::B) || actions.pressed(Binding::Drop) {
             self.command = Some(Command::Toss);
         }
@@ -597,7 +615,11 @@ impl PlayInput {
         if locked(explorer) || explorer.interaction.resting() {
             return "";
         }
-        match explorer.pack.items.belt[slot].filter(|s| consumable_stack(*s)) {
+        match [explorer.pack.items.belt[slot], explorer.gear.offhand]
+            .into_iter()
+            .flatten()
+            .find(|s| consumable_stack(*s))
+        {
             Some(s) if super::activity::is_drink(s.id) => "Drink",
             Some(_) => "Eat",
             None => "",
@@ -656,12 +678,14 @@ impl PlayInput {
             UseGesture::Meal
         } else if held.is_some_and(|stack| combat::holdable(stack.id)) {
             UseGesture::Weapon
+        } else if !weapon && explorer.gear.offhand.is_some_and(consumable_stack) {
+            UseGesture::OffhandMeal
         } else if explorer
             .gear
             .offhand
-            .is_some_and(|s| combat::spear::profile(s.id).is_some())
+            .is_some_and(|s| combat::holdable(s.id))
         {
-            // The host decides whether a placement or the spear took the press.
+            // The host decides whether a placement or the weapon took the press.
             UseGesture::Offhand
         } else if weapon {
             UseGesture::Weapon
@@ -685,8 +709,16 @@ impl PlayInput {
         first_use: usize,
     ) -> Option<EditIntent> {
         let held = explorer.pack.items.belt[slot];
-        let gesture = self.use_gesture(explorer, slot, true);
-        let meal = gesture == UseGesture::Meal;
+        // Direct Eat is independent of the main weapon's Use gesture.
+        let gesture = if !self.weapon_pressed
+            && explorer.gear.offhand.is_some_and(consumable_stack)
+            && actions.edges[first_use..].contains(&(Binding::Eat, true))
+        {
+            UseGesture::Meal
+        } else {
+            self.use_gesture(explorer, slot, true)
+        };
+        let meal = matches!(gesture, UseGesture::Meal | UseGesture::OffhandMeal);
         let weapon = matches!(gesture, UseGesture::Offhand | UseGesture::Weapon);
         if cancelled {
             self.meal_buttons = 0;
@@ -764,17 +796,24 @@ impl PlayInput {
             .iter()
             .position(|&e| e == (Binding::Use, true));
         let pressed = !self.mine_held
-            && matches!(gesture, UseGesture::Ordinary | UseGesture::Offhand)
+            && matches!(
+                gesture,
+                UseGesture::Ordinary | UseGesture::Offhand | UseGesture::OffhandMeal
+            )
             && (self.pad.hit(gamepad::LT) || use_edge.is_some());
-        let brush = held.is_some_and(|stack| stack.id == 679);
+        let brush = held.is_some_and(|stack| stack.id == 679)
+            || explorer.targeting_stack(slot).is_some_and(|s| s.id == 679);
         self.brushing = brush
             && !cancelled
             && !self.mine_held
             && !explorer.interaction.resting()
             && (pressed || self.brushing)
             && (self.pad.held(gamepad::LT) || actions.held(Binding::Use));
-        let repeatable =
-            !explorer.interaction.resting() && held.and_then(placement::block).is_some();
+        let repeatable = !explorer.interaction.resting()
+            && explorer
+                .targeting_stack(slot)
+                .and_then(placement::block)
+                .is_some();
         let repeat = self.placement.repeat(
             now,
             slot,

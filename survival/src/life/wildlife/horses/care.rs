@@ -148,7 +148,7 @@ impl Life {
         };
         let mut out = Outcome::default();
         let id = e.id;
-        let hand = a.pack.items.belt[aim.slot];
+        let hand = a.held(aim.slot);
         // Spawn eggs for the same species are handled by egg_on_mob.
         if e.health == 0 || a.vitals.health == 0 || hand.is_some_and(|s| !s.valid()) {
             return Some(out);
@@ -238,14 +238,14 @@ impl Life {
                     && horse.equip(Stack { count: 1, ..s }, false))
             {
                 if a.mode != Mode::Creative {
-                    consume(&mut a.pack.items.belt[aim.slot]);
+                    consume(a.held_mut(aim.slot));
                 }
                 a.journal.use_item(s.id);
             } else if s.id == 359
                 && let Some(piece) = horse.shear()
             {
                 if a.mode != Mode::Creative {
-                    use_tool(&mut a.pack.items.belt[aim.slot], self.time);
+                    use_tool(a.held_mut(aim.slot), self.time);
                 }
                 a.interaction.tell(Feedback::Sheared, self.time);
                 self.drop_stack(e.at, piece);
@@ -324,7 +324,7 @@ impl Life {
         self.affection.insert(id, self.time + 16);
         self.wild_since.remove(&id);
         if a.mode != Mode::Creative {
-            consume(&mut a.pack.items.belt[slot]);
+            consume(a.held_mut(slot));
         }
         a.journal.use_item(item);
     }

@@ -272,7 +272,7 @@ impl<S> Simulation<S> {
                 let target = rustcraft_survival::placement::target(
                     &mut layer.world,
                     &actor.aiming_player(&view),
-                    actor.pack.items.belt[p.player.slot],
+                    actor.targeting_stack(p.player.slot),
                 );
                 let hit = target.map(|t| t.hit);
                 let edit = p.input.edit.take();
@@ -302,7 +302,8 @@ impl<S> Simulation<S> {
                 let stale = matches!(edit, Some(Edit::Place(_)))
                     && !place
                     && (matches!(actor.mount, Some(rustcraft_survival::life::Ride::Craft(_)))
-                        || actor.pack.items.belt[p.player.slot]
+                        || actor
+                            .targeting_stack(p.player.slot)
                             .and_then(rustcraft_survival::placement::block)
                             .is_some());
                 if stale

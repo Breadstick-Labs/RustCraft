@@ -170,15 +170,15 @@ impl Life {
         p: Cell,
     ) -> Option<Outcome> {
         let b = at(w, p);
-        let held = &mut actor.pack.items.belt[aim.slot];
+        let held = actor.held(aim.slot);
         let mut out = Outcome::default();
         if b == Block::Lodestone && held.is_some_and(|s| matches!(s.id, 345 | 692) && s.valid()) {
             let bound = Stack::bind_lodestone(p, Dimension::of(w))?;
             if actor.mode != Mode::Creative {
-                consume(held);
+                consume(actor.held_mut(aim.slot));
             }
-            if held.is_none() {
-                *held = Some(bound);
+            if actor.held(aim.slot).is_none() {
+                *actor.held_mut(aim.slot) = Some(bound);
             } else if let Some(rest) = actor.pack.items.insert(bound) {
                 self.drop_stack(aim.feet, rest);
             }
@@ -199,7 +199,7 @@ impl Life {
             && self.charge_anchor(w, p)
         {
             if actor.mode != Mode::Creative {
-                consume(held);
+                consume(actor.held_mut(aim.slot));
             }
             out.changed = Some(p);
         } else if charges == 0 {

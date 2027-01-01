@@ -36,6 +36,11 @@ pub fn stack(index: usize) -> Option<crate::Stack> {
     Some(stack)
 }
 
+/// Every named item variant, including those outside the Creative palette.
+pub fn variants() -> impl Iterator<Item = crate::Stack> {
+    VARIANTS.iter().map(|&(_, (id, meta))| resolve(id, meta))
+}
+
 /// A menu variant is only sixteen bits. Expand its reserved tokens before
 /// validation, placement, inventory insertion or transmission as a stack.
 pub(crate) fn resolve(id: u16, meta: u16) -> crate::Stack {

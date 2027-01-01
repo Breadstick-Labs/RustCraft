@@ -29,15 +29,25 @@ pub(super) fn draw(
     } else {
         side
     };
+    let show_left = actor.gear.offhand.is_some() || actor.station == Station::Pack;
+    let side = if show_left {
+        side.min(((ctx.screen_rect().width() - 12.) / 11.5).floor().max(1.))
+    } else {
+        side
+    };
     let width = 9. * side;
     let rim = (side * 0.048).round().max(1.);
     let interactive = matches!(actor.station, Station::Pack);
+    // Reserve the actual hit area in the palette. The nine selectable
+    // slots stay centered for touch and number-key selection.
+    let offset = (1.18 * side).round();
+    let margin = if interactive { offset } else { 0. };
     egui::Area::new("survival_belt".into())
         .movable(false)
         .interactable(interactive)
         .anchor(Align2::CENTER_BOTTOM, [0., 0.])
         .show(ctx, |ui| {
-            ui.set_width(width);
+            ui.set_width(width + 2. * margin);
             ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
             if actor.journey.dimension != Dimension::Overworld {
                 ui.label(format!("{:?}", actor.journey.dimension));
@@ -49,7 +59,10 @@ pub(super) fn draw(
                 crate::vital_hud::draw(ui, actor);
             }
             ui.add_space(2. * rim);
-            let bar = ui.allocate_space(egui::vec2(width, side)).1;
+            let bar = ui
+                .allocate_space(egui::vec2(width + 2. * margin, side))
+                .1
+                .shrink2(egui::vec2(margin, 0.));
             #[cfg(target_arch = "wasm32")]
             if !interactive && crate::web::mobile_layout() {
                 let zoom = ctx.zoom_factor();
@@ -100,6 +113,19 @@ pub(super) fn draw(
                         .slots
                         .push((index, rect.intersect(ui.clip_rect()), *stack));
                     interact(button, *stack, index, &mut actions.cmd);
+                }
+            }
+            if show_left {
+                let rect = slot(0).translate(egui::vec2(-offset, 0.));
+                let stack = actor.gear.offhand;
+                let painter = p.with_clip_rect(ctx.screen_rect());
+                painter.rect_filled(rect, 0., Color32::from_rgba_unmultiplied(22, 24, 32, 190));
+                painter.rect_stroke(rect.expand(rim), 0., (rim, edge), egui::StrokeKind::Inside);
+                paint_slot(&painter, rect, Slot::Offhand, stack);
+                if interactive {
+                    let button = ui.interact(rect, ui.id().with("offhand"), super::slot_sense());
+                    actions.slots.push((Slot::Offhand, rect, stack));
+                    interact(button, stack, Slot::Offhand, &mut actions.cmd);
                 }
             }
             // Draw the raised edge last so adjacent slots never occlude it.

@@ -448,6 +448,7 @@ impl Life {
                 .chain(&a.pack.items.bag)
                 .flatten()
                 .copied()
+                .chain(a.gear.offhand)
                 .chain(a.pack.cursor)
                 .chain(a.pack.grid.slots[0])
             {
@@ -570,7 +571,7 @@ impl Life {
     ) -> Option<Outcome> {
         let b = at(w, p);
         let mut out = Outcome::default();
-        let held = a.pack.items.belt[aim.slot];
+        let held = a.held(aim.slot);
         match b.launch_id() {
             4288 => {
                 let (_, adjacent) = aim.hit?;
@@ -598,7 +599,7 @@ impl Life {
                 chance(s)?;
                 if self.fill_compost(w, p, s) {
                     if a.mode != crate::progress::Mode::Creative {
-                        consume(&mut a.pack.items.belt[aim.slot]);
+                        consume(a.held_mut(aim.slot));
                     }
                     a.journal.use_item(s.id);
                     if at(w, p) != b {
@@ -625,7 +626,7 @@ impl Life {
                     self.machines.edit(w, p, [0.; 3], [0, -1, 0]);
                     // An authored stack is unique even in Creative.
                     if s.meta != 0 || a.mode != crate::progress::Mode::Creative {
-                        consume(&mut a.pack.items.belt[aim.slot]);
+                        consume(a.held_mut(aim.slot));
                     }
                     a.journal.use_item(386);
                     out.changed = Some(p);
@@ -651,7 +652,7 @@ impl Life {
                 page,
                 text,
             } => {
-                let held = a.pack.items.belt[aim.slot]?;
+                let held = a.held(aim.slot)?;
                 if aim.slot != usize::from(slot)
                     || !self.library.available(held)
                     || held.meta != expected
@@ -680,7 +681,7 @@ impl Life {
                             pages: vec![line],
                         },
                     );
-                    a.pack.items.belt[aim.slot] = Some(book(id));
+                    *a.held_mut(aim.slot) = Some(book(id));
                 } else {
                     let v = self.library.books.get_mut(&expected)?;
                     let i = usize::from(page);

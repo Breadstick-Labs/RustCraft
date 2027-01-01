@@ -208,7 +208,7 @@ impl Life {
         target: usize,
     ) -> bool {
         let e = &self.entities[target];
-        if !matches!(actor.pack.items.belt.get(slot), Some(None))
+        if actor.held(slot).is_some()
             || !matches!(e.body, Body::Creature(Creature::CopperGolem))
             || e.health == 0
         {

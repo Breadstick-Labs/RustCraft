@@ -416,7 +416,7 @@ impl Desktop {
         rustcraft_survival::placement::target(
             &mut self.world,
             player,
-            self.explorer.pack.items.belt[player.slot],
+            self.explorer.targeting_stack(player.slot),
         )
     }
 
@@ -985,7 +985,7 @@ fn guest() -> Peer {
         armor: [0; 4],
         held: None,
         swing: 0,
-        offhand_spear: None,
+        offhand: None,
         weapon_pose: None,
         sneak: false,
         pitch: 0.,

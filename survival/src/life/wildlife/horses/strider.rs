@@ -18,13 +18,7 @@ impl Life {
         let Some(Ride::Horse(id)) = a.mount else {
             return false;
         };
-        let main = &mut a.pack.items.belt[slot];
-        let hand = if main.is_some_and(|s| s.id == 707) {
-            main
-        } else {
-            &mut a.gear.offhand
-        };
-        if !hand.is_some_and(|s| s.id == 707 && s.valid())
+        if !a.held(slot).is_some_and(|s| s.id == 707 && s.valid())
             || self.arrivals.contains_key(&a.owner)
             || a.interaction.resting()
         {
@@ -44,7 +38,7 @@ impl Life {
         });
         if brain.start_boost(id, self.time) {
             if a.mode != Mode::Creative {
-                crate::equipment::use_steering_rod(hand, self.time);
+                crate::equipment::use_steering_rod(a.held_mut(slot), self.time);
             }
             a.journal.use_item(707);
         }

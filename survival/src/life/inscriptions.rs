@@ -101,7 +101,7 @@ impl Life {
         let Some((h, p)) = aim.hit else {
             return out;
         };
-        let Some(held) = a.pack.items.belt[aim.slot] else {
+        let Some(held) = a.held(aim.slot) else {
             return out;
         };
         if !aim.can_place
@@ -155,7 +155,7 @@ impl Life {
             self.open_sign(a, p, false);
             a.journal.use_item(held.id);
             if a.mode != crate::progress::Mode::Creative {
-                consume(&mut a.pack.items.belt[aim.slot]);
+                consume(a.held_mut(aim.slot));
             }
             out.changed = Some(p);
         }

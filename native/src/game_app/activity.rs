@@ -622,7 +622,7 @@ impl Desktop {
         presented_interaction(
             self.explorer.interaction,
             slot,
-            self.explorer.pack.items.belt[slot],
+            self.explorer.stack_in(self.explorer.interaction.hand, slot),
         )
     }
     fn visible_notice(&self) -> Option<Feedback> {
@@ -632,7 +632,8 @@ impl Desktop {
             .filter(|n| {
                 current_notice(
                     *n,
-                    self.explorer.pack.items.belt[self.player.slot],
+                    self.explorer
+                        .stack_in(self.explorer.interaction.hand, self.player.slot),
                     if self.explorer.mode == Mode::Creative {
                         0
                     } else {
@@ -779,7 +780,11 @@ impl Desktop {
             return None;
         }
         let activity = self.displayed_interaction();
-        let stack = self.explorer.pack.items.belt[self.player.slot];
+        let stack = if activity.eating() {
+            self.explorer.stack_in(activity.hand, self.player.slot)
+        } else {
+            self.explorer.pack.items.belt[self.player.slot].or(self.explorer.gear.offhand)
+        };
         let food = self.explorer.vitals.food;
         let touch = crate::survival_ui::touch();
         let gamepad = !touch && super::pad_ui::navigation(paint.ctx()).active;

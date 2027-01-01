@@ -409,7 +409,7 @@ impl Life {
         if dist(aim.feet, center(p)) > interactions::STATION_REACH_SQUARED {
             return Some(out);
         }
-        let held = *a.pack.items.belt.get(aim.slot)?;
+        let held = a.held(aim.slot);
         let [x, y, z] = aim.feet;
         let eye = player.map_or([x, y + 1.62, z], |p| p.eye().to_array());
         let slot = if b.is_wood_shelf() {
@@ -421,7 +421,7 @@ impl Life {
             if mask & (1 << i) != 0 {
                 if let Some(book) = self.empty_earthen(w, p, Some(i), Stack::valid_for_transfer) {
                     if held.is_none() {
-                        a.pack.items.belt[aim.slot] = Some(book);
+                        *a.held_mut(aim.slot) = Some(book);
                     } else if let Some(left) = a.pack.items.insert(book) {
                         self.drop_stack(aim.feet, left);
                     }
@@ -447,7 +447,7 @@ impl Life {
                 || !s.creative_copyable()
                 || s.id == 386 && s.meta != 0
             {
-                consume(&mut a.pack.items.belt[aim.slot]);
+                consume(a.held_mut(aim.slot));
             }
             a.journal.use_item(s.id);
             out.changed = Some(p);

@@ -267,31 +267,22 @@ impl Life {
             a.trail.tell(Notice::Empty, self.time);
             return true;
         }
-        let mut items = a.pack.items.clone();
-        match items.belt.get_mut(aim.slot) {
-            Some(Some(stack)) if stack.id == REED && stack.count >= 2 => {
-                stack.count -= 2;
-                if stack.count == 0 {
-                    items.belt[aim.slot] = None;
-                }
-            }
-            _ => {
-                a.trail.tell(Notice::NeedReeds, self.time);
-                return true;
-            }
+        if a.held(aim.slot).is_none_or(|s| s.id != REED || s.count < 2) {
+            a.trail.tell(Notice::NeedReeds, self.time);
+            return true;
         }
         // Never charge for a partial fit, even if the first loaf would stack.
-        if items
-            .insert(Stack {
-                count: 2,
-                ..Stack::one(BREAD)
-            })
-            .is_some()
-        {
+        if !a.exchange_held(aim.slot, 2, |items| {
+            items
+                .insert(Stack {
+                    count: 2,
+                    ..Stack::one(BREAD)
+                })
+                .is_none()
+        }) {
             a.trail.tell(Notice::Full, self.time);
             return true;
         }
-        a.pack.items = items;
         mill.stock -= 1;
         mill.last_buyer = Some(a.owner);
         mill.status = Status::Waiting;

@@ -33,7 +33,16 @@ pub fn hud(
     time: u64,
     world: &rustcraft_voxel::World,
 ) {
-    let Some(held) = actor.pack.items.belt.get(player.slot).copied().flatten() else {
+    let Some(held) = actor
+        .pack
+        .items
+        .belt
+        .get(player.slot)
+        .copied()
+        .flatten()
+        .filter(|s| instrument(s.id))
+        .or(actor.gear.offhand)
+    else {
         return;
     };
     if !instrument(held.id) {

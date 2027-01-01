@@ -2079,7 +2079,7 @@ impl Life {
             .fleet
             .target_except(eye, aim.direction, reach, a.craft_ticket())?;
         let mut out = Outcome::default();
-        let hand = &mut a.pack.items.belt[aim.slot];
+        let hand = a.held(aim.slot);
         let free = a.mode == crate::progress::Mode::Creative;
         if hand.is_some_and(|s| !s.valid())
             && !matches!(
@@ -2117,7 +2117,7 @@ impl Life {
                 {
                     a.journal.use_item(263);
                     if !free {
-                        consume(hand);
+                        consume(a.held_mut(aim.slot));
                     }
                 }
             }
@@ -2275,7 +2275,7 @@ impl Life {
                 return false;
             };
             if !v.kind.boat() {
-                let hand = a.pack.items.belt[aim.slot];
+                let hand = a.held(aim.slot);
                 let damage = a.contact_damage(
                     hand.map_or(0, |s| s.id),
                     self.time,
@@ -2295,18 +2295,18 @@ impl Life {
             }
             return true;
         }
-        let hand = &mut a.pack.items.belt[aim.slot];
-        if let Some(s) = *hand
+        let hand = a.held(aim.slot);
+        if let Some(s) = hand
             && s.id == wind::CHARGE
         {
             if s.valid() && a.wind_cooldown.start() {
                 self.cast_wind(eye, aim.direction, Some(a.owner));
                 a.journal.use_item(s.id);
-                consume(hand);
+                consume(a.held_mut(aim.slot));
             }
             return true;
         }
-        if let Some(s) = *hand
+        if let Some(s) = hand
             && s.id == ICE_BALL
         {
             if s.valid() {
@@ -2317,17 +2317,17 @@ impl Life {
                 source[1] -= 0.1;
                 self.cast_ice(source, aim.direction, motion, Some(a.owner));
                 a.journal.use_item(s.id);
-                consume(hand);
+                consume(a.held_mut(aim.slot));
             }
             return true;
         }
-        if let Some(s) = *hand
+        if let Some(s) = hand
             && matches!(s.id, 332 | 344 | 368)
         {
             let start = std::array::from_fn(|i| eye[i] + aim.direction[i] * 0.45);
             if self.throw_stack(start, aim.direction, s, Some(a.owner)) {
                 a.journal.use_item(s.id);
-                consume(hand);
+                consume(a.held_mut(aim.slot));
             }
             return true;
         }
@@ -2360,7 +2360,7 @@ impl Life {
                 self.machines
                     .vibrate_from(w, h, self.time, 14, Some(a.owner));
                 a.journal.use_item(held);
-                consume(hand);
+                consume(a.held_mut(aim.slot));
             }
             return true;
         }
@@ -2381,7 +2381,7 @@ impl Life {
                 self.machines
                     .vibrate_from(w, h, self.time, 14, Some(a.owner));
                 a.journal.use_item(held);
-                consume(hand);
+                consume(a.held_mut(aim.slot));
             }
             return true;
         }

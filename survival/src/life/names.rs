@@ -125,7 +125,7 @@ impl Life {
     }
 
     pub(super) fn use_tag(&mut self, a: &mut Explorer, slot: usize, index: usize) -> bool {
-        let Some(s) = a.pack.items.belt[slot] else {
+        let Some(s) = a.held(slot) else {
             return false;
         };
         let e = &self.entities[index];
@@ -141,7 +141,7 @@ impl Life {
         }
         self.wild_since.remove(&e.id);
         if a.mode != Mode::Creative {
-            consume(&mut a.pack.items.belt[slot]);
+            consume(a.held_mut(slot));
             self.library.discard(s);
         }
         a.journal.use_item(s.id);

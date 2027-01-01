@@ -248,7 +248,7 @@ impl Flowers {
 
 impl Life {
     pub(super) fn golden_dandelion(&mut self, a: &mut Explorer, slot: usize, index: usize) -> bool {
-        let Some(Some(item)) = a.pack.items.belt.get(slot) else {
+        let Some(item) = a.held(slot) else {
             return false;
         };
         if item.id != 250 || item.meta != 4 || !item.valid() {
@@ -268,7 +268,7 @@ impl Life {
             e.age = 0;
             self.affection.insert(e.id, self.time.saturating_add(16));
             if a.mode != crate::progress::Mode::Creative {
-                consume(&mut a.pack.items.belt[slot]);
+                consume(a.held_mut(slot));
             }
             a.journal.use_item(250);
         }

@@ -76,7 +76,7 @@ impl Session {
             .tick_players(&mut self.world, [(&self.explorer, p)]);
         self.life
             .tick_actor(&mut self.world, &mut self.explorer, p.feet, false);
-        let target = placement::target(&mut self.world, p, self.explorer.pack.items.belt[p.slot]);
+        let target = placement::target(&mut self.world, p, self.explorer.targeting_stack(p.slot));
         let aim = Aim {
             feet: p.feet,
             direction: p.forward().to_array(),
@@ -97,6 +97,15 @@ impl Session {
 
 #[test]
 fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
+    check_food_input(false);
+}
+
+#[test]
+fn every_offhand_food_reaches_a_starving_player_through_all_four_controls() {
+    check_food_input(true);
+}
+
+fn check_food_input(offhand: bool) {
     let foods = [
         (199, 2),
         (260, 4),
@@ -150,6 +159,22 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
     for (id, points) in foods {
         for action in ["mouse", "keyboard", "touch", "gamepad"] {
             let mut s = Session::with_stack(id, 1);
+            let main = if matches!(action, "keyboard" | "touch") {
+                267
+            } else {
+                278
+            };
+            if offhand {
+                s.explorer.gear.offhand = s.explorer.pack.items.belt[0].replace(Stack::one(main));
+            }
+            let serving = |s: &Session| {
+                if offhand {
+                    assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(main)));
+                    s.explorer.gear.offhand
+                } else {
+                    s.explorer.pack.items.belt[0]
+                }
+            };
             let edge = |s: &mut Session, pressed| match action {
                 "touch" => {
                     let label = if matches!(id, 335 | 620 | 677) {
@@ -198,7 +223,7 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
                     s.explorer.interaction.eating(),
                     "item {id} at {t} via {action}"
                 );
-                assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(id)));
+                assert_eq!(serving(&s), Some(Stack::one(id)));
                 assert_eq!(s.explorer.vitals.food, 0);
             }
             edge(&mut s, false);
@@ -211,7 +236,7 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
                 620 => Some(374),
                 _ => None,
             };
-            assert_eq!(s.explorer.pack.items.belt[0], container.map(Stack::one));
+            assert_eq!(serving(&s), container.map(Stack::one));
             assert_eq!(PlayInput::touch_meal_label(&s.explorer, 0), "");
             if id != 335 {
                 assert_eq!(s.explorer.journal.used[&id], 1);
@@ -1259,4 +1284,72 @@ fn armorer_click_and_touch_choose_by_press_stance_with_or_without_offhand() {
             }
         }
     }
+}
+
+#[test]
+fn offhand_mouse_use_is_one_press_and_one_release_even_after_a_pickup() {
+    for id in ITEMS
+        .iter()
+        .map(|d| d.id)
+        .filter(|&id| combat::holdable(id) || consumable(id))
+    {
+        let mut a = Explorer::default();
+        a.gear.offhand = Some(Stack::one(id));
+        let (mut input, _) = sample(vec![secondary(true), secondary(false)], &mut a);
+        assert!(matches!(input.next_command(), Some(Command::Use)), "{id}");
+        if combat::holdable(id) {
+            assert!(
+                matches!(input.next_command(), Some(Command::ReleaseWeapon)),
+                "{id}"
+            );
+        } else {
+            assert!(
+                matches!(input.next_command(), Some(Command::EndMeal)),
+                "{id}"
+            );
+        }
+        assert!(input.next_command().is_none());
+    }
+    let mut s = Session::with_stack(260, 2);
+    s.explorer.gear.offhand = s.explorer.pack.items.belt[0].take();
+    assert_eq!(PlayInput::touch_meal_label(&s.explorer, 0), "Eat");
+    s.frame(vec![secondary(true)]);
+    s.tick();
+    assert!(s.explorer.interaction.eating());
+    s.explorer.pack.items.belt[0] = Some(Stack::one(267));
+    s.frame(vec![secondary(false)]);
+    s.tick();
+    assert!(!s.explorer.interaction.eating());
+    assert_eq!(s.explorer.gear.offhand.unwrap().count, 2);
+    s.explorer.pack.items.belt[0] = Some(Stack::one(278));
+    s.input.touch_meal(&s.explorer, 0, true);
+    s.frame(vec![]);
+    for _ in 0..=MEAL_TICKS {
+        s.tick();
+    }
+    assert_eq!(s.explorer.vitals.food, 4);
+    assert_eq!(s.explorer.gear.offhand, Some(Stack::one(260)));
+    assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(278)));
+}
+
+#[test]
+fn offhand_swap_binding_cancels_guard_and_does_not_replay_use() {
+    let mut s = Session::with_stack(278, 1);
+    let shield = Some(Stack::one(combat::SHIELD));
+    s.explorer.gear.offhand = shield;
+    s.frame(vec![secondary(true)]);
+    s.tick();
+    assert!(s.explorer.offhand_view().unwrap().pose.is_some());
+    let mut swap = f_key(true);
+    if let egui::Event::Key { key, .. } = &mut swap {
+        *key = Key::X;
+    }
+    s.frame(vec![swap]);
+    s.tick();
+    assert_eq!(s.explorer.pack.items.belt[0], shield);
+    assert_eq!(s.explorer.gear.offhand, Some(Stack::one(278)));
+    assert!(s.explorer.main_pose().is_none());
+    assert!(s.explorer.offhand_view().unwrap().pose.is_none());
+    s.frame(vec![secondary(false)]);
+    assert!(s.input.next_command().is_none());
 }

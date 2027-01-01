@@ -3,7 +3,7 @@ mod charge;
 mod pose;
 pub(in crate::life) use charge::{Contacts, Impact};
 use charge::{Drive, Victim};
-pub use pose::{DISENGAGED, EXPIRED, FIRST_TIRED, LAST_TIRED, OffhandSpear, hand_pose};
+pub use pose::{DISENGAGED, EXPIRED, FIRST_TIRED, LAST_TIRED, hand_pose};
 
 #[derive(Clone, Copy)]
 pub struct Tier {
@@ -212,7 +212,7 @@ pub struct Thrust {
     vehicle: Option<Vehicle>,
     mob_contacts: usize,
     lunge: u8,
-    offhand: bool,
+    hand: Hand,
     ray: SpearRay,
     drive: Option<Drive>,
     damage: u8,
@@ -291,7 +291,7 @@ impl Thrust {
         }
         if actor.mode != crate::progress::Mode::Creative {
             crate::wear_on_hit(
-                &mut actor.pack.items.belt[self.slot],
+                actor.stack_in_mut(self.hand, self.slot),
                 wear_seed(tick, contacts),
             );
             actor.vitals.exhaust(4. * f32::from(self.lunge));
@@ -301,18 +301,16 @@ impl Thrust {
 
     fn spend(&self, actor: &mut Explorer, tick: u64, contacts: usize) {
         if actor.mode != crate::progress::Mode::Creative {
-            let hand = if self.offhand {
-                &mut actor.gear.offhand
-            } else {
-                &mut actor.pack.items.belt[self.slot]
-            };
             // Mob contacts are resolved first, followed by peers and then
             // Lunge. Each durability point has its own Unbreaking roll.
             for index in self.mob_contacts..self.mob_contacts + contacts {
-                crate::wear_on_hit(hand, wear_seed(tick, index));
+                crate::wear_on_hit(
+                    actor.stack_in_mut(self.hand, self.slot),
+                    wear_seed(tick, index),
+                );
                 actor.vitals.exhaust(0.1);
             }
-            if hand.is_none() {
+            if actor.stack_in(self.hand, self.slot).is_none() {
                 actor.weapon = None;
                 actor.weapon_pose = None;
             }
@@ -335,10 +333,9 @@ impl Life {
     ) -> Option<Thrust> {
         use rustcraft_voxel::machines::PressureBody;
         actor.reset_mining();
-        let offhand = actor.weapon.is_some_and(|u| u.offhand);
-        let main = actor.pack.items.belt[aim.slot];
-        let held = if offhand { actor.gear.offhand } else { main }?;
-        let spells = main.map_or(Default::default(), Stack::spells);
+        let hand = actor.weapon.map_or(Hand::Main, |u| u.hand);
+        let held = actor.stack_in(hand, aim.slot)?;
+        let spells = held.spells();
         // The displayed copper period rounds to 17, but its floating
         // point attack delay is just above 17 at the full-charge gate.
         let ready = u64::from(tier.period) + u64::from(held.id == 535);
@@ -407,7 +404,7 @@ impl Life {
             vehicle,
             lunge,
             mob_contacts: 0,
-            offhand,
+            hand,
             ray,
             drive,
             damage: if drive.is_some() {

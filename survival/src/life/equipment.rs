@@ -554,7 +554,7 @@ impl Life {
         player: Option<&Player>,
     ) -> bool {
         let slot = aim.slot;
-        let held = a.pack.items.belt[slot];
+        let held = a.held(slot);
         if let (Station::Pack, Some(Command::Click(Slot::Offhand, right))) = (&a.station, cmd) {
             if a.pack
                 .cursor
@@ -650,12 +650,11 @@ impl Life {
             && matches!(stack.id, 4320..=4326)
             && stack.armor_slot() == Some(0)
         {
-            return crate::Pack::deposit(
-                Slot::Armor(0),
-                &mut a.pack.items.belt[slot],
-                &mut a.gear.armor[0],
-                false,
-            );
+            let mut hand = held;
+            let equipped =
+                crate::Pack::deposit(Slot::Armor(0), &mut hand, &mut a.gear.armor[0], false);
+            *a.held_mut(slot) = hand;
+            return equipped;
         }
         if self.bottle_dragon_breath(a, aim) {
             return true;
@@ -707,7 +706,7 @@ impl Life {
                 && self.change(w, h, Block::Mud)
             {
                 if a.mode != crate::progress::Mode::Creative {
-                    a.pack.items.belt[slot] = Some(Stack::one(374));
+                    *a.held_mut(slot) = Some(Stack::one(374));
                 }
                 self.machines
                     .vibrate_from(w, h, self.time, 11, Some(a.owner));
@@ -728,22 +727,22 @@ impl Life {
                     out.changed = Some(h);
                     // Washing removes color from the same piece in any mode.
                     if item == 4337 {
-                        a.pack.items.belt[slot] = Some(Stack { id: item, ..hand });
+                        *a.held_mut(slot) = Some(Stack { id: item, ..hand });
                         return true;
                     }
                     if item == 512 {
-                        a.pack.items.belt[slot] = Some(Stack::one(item));
+                        *a.held_mut(slot) = Some(Stack::one(item));
                         return true;
                     }
                     if item == 703 {
-                        a.pack.items.belt[slot] = Some(hand.without_wolf_tint());
+                        *a.held_mut(slot) = Some(hand.without_wolf_tint());
                         return true;
                     }
                     if let Some(result) = hand.wash_banner() {
                         if hand.count == 1 {
-                            a.pack.items.belt[slot] = Some(result);
+                            *a.held_mut(slot) = Some(result);
                         } else {
-                            consume(&mut a.pack.items.belt[slot]);
+                            consume(a.held_mut(slot));
                             if let Some(extra) = a.pack.items.insert(result) {
                                 self.drop_stack(aim.feet, extra);
                             }
@@ -839,7 +838,7 @@ impl Life {
             let motion = player.map_or([0.; 3], Player::throw_motion);
             self.cast_bottle(source, aim.direction, bottle, Some(a.owner), motion);
             if a.mode != crate::progress::Mode::Creative {
-                a.pack.items.belt[slot] = None;
+                *a.held_mut(slot) = None;
                 a.journal.use_item(bottle.id);
             }
             return true;

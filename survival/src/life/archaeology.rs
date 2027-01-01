@@ -82,7 +82,7 @@ pub fn brush_loot(seed: u64, [x, y, z]: Cell, block: Block) -> Option<Stack> {
 impl Life {
     pub(super) fn brush(&mut self, w: &mut World, a: &mut Explorer, aim: Aim) -> Outcome {
         let mut out = Outcome::default();
-        let Some(hand) = a.pack.items.belt[aim.slot] else {
+        let Some(hand) = a.held(aim.slot) else {
             return out;
         };
         let Some((p, adjacent)) = aim.hit else {
@@ -102,7 +102,7 @@ impl Life {
         if !normal(face) || Environment::unsupported_loose(w, p, block) {
             return out;
         }
-        a.placing = Some((aim.slot, hand.id, hand.meta));
+        a.placing = Some((a.acting, aim.slot, hand.id, hand.meta));
         let mut progress = self
             .excavations
             .get(&p)
@@ -146,7 +146,7 @@ impl Life {
                 self.drop_stack(center(outlet), stack);
             }
             if a.mode != Mode::Creative {
-                crate::equipment::use_tool(&mut a.pack.items.belt[aim.slot], self.time);
+                crate::equipment::use_tool(a.held_mut(aim.slot), self.time);
                 a.journal.use_item(hand.id);
             }
         } else {

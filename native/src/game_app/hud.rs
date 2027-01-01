@@ -354,8 +354,13 @@ impl Desktop {
             crate::field_art::read_sign(ctx, lines, dye, glowing);
         } else if matches!(self.explorer.station, Station::Closed)
             && self.explorer.vitals.health > 0
-            && !self.explorer.pack.items.belt[self.player.slot]
-                .is_some_and(|s| crate::navigation::instrument(s.id))
+            && ![
+                self.explorer.pack.items.belt[self.player.slot],
+                self.explorer.gear.offhand,
+            ]
+            .into_iter()
+            .flatten()
+            .any(|s| crate::navigation::instrument(s.id))
             && let Some(hint) = self
                 .explorer
                 .millwater_hint(&self.world, self.player.feet, block)

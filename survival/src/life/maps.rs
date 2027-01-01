@@ -51,6 +51,7 @@ impl Life {
             .belt
             .iter_mut()
             .chain(&mut inventory.bag)
+            .chain([&mut actor.gear.offhand])
             .flatten()
         {
             if stack.id == MAP
@@ -69,7 +70,11 @@ impl Life {
         slot: usize,
         feet: Point,
     ) {
-        let Some(stack) = actor.pack.items.belt[slot].as_mut().filter(|s| s.id == MAP) else {
+        let Some(stack) = actor.pack.items.belt[slot]
+            .as_mut()
+            .filter(|s| s.id == MAP)
+            .or_else(|| actor.gear.offhand.as_mut().filter(|s| s.id == MAP))
+        else {
             actor.chart.clear();
             actor.chart_key = None;
             return;
