@@ -117,11 +117,12 @@ fn station_controls_survive_small_windows_mouse_touch_and_pad() {
                 .filter_map(|s| {
                     if let egui::Shape::Rect(r) = &s.shape
                         && r.stroke.width > 0.
-                        && r.rect.width() > 12.
                         && s.clip_rect.contains_rect(r.rect)
                         && screen.contains_rect(r.rect)
-                        && r.rect.width() <= side(&ctx) + 0.1
-                        && (r.rect.height() - side(&ctx)).abs() <= 1.1
+                        && (classic::is_slot(&ctx, r)
+                            || (r.rect.width() > 9.
+                                && r.rect.width() < side(&ctx)
+                                && (r.rect.height() - side(&ctx)).abs() <= 1.1))
                     {
                         Some(r.rect.center())
                     } else {

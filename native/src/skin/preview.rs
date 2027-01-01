@@ -7,6 +7,14 @@ impl Wardrobe {
         let width = ui.available_width().min(190.);
         let size = egui::vec2(width, (height - 44.).clamp(80., 220.).min(width * 1.42));
         let (r, gesture) = ui.allocate_exact_size(size, egui::Sense::drag());
+        ui.painter().rect_filled(r, 0., egui::Color32::BLACK);
+        crate::game_app::theme::stone::bevel(
+            ui.painter(),
+            r,
+            2.,
+            egui::Color32::from_gray(15),
+            egui::Color32::from_gray(139),
+        );
         self.yaw = (self.yaw + gesture.drag_delta().x * 0.018).rem_euclid(std::f32::consts::TAU);
         let t = ui.input(|i| i.time) as f32;
         self.draw(
@@ -30,8 +38,7 @@ impl Wardrobe {
         held: Option<rustcraft_survival::Stack>,
     ) {
         let (r, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-        ui.painter()
-            .rect_filled(r, 0., crate::game_app::theme::NIGHT);
+        ui.painter().rect_filled(r, 0., egui::Color32::BLACK);
         let offset = ui
             .ctx()
             .pointer_hover_pos()

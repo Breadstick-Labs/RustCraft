@@ -151,22 +151,19 @@ impl Chat {
             .order(egui::Order::Foreground)
             .interactable(self.open)
             .show(ctx, |ui| {
-                egui::Frame::new()
-                    .fill(super::theme::NIGHT.gamma_multiply(0.95))
-                    .stroke((1., super::theme::LINE))
-                    .inner_margin(8)
-                    .show(ui, |ui| {
-                        ui.set_width((screen.width() - 32.).clamp(100., 540.));
-                        // A bottom-anchored Area starts with the previous frame's
-                        // height. Let both scroll regions grow as hints and lines arrive.
-                        ui.set_max_height(space);
-                        if self.open {
-                            self.log(ui, (space - 140.).clamp(0., 300.));
-                            action = self.field(ui, role, names, space.min(140.));
-                        } else {
-                            self.log(ui, space.min(110.));
-                        }
-                    });
+                super::menu_frame().inner_margin(8).show(ui, |ui| {
+                    super::theme::menu_visuals(ui);
+                    ui.set_width((screen.width() - 32.).clamp(100., 540.));
+                    // A bottom-anchored Area starts with the previous frame's
+                    // height. Let both scroll regions grow as hints and lines arrive.
+                    ui.set_max_height(space);
+                    if self.open {
+                        self.log(ui, (space - 140.).clamp(0., 300.));
+                        action = self.field(ui, role, names, space.min(140.));
+                    } else {
+                        self.log(ui, space.min(110.));
+                    }
+                });
             });
         action
     }

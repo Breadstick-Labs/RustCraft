@@ -7,6 +7,20 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 
+// At 1280×720 the station sheet is centered at 3×, with contiguous
+// 54px wells. Keep the journeys expressed in design pixels and belt indices.
+function stationSheet(top, belt) {
+  return {
+    at: (x, y) => [376 + x * 3, top + y * 3],
+    belt: index => [424 + index * 54, belt],
+    recipes: [866, top - 20],
+  }
+}
+const packMenu = stationSheet(130, 562)
+const workMenu = stationSheet(153, 558)
+const hopperMenu = stationSheet(207, 504)
+const brewMenu = stationSheet(126, 585)
+
 // Linux CI renders WebGPU in software. Keep the frame counts, viewport
 // density and gameplay assertions intact when a redraw takes longer.
 const softwareGPU = process.platform === 'linux'
@@ -133,6 +147,75 @@ function observeAudio(page, holdOutput = false) {
     }
   }, holdOutput)
 }
+
+// Menus are painted into the WebGPU canvas. Verify the opposing highlights of
+// the stone frame as well as its dark interior, including overlays that keep
+// the title screen's data-screen value.
+async function expectMenuFrame(page, width) {
+  const { default: sharp } = await import('sharp')
+  // On fast displays the first painted frames may still be fading in.
+  await expect.poll(async () => {
+    const { data, info } = await sharp(await page.screenshot()).removeAlpha().raw()
+      .toBuffer({ resolveWithObject: true })
+    const left = (info.width - width - 36) / 2
+    const near = (x, y, gray) => {
+      const i = (y * info.width + x) * info.channels
+      return [0, 1, 2].every(c => Math.abs(data[i + c] - gray) <= 4)
+    }
+    let rows = 0
+    for (let y = 0; y < info.height; y++) {
+      const right = info.width - 1 - left
+      if (near(left + 2, y, 255) && near(left + 5, y, 198) && near(left + 12, y, 42) &&
+          near(right - 2, y, 85) && near(right - 5, y, 198)) rows++
+    }
+    return rows
+  }, { message: 'Opposing stone bevels should flank the menu', timeout: 15000 }).toBeGreaterThan(90)
+}
+
+test('home opens the character and settings menus and keeps the chosen outfit', async ({ page }) => {
+  await scaleSoftwareWorld(page)
+  await page.goto('/play/')
+  await screen(page, 'title')
+  const prefs = () => page.evaluate(() => JSON.parse(localStorage.getItem('rustcraft/preferences')))
+  await page.mouse.click(640, 461)
+  await frames(page, 6)
+  await expectMenuFrame(page, 600)
+  await page.mouse.click(690, 298) // Shore scout
+  await expect.poll(async () => (await prefs())?.skin).toBe('coast')
+  await page.keyboard.press('Escape')
+  await frames(page, 5)
+  await page.mouse.click(530, 523)
+  await frames(page, 6)
+  await expectMenuFrame(page, 516)
+  await page.mouse.click(534, 229) // Audio
+  await frames(page, 4)
+  await page.mouse.click(420, 272) // Music
+  await frames(page, 4)
+  await page.mouse.click(771, 531) // Done
+  await expect.poll(async () => (await prefs())?.music).toBeLessThan(0.25)
+  expect((await prefs()).skin).toBe('coast')
+  await page.reload()
+  await screen(page, 'title')
+  await page.mouse.click(640, 461)
+  await frames(page, 6)
+  await expectMenuFrame(page, 600)
+  await page.mouse.click(690, 349) // Orchard hand
+  await expect.poll(async () => (await prefs())?.skin).toBe('grove')
+})
+
+test('home reaches world selection, creation and the join form and returns safely', async ({ page }) => {
+  await scaleSoftwareWorld(page)
+  await page.goto('/play/')
+  await screen(page, 'title')
+  for (const [y, menu, width] of [[356, 'load', 492], [306, 'new', 430], [410, 'join', 430]]) {
+    await page.mouse.click(640, y)
+    await screen(page, menu)
+    await expectMenuFrame(page, width)
+    await page.keyboard.press('Escape')
+    await screen(page, 'title')
+  }
+  expect(await savedRecords(page, 'worlds')).toHaveLength(0)
+})
 
 test('an early click opens the menu and audio recovers if the browser declines output selection', async ({ page }) => {
   await observeAudio(page, true)
@@ -559,7 +642,7 @@ for (const route of ['cart_chest', 'cart_furnace', 'cart_tnt', 'cart_drop', 'car
       await use()
       await screen(page, 'inventory')
       await page.keyboard.down('Shift')
-      await page.mouse.click(468, 509)
+      await page.mouse.click(...workMenu.belt(0))
       await frames(page, 4)
       await page.keyboard.up('Shift')
       await page.keyboard.press('e')
@@ -638,7 +721,7 @@ for (const route of ['cart_chest', 'cart_furnace', 'cart_tnt', 'cart_drop', 'car
       await use()
       await screen(page, 'inventory')
       await page.keyboard.down('Shift')
-      await page.mouse.click(468, 233)
+      await page.mouse.click(...workMenu.at(16, 9))
       await frames(page, 4)
       await page.keyboard.up('Shift')
       await page.keyboard.press('e')
@@ -982,13 +1065,13 @@ test('offline chat recalls a line, completes commands privately and inspects the
 
   await page.keyboard.press('e')
   await screen(page, 'inventory')
-  await page.mouse.move(468, 528)
+  await page.mouse.move(...packMenu.belt(0))
   const sword = 'Stone Sword\n\nWhen in Main Hand:\n 5 Attack Damage\n 1.6 Attack Speed'
   await expect(page.locator('#world')).toHaveAttribute('aria-description', sword)
   await expect(page.locator('#game-activity')).toHaveText(sword)
   await page.keyboard.press('i')
   await expect(page.locator('#game-activity')).toContainText('Item ID 272')
-  await page.mouse.move(511, 528)
+  await page.mouse.move(...packMenu.belt(1))
   await expect(page.locator('#game-activity')).not.toContainText('Stone Sword')
   await page.keyboard.press('Escape')
   await screen(page, 'solo')
@@ -1028,46 +1111,66 @@ test('offline chat recalls a line, completes commands privately and inspects the
   await screen(page, 'solo')
   await page.keyboard.press('e')
   await screen(page, 'inventory')
-  await page.mouse.move(468, 528)
+  await page.mouse.move(...packMenu.belt(0))
   await expect(page.locator('#game-activity')).toContainText('Item ID 272')
 })
 
 test('inventory tooltips clear on blank slots and grow when a slot changes', async ({ page }) => {
+  await scaleSoftwareWorld(page)
   await survivalFixture(page, info => {
     info.explorer.pack.items.belt[0] = { id: 1, count: 1, meta: 0 }
     info.explorer.pack.items.belt[2] = { id: 278, count: 1, meta: 0 }
   })
   await page.keyboard.press('e')
   await screen(page, 'inventory')
-  // The opaque help strip immediately below the belt is static. The short
-  // name covers only the start, while the durability line reaches farther.
-  const strip = (x = 448, width = 185) => page.screenshot({ clip: { x, y: 559, width, height: 30 } })
+  // Measure the navy tooltip against the grey rim below the belt. Comparing PNG
+  // bytes also picks up unrelated frame changes while the panel settles.
+  const { default: sharp } = await import('sharp')
+  const tooltip = async () => {
+    const clip = { x: 398, y: packMenu.belt(0)[1] + 35, width: 112, height: 6 }
+    const pixels = await sharp(await page.screenshot({ clip })).removeAlpha().raw().toBuffer()
+    const covered = start => {
+      let dark = 0
+      for (let y = 0; y < clip.height; y++) {
+        for (let x = start; x < start + 30; x++) {
+          const i = 3 * (y * clip.width + x)
+          if (pixels[i] < 48 && pixels[i + 2] > pixels[i] + 6) dark++
+        }
+      }
+      return dark > 15 * clip.height
+    }
+    return [covered(0), covered(82)]
+  }
+  const checkTip = (near, far) => expect.poll(tooltip, { timeout: 15000 }).toEqual([near, far])
   await page.mouse.move(1100, 525)
   await frames(page)
-  const clear = await strip()
-  const far = await strip(555, 50)
-  await page.mouse.move(468, 528)
-  await expect.poll(async () => (await strip()).equals(clear)).toBe(false)
-  expect((await strip(555, 50)).equals(far)).toBe(true)
-  await page.mouse.move(511, 528)
+  await checkTip(false, false)
+  await page.screenshot({ path: test.info().outputPath('inventory.png') })
+  await page.mouse.move(...packMenu.belt(0))
+  await expect(page.locator('#game-activity')).toContainText('Stone', { timeout: 15000 })
+  await checkTip(true, false)
+  await page.screenshot({ path: test.info().outputPath('pack-stone.png') })
+  await page.mouse.move(...packMenu.belt(1))
   await page.waitForTimeout(650) // Dwell past the tooltip delay on an empty slot.
   await frames(page)
-  expect((await strip()).equals(clear)).toBe(true)
-  await page.mouse.move(468, 528)
+  await checkTip(false, false)
+  await page.mouse.move(...packMenu.belt(0))
   await frames(page)
   await page.keyboard.press('3')
-  await expect.poll(async () => (await strip(555, 50)).equals(far)).toBe(false)
+  await expect(page.locator('#game-activity')).toContainText('Diamond Pickaxe', { timeout: 15000 })
+  await checkTip(true, true)
   await page.mouse.down()
-  await page.mouse.move(511, 528)
+  await page.mouse.move(...packMenu.belt(1))
   await frames(page)
-  expect((await strip()).equals(clear)).toBe(true)
+  await checkTip(false, false)
   await page.mouse.move(1100, 525)
   await page.mouse.up()
   await frames(page)
-  expect((await strip()).equals(clear)).toBe(true)
+  await checkTip(false, false)
 })
 
 test('right-drag crosses slots once and crafts with the carried stack', async ({ page }) => {
+  await scaleSoftwareWorld(page)
   // This covers both crafting grids, two guide visits and an IndexedDB
   // reload. Software WebGPU on Linux may take more than two minutes.
   await survivalFixture(page, info => {
@@ -1095,11 +1198,11 @@ test('right-drag crosses slots once and crafts with the carried stack', async ({
     await page.mouse.up({ button: 'right' })
     await frames(page, 4)
   }
-  await click(468, 528)
-  await spread([658, 254], [700, 254], [700, 297], [658, 297], [658, 254])
+  await click(...packMenu.belt(0))
+  await spread(packMenu.at(106, 19), packMenu.at(124, 19), packMenu.at(124, 37), packMenu.at(106, 37), packMenu.at(106, 19))
   // The guide must leave the live grid and cursor alone. Typing the
   // inventory key inside a search must not dismiss the station.
-  await click(711, 163) // Recipes
+  await click(...packMenu.at(114, 63)) // Recipe book
   await click(512, 163)
   await page.keyboard.type('pickaxe')
   await screen(page, 'inventory')
@@ -1108,10 +1211,10 @@ test('right-drag crosses slots once and crafts with the carried stack', async ({
   await click(436, 110) // Back to the pickaxe
   await page.keyboard.press('Escape')
   await screen(page, 'inventory')
-  await spread([468, 393], [640, 393], [468, 393])
-  await click(468, 528) // Stow the seven remaining planks.
-  await click(778, 277) // Take the table.
-  await click(511, 528)
+  await spread(packMenu.at(16, 86), packMenu.at(88, 86), packMenu.at(16, 86))
+  await click(...packMenu.belt(0)) // Stow the seven remaining planks.
+  await click(...packMenu.at(162, 29)) // Take the table.
+  await click(...packMenu.belt(1))
   await page.keyboard.press('e')
   await screen(page, 'solo')
   await page.keyboard.press('Escape')
@@ -1133,15 +1236,15 @@ test('right-drag crosses slots once and crafts with the carried stack', async ({
     await frames(page, 7)
   }
   await screen(page, 'inventory')
-  await click(468, 512)
+  await click(...workMenu.belt(0))
   // Sweep the centered 3×3 crafting grid and take the output past the arrow.
-  await spread([546, 229], [632, 229], [546, 229])
-  await click(718, 185) // Check the guide with a partially filled table.
+  await spread(workMenu.at(38, 9), workMenu.at(74, 9), workMenu.at(38, 9))
+  await click(...workMenu.recipes) // Check the guide with a partially filled table.
   await page.keyboard.press('Escape')
   await screen(page, 'inventory')
-  await click(468, 512)
-  await click(734, 272)
-  await click(511, 512)
+  await click(...workMenu.belt(0))
+  await click(...workMenu.at(132, 27))
+  await click(...workMenu.belt(1))
   await page.keyboard.press('e')
   await screen(page, 'solo')
   await page.keyboard.press('Escape')
@@ -1367,8 +1470,7 @@ test('Creative can use Flint and Steel on TNT and resume a single countdown', as
     await page.mouse.click(x, 686)
     await frames(page)
   }
-  // Hit the interior of Done even when the hotbar hint wraps onto a second line.
-  await page.mouse.click(640, 501)
+  await page.keyboard.press('Escape')
   await screen(page, 'solo')
   await page.mouse.move(640, 48)
   await page.keyboard.down('Alt')
@@ -2027,7 +2129,7 @@ test.describe('touch controls', () => {
     await screen(page, 'inventory')
     await expect(page.locator('#touch')).toBeHidden()
     await tap(218, 123) // first stack
-    await tap(430, 295) // Done
+    await tap(636, 80) // Close the Creative inventory
     await screen(page, 'solo')
 
     // Dispatch real simultaneous touches. Playwright's touchscreen.tap alone
@@ -2169,29 +2271,29 @@ test.describe('touch controls', () => {
     await frames(page, 16)
     await page.getByRole('button', { name: 'Inventory' }).tap()
     await screen(page, 'inventory')
-    await tap(248, 176) // Quick to the bag and back to the hotbar
-    await tap(51, 495)
-    await tap(51, 377)
-    await tap(78, 176) // Stack
-    await tap(51, 495)
-    await tap(208, 266)
+    await tap(307, 179) // Quick to the bag and back to the hotbar
+    await tap(47, 500)
+    await tap(47, 380)
+    await tap(84, 179) // Stack
+    await tap(47, 500)
+    await tap(232, 242)
     // Browse a 3×3 recipe and its stick ingredient while the log is in
-    // the 2×2 grid. Done must return to the same pending plank result.
-    await tap(224, 230) // Recipes
+    // the 2×2 grid. The book must return to the same pending plank result.
+    await tap(249, 333) // Recipe book
     await tap(101, 394) // Wooden pickaxe
     await tap(148, 344) // Stick
     await tap(48, 100) // Back
-    await tap(332, 102) // Done
+    await tap(348, 102) // Close the recipe book
     await screen(page, 'inventory')
-    await tap(310, 285) // Carry four planks
-    await hold(209, 266, 850, 6) // Hold to place just one
-    await tap(159, 175) // Place 1 for the remaining three
-    await tap(245, 266)
-    await tap(209, 300)
-    await tap(245, 300)
-    await tap(248, 176) // Quick craft the result directly into storage
-    await tap(310, 285)
-    await tap(322, 179)
+    await tap(348, 263) // Carry four planks
+    await hold(232, 242, 850, 6) // Hold to place just one
+    await tap(195, 179) // Place 1 for the remaining three
+    await tap(269, 242)
+    await tap(232, 279)
+    await tap(269, 279)
+    await tap(307, 179) // Quick craft the result directly into storage
+    await tap(348, 263)
+    await tap(342, 333)
     await screen(page, 'solo')
     await page.getByRole('button', { name: 'Pause' }).tap()
     await screen(page, 'paused')
@@ -2320,7 +2422,7 @@ test.describe('touch controls', () => {
       await screen(page, 'inventory')
       await expect(page.locator('#touch .pressed')).toHaveCount(0)
       await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-      await page.touchscreen.tap(width === 390 ? 320 : 667, 180)
+      await page.touchscreen.tap(...(width === 390 ? [342, 333] : [725, 354]))
       await screen(page, 'solo')
     }
     // Switch from the tablet to a connected mouse and back during play.
@@ -2647,6 +2749,7 @@ test('a sign keeps its lettering and dye when glow ink is washed off with ordina
 })
 
 test('a five-slot hopper merges glow berries and keeps the remainder across reloads', async ({ page }) => {
+  await scaleSoftwareWorld(page)
   const stack = (id, count) => ({ id, count, meta: { material: 0 } })
   const berries = count => stack(199, count)
   await survivalFixture(page, ({ player, explorer, life }) => {
@@ -2681,13 +2784,13 @@ test('a five-slot hopper merges glow berries and keeps the remainder across relo
   await use() // Place on solid ground so nothing drains.
   await use()
   await screen(page, 'inventory')
-  await transfer(511, 460)
-  await transfer(554, 460)
+  await transfer(...hopperMenu.belt(1))
+  await transfer(...hopperMenu.belt(2))
   const cell = await inspect([berries(64), berries(3), null, null, null], [])
   await reopenWorld(page)
   await use()
   await screen(page, 'inventory')
-  await transfer(554, 276)
+  await transfer(...hopperMenu.at(52, 9))
   expect(await inspect([null, berries(3), null, null, null], [berries(64)])).toEqual(cell)
 })
 
@@ -2707,7 +2810,7 @@ for (const station of ['furnace', 'stand']) {
     })
     const shot = label => page.screenshot({
       path: test.info().outputPath(station + '-' + label + '.png'),
-      clip: { x: 420, y: 148, width: 440, height: 424 },
+      clip: { x: 368, y: 64, width: 544, height: 592 },
     })
     for (let i = 0; i < 2; i++) {
       await page.mouse.click(640, 360, { button: 'right' })
@@ -2720,10 +2823,10 @@ for (const station of ['furnace', 'stand']) {
       await frames(page, 4)
       await page.keyboard.up('Shift')
     }
-    const belt = cooking ? 481 : 491
-    await move(511, belt)
+    const menu = cooking ? workMenu : brewMenu
+    await move(...menu.belt(1))
     await shot('waiting')
-    await move(554, belt)
+    await move(...menu.belt(2))
     if (!cooking) {
       // A valid recipe waits for fuel. Reload that idle stand before paying.
       await shot('needs-powder')
@@ -2740,7 +2843,7 @@ for (const station of ['furnace', 'stand']) {
       await reopenWorld(page)
       await page.mouse.click(640, 360, { button: 'right' })
       await screen(page, 'inventory')
-      await move(597, belt)
+      await move(...menu.belt(3))
       await frames(page, 12)
     }
     await shot('active')
@@ -2749,7 +2852,7 @@ for (const station of ['furnace', 'stand']) {
       // Slow renderers limit the amount of simulation time per frame.
       await Promise.all([frames(page, 128), page.waitForTimeout(11000)])
       await shot('finished')
-      await move(574, 291)
+      await move(...menu.at(124, 27))
     }
     await page.keyboard.press('e')
     await screen(page, 'solo')
@@ -2988,7 +3091,7 @@ test('recipe search accepts a second food query at the previous caret', async ({
     await frames(page, 6)
   }
   const input = page.locator('body > input[type=text]')
-  await click(839, 165) // Recipes
+  await click(854, 165) // Recipe book
   await click(512, 163)
   await expect(input).toBeFocused()
   await page.keyboard.type('Pumpkin Pie')
@@ -3286,14 +3389,14 @@ test('horse gear, seat and steering survive an IndexedDB restart', async ({ page
   })
   await page.keyboard.press('e')
   await screen(page, 'inventory')
-  for (const [belt, slot] of [[467, 467], [510, 555]]) {
-    await page.mouse.click(belt, 465)
+  for (const [belt, slot] of [[0, 9], [1, 27]]) {
+    await page.mouse.click(...workMenu.belt(belt))
     await frames(page)
-    await page.mouse.click(slot, 276)
+    await page.mouse.click(...workMenu.at(16, slot))
     await frames(page)
   }
   await page.screenshot({ path: test.info().outputPath('horse-gear.png') })
-  await page.mouse.click(795, 226)
+  await page.keyboard.press('Escape')
   await screen(page, 'solo')
   await saveAndLeave(page)
   const before = (await savedWorld(page)).info
@@ -3480,12 +3583,12 @@ test('stonecutter choices, full slab yields and the station survive an IndexedDB
   await use()
   await screen(page, 'inventory')
   await page.screenshot({ path: test.info().outputPath('stonecutter-open.png') })
-  await quick(511, 512)
+  await quick(...workMenu.belt(1))
   await page.screenshot({ path: test.info().outputPath('stonecutter-choices.png') })
-  await page.mouse.click(611, 235)
+  await page.mouse.click(...workMenu.at(78, 9))
   await frames(page, 4)
   await page.screenshot({ path: test.info().outputPath('stonecutter-slab.png') })
-  await quick(768, 279)
+  await quick(...workMenu.at(151, 27))
   await verify()
   await reopenWorld(page)
   await use()
@@ -3530,11 +3633,11 @@ test('cut, carry and place a cobblestone wall across IndexedDB restarts', async 
   await use()
   await use()
   await screen(page, 'inventory')
-  await quick(511, 512)
-  await page.mouse.click(654, 235)
+  await quick(...workMenu.belt(1))
+  await page.mouse.click(...workMenu.at(96, 9))
   await frames(page, 4)
   await page.screenshot({ path: test.info().outputPath('wall-cut.png') })
-  await quick(768, 279)
+  await quick(...workMenu.at(151, 27))
   await page.keyboard.press('e')
   await screen(page, 'solo')
   await saveAndLeave(page)
@@ -3567,9 +3670,9 @@ test('cut, carry and place a cobblestone wall across IndexedDB restarts', async 
 })
 
 for (const [finish, source, result, state, x, y, outputX] of [
-  ['polished diorite stairs', [161, 1], [165, 4], 2229, 568, 278, 768],
-  ['polished deepslate wall', [167, 0], [173, 3], 2362, 695, 320, 808],
-  ['polished blackstone brick wall', [174, 3], [177, 1], 2589, 654, 321, 768],
+  ['polished diorite stairs', [161, 1], [165, 4], 2229, 60, 27, 151],
+  ['polished deepslate wall', [167, 0], [173, 3], 2362, 116, 45, 156],
+  ['polished blackstone brick wall', [174, 3], [177, 1], 2589, 96, 45, 151],
 ]) {
   test('quarry cuts survive placement and reload for ' + finish, async ({ page }) => {
     const material = ([id, variant], count) => ({ id, count, meta: { material: variant } })
@@ -3600,12 +3703,12 @@ for (const [finish, source, result, state, x, y, outputX] of [
     await use()
     await use()
     await screen(page, 'inventory')
-    await quick(511, 512)
+    await quick(...workMenu.belt(1))
     // The deepslate wall is the seventeenth tile, in the last row.
-    await page.mouse.click(x, y)
+    await page.mouse.click(...workMenu.at(x, y))
     await frames(page, 4)
     await page.screenshot({ path: test.info().outputPath('quarry-offer.png') })
-    await quick(outputX, 279)
+    await quick(...workMenu.at(outputX, 27))
     await page.keyboard.press('e')
     await screen(page, 'solo')
     expectQuarryEdits(await verify(2))

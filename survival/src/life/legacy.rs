@@ -179,6 +179,7 @@ impl From<OldFurnace> for Furnace {
             fuel: f.fuel.map(Stack::from),
             output: f.output.map(Stack::from),
             burn_left: f.burn_left,
+            burn_total: 0,
             cook_ticks: f.cook_ticks,
         }
     }

@@ -108,11 +108,7 @@ impl Updates {
             return true;
         }
         let screen = ctx.screen_rect();
-        ctx.layer_painter(egui::LayerId::background()).rect_filled(
-            screen,
-            0.,
-            Color32::from_black_alpha(82),
-        );
+        crate::game_app::theme::dim(ctx);
         egui::Area::new("client-updates".into())
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .movable(false)

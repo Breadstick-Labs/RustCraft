@@ -27,12 +27,28 @@ impl Guide {
         Self::for_section(Section::All)
     }
 
-    pub fn cooking() -> Self {
-        Self::for_section(Section::Cooking)
+    pub fn kiln(block: Block) -> Self {
+        Self::for_section(if block.launch_id() == 4294 {
+            Section::Blasting
+        } else {
+            Section::Cooking
+        })
     }
 
     fn for_section(section: Section) -> Self {
-        let catalog = Catalog::new();
+        let mut catalog = Catalog::new();
+        if section == Section::Blasting {
+            // Some outputs also have crafting recipes. Open the furnace page first.
+            for entry in &mut catalog.items {
+                if let Some(page) = entry
+                    .recipes
+                    .iter()
+                    .position(|&i| catalog.plans[i].blasting())
+                {
+                    entry.recipes.swap(0, page);
+                }
+            }
+        }
         let results = catalog.results("", section);
         Self {
             catalog,
@@ -94,7 +110,7 @@ impl Guide {
                                 self.back();
                             }
                             let title = if width < 340. {
-                                "Recipes"
+                                "Guide"
                             } else {
                                 "Recipe guide"
                             };
@@ -106,7 +122,7 @@ impl Guide {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    close = ui.add_sized([62., 34.], Button::new("Done")).clicked();
+                                    close = menu_icon::book(ui, "Close recipe guide");
                                 },
                             );
                         });
@@ -156,10 +172,10 @@ impl Guide {
             self.typing = search.has_focus();
             changed = search.changed();
             let active = self.section != Section::All;
-            let label = if self.section == Section::Cooking {
-                "Cooking"
-            } else {
-                "Food"
+            let label = match self.section {
+                Section::Cooking => "Cooking",
+                Section::Blasting => "Blasting",
+                _ => "Food",
             };
             if ui
                 .add_sized([filter_width, 34.], Button::new(label).selected(active))
@@ -354,9 +370,9 @@ fn detail(
             }
             if !page.uses {
                 let tip=match plan.output.id {
-                    386 => Some("Use in the air or while sneaking to write. Next adds a page. Done saves all pages."),
+                    386 => Some("Use in the air or while sneaking to write. Next adds a page. Save book keeps all pages."),
                     4290 => Some("Use a book and quill on an empty lectern. Readers share one page. Use the lectern to read or take the book."),
-                    323 => Some("Place on top for a post or on a side for a wall sign. Use the face you want to edit. Done saves all lines. Use a dye on the writing to color that face."),
+                    323 => Some("Place on top for a post or on a side for a wall sign. Use the face you want to edit. Save all keeps every line. Use a dye on the writing to color that face."),
                     600 => Some("Strip the wood with an axe. Hang the sign under a block or on a wall. Sneak while placing under a ceiling to tie the chains together. Use either face to edit. Dye colors one side at a time."),
                     351 if plan.output.meta == 15 => Some("Use bone meal on growing crops, or craft it into white dye. Give a mature melon or pumpkin stem room to grow fruit beside it."),
                     721 => Some("White dye colors wool, beds and banners. Keep bone meal for the garden."),
@@ -412,7 +428,7 @@ fn diagram(ui: &mut Ui, plan: &Plan, uses: bool) -> Option<Stack> {
             },
         );
         let hot = enabled && (response.hovered() || response.has_focus());
-        crate::game_app::slot_well(ui.painter(), r, hot, id == 9);
+        classic::well(ui.painter(), r, hot, id == 9);
         if let Some(s) = stack {
             paint_slot(ui.painter(), r, Slot::CraftResult, Some(s));
             let hint = plan
@@ -506,6 +522,7 @@ fn cooking_guide_clicks_return_to_the_station_before_closing_it() {
     for (block, size, tap) in [
         (Block::Furnace, vec2(960., 720.), false),
         (Block::LitSmokerWest, vec2(320., 568.), true),
+        (Block::LitBlastFurnaceEast, vec2(480., 340.), true),
     ] {
         let screen = Rect::from_min_size(Pos2::ZERO, size);
         let ctx = egui::Context::default();
@@ -542,7 +559,21 @@ fn cooking_guide_clicks_return_to_the_station_before_closing_it() {
                 assert!(frame(palette, vec![]).0.is_none());
             }
             let (_, out) = frame(palette, vec![]);
-            let pos = guide_label(&out, screen, label).center();
+            let pos = if label == "book" {
+                // Use the rendered icon bounds, including during the menu fade.
+                out.shapes
+                    .iter()
+                    .find_map(|s| match &s.shape {
+                        egui::Shape::Rect(r) if r.rect.size() == vec2(menu_icon::WIDTH, 30.) => {
+                            assert!(s.clip_rect.intersect(screen).contains_rect(r.rect));
+                            Some(r.rect.center())
+                        }
+                        _ => None,
+                    })
+                    .expect("visible recipe book")
+            } else {
+                guide_label(&out, screen, label).center()
+            };
             let events = |pressed| {
                 let mut events = vec![
                     Event::PointerMoved(pos),
@@ -571,8 +602,19 @@ fn cooking_guide_clicks_return_to_the_station_before_closing_it() {
             assert!(frame(palette, events(true)).0.is_none());
             frame(palette, events(false)).0
         };
-        assert!(click(&mut palette, "Recipes").is_none());
+        assert!(click(&mut palette, "book").is_none());
         assert_eq!(palette.guide_depth(), Some(0));
+        if block.launch_id() == 4294 {
+            let guide = palette.panel.guide.as_ref().unwrap();
+            assert!(!guide.results.is_empty());
+            for &item in &guide.results {
+                let plan = guide.catalog.items[item].recipes[0];
+                assert!(guide.catalog.plans[plan].blasting());
+            }
+            assert!(click(&mut palette, "book").is_none());
+            assert_eq!(palette.guide_depth(), None);
+            continue;
+        }
         assert_eq!(palette.panel.guide.as_ref().unwrap().results.len(), 9);
         assert!(click(&mut palette, "Baked Potato").is_none());
         assert_eq!(palette.guide_depth(), Some(1));
@@ -585,8 +627,10 @@ fn cooking_guide_clicks_return_to_the_station_before_closing_it() {
         assert!(foods >= 40 && foods < total);
         assert!(click(&mut palette, "Clear").is_none());
         assert_eq!(palette.panel.guide.as_ref().unwrap().results.len(), total);
-        assert!(click(&mut palette, "Done").is_none());
+        assert!(click(&mut palette, "book").is_none());
         assert_eq!(palette.guide_depth(), None);
-        assert!(matches!(click(&mut palette, "Done"), Some(Command::Close)));
+        assert!(click(&mut palette, "book").is_none());
+        assert!(palette.back(&ctx));
+        assert_eq!(palette.guide_depth(), None);
     }
 }

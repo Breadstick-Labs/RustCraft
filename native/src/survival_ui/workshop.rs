@@ -62,10 +62,12 @@ impl Feedback {
             });
         }
         let draft = self.draft.as_mut()?;
-        ui.horizontal(|ui| {
-            let title = ui.label("Name");
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            let title =
+                (ui.available_width() >= 200.).then(|| ui.colored_label(classic::INK, "Name"));
             let field = egui::TextEdit::singleline(&mut draft.text)
                 .hint_text("Name your mob")
+                .margin(egui::Margin::symmetric(4, 0))
                 .id_salt((
                     "mob-name",
                     source.at,
@@ -75,7 +77,10 @@ impl Feedback {
                 ))
                 .char_limit(50)
                 .desired_width(f32::INFINITY);
-            ui.add(field).labelled_by(title.id);
+            let response = ui.add(field);
+            if let Some(title) = title {
+                response.labelled_by(title.id);
+            }
         });
         self.tag(actor)
     }
@@ -234,6 +239,46 @@ fn status(actor: &Explorer, kind: Kind, offer: Option<Offer>) -> (String, Color3
     (hint.to_owned(), HINT)
 }
 
+// The light repair hammer and dark smithing hammer share a stepped profile.
+fn hammer(ui: &egui::Ui, layout: classic::Layout, smithing: bool) {
+    let (steel, shine) = if smithing {
+        (
+            Color32::from_rgb(54, 61, 73),
+            Color32::from_rgb(100, 112, 131),
+        )
+    } else {
+        (Color32::from_gray(164), Color32::WHITE)
+    };
+    let ink = Color32::from_gray(28);
+    let wood = Color32::from_rgb(135, 84, 39);
+    // Draw the outline before the inlay so adjacent steps join cleanly.
+    for outline in [true, false] {
+        let tile = |x, y, color| {
+            let r = layout.rect(x, y, 3., 3.);
+            if outline {
+                ui.painter().rect_filled(r.expand(layout.unit), 0., ink);
+            } else {
+                ui.painter().rect_filled(r, 0., color);
+            }
+        };
+        for i in 0..10 {
+            let offset = 1.5 * i as f32;
+            tile(10. + offset, 22. - offset, wood);
+        }
+        for i in 0..8 {
+            let offset = 1.5 * i as f32;
+            for j in 0..4 {
+                let depth = 1.5 * j as f32;
+                tile(
+                    22. + offset - depth,
+                    1. + offset + depth,
+                    if j == 3 { steel } else { shine },
+                );
+            }
+        }
+    }
+}
+
 pub(super) fn show(
     ui: &mut egui::Ui,
     actor: &Explorer,
@@ -242,100 +287,121 @@ pub(super) fn show(
     feedback: &mut Feedback,
 ) {
     let offer = actor.workshop();
-    let tag = feedback.edit(ui, actor);
+    let layout = classic::Layout::new(ui, 58.);
+    let field = layout.rect(55., 0., 111., 19.);
+    if kind == Kind::Anvil {
+        ui.painter().rect_filled(field, 0., classic::WELL);
+        classic::bevel(
+            ui.painter(),
+            field,
+            layout.unit,
+            classic::INK,
+            Color32::WHITE,
+        );
+    }
+    // The editor overlays the reserved diagram. Advancing the parent cursor
+    // to the editor would put the status line on top of the input slots.
+    let inset = egui::vec2(2. * layout.unit, 2.);
+    let mut editor = ui.new_child(egui::UiBuilder::new().max_rect(field.shrink2(inset)));
+    let tag = feedback.edit(&mut editor, actor);
     actions.tag = tag;
     let (status, color) = if actor.tag_input().is_some() {
         feedback.tag_status(actor, tag)
     } else {
         status(actor, kind, offer)
     };
-    let roles: &[(&str, &str)] = match kind {
-        Kind::Anvil => &[
-            ("Base", "Gear, enchanted book or name tag"),
-            ("Add", "Material, matching gear or enchanted book"),
-        ],
-        Kind::Grindstone => &[("Gear", "First item"), ("Gear", "Second item")],
+    let roles: &[(f32, f32, &str)] = match kind {
+        Kind::Anvil => {
+            layout.plus(ui, 53., 36.);
+            &[
+                (26., 33., "Gear, enchanted book or name tag"),
+                (75., 33., "Material, matching gear or enchanted book"),
+            ]
+        }
         Kind::Smithing => &[
-            ("Template", "Netherite upgrade or Tide armor trim"),
-            ("Gear", "Diamond gear or armor"),
-            ("Material", "Netherite ingot or trim material"),
+            (7., 34., "Netherite upgrade or Tide armor trim"),
+            (25., 34., "Diamond gear or armor"),
+            (43., 34., "Netherite ingot or trim material"),
         ],
-    };
-    let side = side(ui.ctx());
-    let compact = ui.available_width() < 270.;
-    let font = if compact { 12. } else { 14. };
-    let pitch = (ui.available_width() / (roles.len() as f32 + 1.5)).min(side * 2.);
-    let gap = pitch - side;
-    ui.add_space(18.);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.;
-        let width = (roles.len() as f32 + 0.5) * pitch + side;
-        ui.add_space((ui.available_width() - width) * 0.5);
-        let mut well =
-            |ui: &mut egui::Ui, index, stack: Option<Stack>, caption, role: &str, enabled| {
-                let button = slot_button(ui, stack, index, false, actions);
-                ui.painter().text(
-                    button.rect.center_top() - egui::vec2(0., 2.),
-                    Align2::CENTER_BOTTOM,
-                    caption,
-                    egui::FontId::proportional(font),
-                    crate::game_app::HINT,
+        Kind::Grindstone => {
+            for (x, y, w, h) in [
+                (30., 10., 10., 45.),
+                (74., 10., 10., 45.),
+                (40., 0., 34., 45.),
+            ] {
+                classic::bevel(
+                    ui.painter(),
+                    layout.rect(x, y, w, h),
+                    layout.unit,
+                    classic::INK,
+                    Color32::WHITE,
                 );
-                let mut label = role.to_owned();
-                if index == Slot::CraftResult
-                    && let Some(t) = tag
-                {
-                    label = t.text.to_string();
-                } else if let Some(text) = stack.and_then(|s| actor.books.tag_name(s)) {
-                    label = text.to_owned();
-                }
-                if index == Slot::CraftResult && (kind != Kind::Smithing || stack.is_none()) {
-                    label.push('\n');
-                    label.push_str(&status);
-                }
-                interact_named(button, stack, index, &mut actions.cmd, label, enabled);
-            };
-        for (i, &(caption, role)) in roles.iter().enumerate() {
-            if i > 0 {
-                ui.add_space(gap);
             }
-            well(
-                ui,
-                Slot::Grid(i as u8),
-                actor.pack.grid.slots[i],
-                caption,
-                role,
-                true,
-            );
+            &[(48., 3., "First item"), (48., 24., "Second item")]
         }
-        let (arrow, _) =
-            ui.allocate_exact_size(egui::vec2(gap + pitch * 0.5, side), egui::Sense::hover());
-        inventory::craft_arrow(ui, arrow.center(), side);
-        if color == ERROR && offer.is_none() && tag.is_none() {
-            for dx in [-1., 1.] {
-                let d = egui::vec2(dx, 1.) * side * 0.28;
-                ui.painter()
-                    .line_segment([arrow.center() - d, arrow.center() + d], (3., ERROR));
-            }
-        }
-        well(
+    };
+    if kind != Kind::Grindstone {
+        hammer(ui, layout, kind == Kind::Smithing);
+    }
+    for (i, &(x, y, role)) in roles.iter().enumerate() {
+        let stack = actor.pack.grid.slots[i];
+        slot_at(
             ui,
-            Slot::CraftResult,
-            offer
-                .map(|q| q.result)
-                .or_else(|| tag.map(|_| Stack::one(421))),
-            "Result",
-            "Result",
-            offer.is_some_and(|q| q.affordable) || tag.is_some_and(|t| t.affordable),
+            layout.cell(x, y),
+            stack,
+            Slot::Grid(i as u8),
+            actions,
+            Some(stack.and_then(|s| actor.books.tag_name(s)).unwrap_or(role)),
         );
-    });
+    }
+    let (arrow, x, y) = match kind {
+        Kind::Anvil => (102., 133., 33.),
+        Kind::Grindstone => (95., 128., 18.),
+        Kind::Smithing => (68., 97., 34.),
+    };
+    layout.arrow(ui, arrow, y + 1., 0.);
+    if color == ERROR && offer.is_none() && tag.is_none() {
+        let center = layout.cell(arrow + 2., y).center();
+        for dx in [-1., 1.] {
+            let d = egui::vec2(dx, 1.) * layout.unit * 5.;
+            ui.painter()
+                .line_segment([center - d, center + d], (3., Color32::DARK_RED));
+        }
+    }
+    let result = offer
+        .map(|q| q.result)
+        .or_else(|| tag.map(|_| Stack::one(421)));
+    let button = button_at(ui, layout.cell(x, y), result, Slot::CraftResult, actions);
+    let mut label = tag.map_or_else(|| "Result".to_owned(), |t| t.text.to_string());
+    if kind != Kind::Smithing || result.is_none() {
+        label.push('\n');
+        label.push_str(&status);
+    }
+    interact_named(
+        button,
+        result,
+        Slot::CraftResult,
+        &mut actions.cmd,
+        label,
+        offer.is_some_and(|q| q.affordable) || tag.is_some_and(|t| t.affordable),
+    );
+    let error = feedback.error(actor, offer);
+    let tint = if error.is_some() || color == ERROR {
+        Color32::DARK_RED
+    } else if color == crate::game_app::HINT {
+        classic::INK
+    } else {
+        Color32::from_rgb(18, 86, 31)
+    };
     ui.vertical_centered(|ui| {
-        // A blocked transfer must not move the wells under the pointer.
-        let (text, tint) = match feedback.error(actor, offer) {
-            Some(error) => (error, ERROR),
-            None => (status.as_str(), color),
-        };
-        ui.label(egui::RichText::new(text).size(font + 1.).color(tint));
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(error.unwrap_or(&status))
+                    .size(14.)
+                    .color(tint),
+            )
+            .wrap(),
+        );
     });
 }
 

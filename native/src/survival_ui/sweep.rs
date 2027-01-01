@@ -9,6 +9,7 @@ type Cell = (Slot, Rect, Option<Stack>);
 #[derive(Default)]
 pub(super) struct Grid {
     pub cmd: Option<Command>,
+    pub shulker: bool,
     pub slots: Vec<Cell>,
     pub tag: Option<rustcraft_survival::life::TagOffer>,
     focus: [Option<egui::Id>; 3],
@@ -80,15 +81,19 @@ fn entry(rect: Rect, from: Pos2, to: Pos2) -> Option<f32> {
 }
 
 impl Drag {
-    fn cross(&mut self, to: Pos2, cells: &[Cell]) {
-        let mut hits: Vec<_> = cells
+    fn cross(&mut self, to: Pos2, grid: &Grid, actor: &Explorer) {
+        let mut hits: Vec<_> = grid
+            .slots
             .iter()
             .filter_map(|&(slot, rect, value)| Some((entry(rect, self.last, to)?, slot, value)))
             .collect();
         hits.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
         for (_, slot, value) in hits {
             self.crossed |= slot != self.origin;
-            if self.targets.visit(slot, self.held, value) {
+            if actor.accepts_slot_item(slot, self.held)
+                && !(grid.shulker && matches!(slot, Slot::Chest(_)) && self.held.is_shulker_box())
+                && self.targets.visit(slot, self.held, value)
+            {
                 self.preview.push(slot);
             }
         }
@@ -288,12 +293,12 @@ impl Grid {
                             targets,
                             preview: Vec::new(),
                         };
-                        d.cross(pos, &self.slots);
+                        d.cross(pos, self, actor);
                         *drag = Some(d);
                     }
                     Event::PointerMoved(pos) => {
                         if let Some(d) = drag {
-                            d.cross(pos, &self.slots);
+                            d.cross(pos, self, actor);
                         }
                     }
                     Event::PointerButton {
@@ -303,7 +308,7 @@ impl Grid {
                         modifiers,
                     } => {
                         if let Some(mut d) = drag.take() {
-                            d.cross(pos, &self.slots);
+                            d.cross(pos, self, actor);
                             // A single-cell click retains normal move, split and swap
                             // behavior. Only a sweep copies the Creative template.
                             if button != d.button
@@ -375,9 +380,14 @@ fn fast_sweep_uses_crossing_order_deduplicates_and_stops_at_empty() {
         targets: Spread::default(),
         preview: Vec::new(),
     };
-    d.cross(egui::pos2(41., 5.), &cells);
-    d.cross(egui::pos2(65., 5.), &cells);
-    d.cross(egui::pos2(-2., 5.), &cells);
+    let grid = Grid {
+        slots: cells.clone(),
+        ..Default::default()
+    };
+    let actor = Explorer::default();
+    d.cross(egui::pos2(41., 5.), &grid, &actor);
+    d.cross(egui::pos2(65., 5.), &grid, &actor);
+    d.cross(egui::pos2(-2., 5.), &grid, &actor);
     assert_eq!(d.preview, [Slot::Bag(5), Slot::Bag(3), Slot::Bag(2)]);
     assert!(entry(cells[0].1, egui::pos2(5., 11.), egui::pos2(20., 11.)).is_none());
 }
@@ -419,5 +429,51 @@ fn leaving_the_window_or_losing_focus_discards_the_preview() {
             assert!(grid.cmd.is_none());
         }
         assert!(drag.is_none());
+    }
+}
+
+#[test]
+fn station_policy_skips_incompatible_cells_without_spending_the_carried_stack() {
+    use rustcraft_survival::workshop::Kind;
+    for (station, item, expected) in [
+        (Station::Loom([0; 3]), 351, Slot::Grid(1)),
+        (Station::Cartography([0; 3], None), 339, Slot::Grid(1)),
+        (
+            Station::Workshop([0; 3], Kind::Smithing),
+            276,
+            Slot::Grid(1),
+        ),
+        (
+            Station::Workshop([0; 3], Kind::Smithing),
+            644,
+            Slot::Grid(2),
+        ),
+        (Station::Beacon([0; 3]), 4, Slot::Bag(0)),
+    ] {
+        let mut actor = Explorer::default();
+        actor.station = station;
+        let mut drag = Drag {
+            last: egui::pos2(0., 10.),
+            origin: Slot::Grid(0),
+            button: PointerButton::Secondary,
+            crossed: false,
+            held: Stack::one(item),
+            targets: Spread::default(),
+            preview: vec![],
+        };
+        let mut grid = Grid::default();
+        for (i, slot) in [Slot::Grid(0), Slot::Grid(1), Slot::Grid(2), Slot::Bag(0)]
+            .into_iter()
+            .enumerate()
+        {
+            grid.slots.push((
+                slot,
+                Rect::from_min_size(egui::pos2(20. * i as f32, 0.), egui::Vec2::splat(20.)),
+                None,
+            ));
+        }
+        drag.cross(egui::pos2(75., 10.), &grid, &actor);
+        assert_eq!(drag.preview, [expected]);
+        assert_eq!(drag.targets.count(), 1);
     }
 }

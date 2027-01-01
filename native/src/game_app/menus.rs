@@ -1,10 +1,12 @@
 //! Title, world selection and pause screens. Overlay panels take precedence.
 use super::{
     Desktop, Menu, menu_frame, menu_style, primary,
-    theme::{action, character_button, title_button},
+    theme::{MenuIcon, action, title_button},
 };
 use crate::slots::{self, Slot};
-use eframe::egui::{self, Color32, Key};
+use eframe::egui::{self, Key};
+#[cfg(target_arch = "wasm32")]
+use egui::Color32;
 use rustcraft_survival::progress::Mode;
 
 fn seed_text(seed: u64) -> String {
@@ -156,11 +158,7 @@ impl Desktop {
             _ => 360.,
         };
         let height = (screen.height() - 48.).max(100.);
-        ctx.layer_painter(egui::LayerId::background()).rect_filled(
-            screen,
-            0.,
-            Color32::from_black_alpha(82),
-        );
+        super::theme::dim(ctx);
         let id = egui::Id::new(("menu", std::mem::discriminant(&self.menu)));
         egui::Area::new(id)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
@@ -253,6 +251,8 @@ impl Desktop {
         crate::game_app::heading(ui, "Saved worlds");
         let clicked = ui
             .horizontal_wrapped(|ui| {
+                #[cfg(not(target_arch = "wasm32"))]
+                self.folder_actions(ui);
                 let import = ui
                     .button("Import world…")
                     .on_hover_text(
@@ -305,19 +305,30 @@ impl Desktop {
                 }
                 let label = format!("{name}\n{}", summary.details);
                 let width = (ui.available_width() - 110.).max(80.);
-                let world = ui.add_sized([width, 58.], egui::Button::new(label).wrap());
-                super::control_edges(&world, ui);
+                let world = super::theme::entry(
+                    ui,
+                    egui::vec2(width, 58.),
+                    &label,
+                    Some(MenuIcon::Item(2)),
+                    false,
+                );
                 super::tooltip::show(&world, || summary.name.clone());
                 if world.clicked() {
                     selected = Some(path.clone());
                 }
                 ui.vertical(|ui| {
-                    if ui.button("Rename").clicked() {
+                    // Stack the two actions within the height of the world entry.
+                    ui.spacing_mut().button_padding = egui::vec2(6., 2.);
+                    let size = [
+                        ui.available_width(),
+                        (58. - ui.spacing().item_spacing.y) / 2.,
+                    ];
+                    if ui.add_sized(size, egui::Button::new("Rename")).clicked() {
                         self.rename = Some((i, summary.name.clone()));
                         self.error.clear();
                     }
                     if ui
-                        .button("Export")
+                        .add_sized(size, egui::Button::new("Export"))
                         .on_hover_text("Save a .rcworld file for browser or desktop")
                         .clicked()
                     {
@@ -353,7 +364,7 @@ impl Desktop {
     }
 
     fn fallen_menu(&mut self, ui: &mut egui::Ui) {
-        crate::game_app::heading(ui, "This Hardcore world has ended");
+        crate::game_app::heading(ui, "Hardcore world ended");
         if self.confirm_delete {
             ui.label("Permanently delete this world and its saved dimensions?");
             // The first focus target should be safe to confirm.
@@ -548,15 +559,15 @@ impl Desktop {
     fn home_actions(&mut self, ui: &mut egui::Ui, width: f32, compact: bool) {
         ui.set_width(width.min(448.));
         ui.spacing_mut().item_spacing = egui::vec2(8., if compact { 4. } else { 8. });
-        if title_button(ui, "New game", true) {
+        if title_button(ui, "New game", true, MenuIcon::Item(278)) {
             self.new_game_menu();
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if title_button(ui, "Open world", false) {
+        if title_button(ui, "Open world", false, MenuIcon::Item(54)) {
             self.open_worlds();
         }
         #[cfg(target_arch = "wasm32")]
-        if title_button(ui, "Load world", false) {
+        if title_button(ui, "Load world", false, MenuIcon::Item(54)) {
             match slots::list(&self.root) {
                 Ok(v) => {
                     self.available = v;
@@ -567,36 +578,41 @@ impl Desktop {
             }
         }
         #[cfg(target_arch = "wasm32")]
-        if title_button(ui, "Join game", false) {
+        if title_button(ui, "Join game", false, MenuIcon::Item(345)) {
             self.error.clear();
             self.online.show();
             self.menu = Menu::Multiplayer;
         }
         #[cfg(not(target_arch = "wasm32"))]
         ui.columns(2, |cols| {
-            if title_button(&mut cols[0], "Host game", false) {
+            if title_button(&mut cols[0], "Host game", false, MenuIcon::Item(2)) {
                 self.online.show(crate::online::Mode::Host);
                 self.menu = Menu::Multiplayer;
             }
-            if title_button(&mut cols[1], "Join game", false) {
+            if title_button(&mut cols[1], "Join game", false, MenuIcon::Item(345)) {
                 self.online.show(crate::online::Mode::Join);
                 self.menu = Menu::Multiplayer;
             }
         });
-        if character_button(ui, self.wardrobe.texture.id()) {
+        if title_button(
+            ui,
+            "Character",
+            false,
+            MenuIcon::Face(self.wardrobe.texture.id()),
+        ) {
             self.wardrobe.show(&self.root);
         }
         ui.add_space(if compact { 0. } else { 7. });
         ui.columns(2, |cols| {
-            if title_button(&mut cols[0], "Settings", false) {
+            if title_button(&mut cols[0], "Settings", false, MenuIcon::Gear) {
                 self.settings_open = true;
             }
             #[cfg(target_arch = "wasm32")]
-            if title_button(&mut cols[1], "Website", false) {
+            if title_button(&mut cols[1], "Website", false, MenuIcon::Item(358)) {
                 crate::web::home();
             }
             #[cfg(not(target_arch = "wasm32"))]
-            if title_button(&mut cols[1], "Quit", false) {
+            if title_button(&mut cols[1], "Quit", false, MenuIcon::Item(324)) {
                 cols[1]
                     .ctx()
                     .send_viewport_cmd(egui::ViewportCommand::Close);

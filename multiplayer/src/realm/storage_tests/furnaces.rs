@@ -75,6 +75,7 @@ fn remote_swap_restarts_a_hot_recipe_before_either_view_is_sent() -> Result<()> 
     }
     let hot = frame(&game, READER)?.furnace.unwrap();
     assert_eq!(hot.cook_ticks, 198);
+    assert_eq!(hot.burn_total, 1600);
     game.explorers.get_mut(&BUILDER).unwrap().pack.items.belt[0] = Some(Stack::one(365));
     send(&mut game, BUILDER, Command::SwapBelt(Slot::SmeltInput, 0))?;
     game.step();
@@ -102,6 +103,7 @@ fn remote_swap_restarts_a_hot_recipe_before_either_view_is_sent() -> Result<()> 
     for id in [READER, BUILDER] {
         let f = frame(&game, id)?.furnace.unwrap();
         assert_eq!((f.cook_ticks, f.burn_left), (0, hot.burn_left - 1));
+        assert_eq!(f.burn_total, hot.burn_total);
         assert_eq!(f.input, Some(Stack::one(365)));
         assert_eq!(f.output, None);
     }
@@ -181,6 +183,7 @@ fn specialized_furnaces_share_progress_and_resume_the_same_recipe_after_restart(
         for who in [READER, BUILDER] {
             let f = frame(&game, who)?.furnace.unwrap();
             assert_eq!((f.cook_ticks, f.burn_left, f.output), (99, 702, None));
+            assert_eq!(f.burn_total, 800);
         }
         let mut game = restart(game, dir.path())?;
         // The first simulation tick precedes the returning readers'

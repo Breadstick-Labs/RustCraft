@@ -1,4 +1,5 @@
-//! Studio's palette and type scale, shared by native and browser Play.
+//! Shared fonts and HUD palette, with a local stone theme for Play menus.
+pub(crate) mod stone;
 use eframe::egui::{self, Color32, FontFamily, FontId, Stroke, StrokeKind};
 
 pub(crate) const NIGHT: Color32 = Color32::from_rgb(12, 20, 33);
@@ -128,49 +129,60 @@ fn system_light_appearance_preserves_dark_game_theme() {
     let _ = ctx.run(input, |ctx| assert!(ctx.style().visuals.dark_mode));
 }
 
-pub(crate) fn menu_frame() -> egui::Frame {
-    egui::Frame::new()
-        .inner_margin(17)
-        .fill(RIDGE)
-        .stroke(Stroke::new(1_f32, LINE))
-        .shadow(egui::epaint::Shadow {
-            offset: [0, 5],
-            blur: 12,
-            spread: 1,
-            color: Color32::from_black_alpha(105),
-        })
+pub(crate) fn menu_frame() -> stone::Frame {
+    stone::Frame(17)
 }
 
-pub(crate) fn slot_well(p: &egui::Painter, rect: egui::Rect, active: bool, selected: bool) {
-    if !p.clip_rect().intersects(rect) {
-        return;
-    }
-    p.rect_filled(rect, 0., if active || selected { SELECTED } else { NIGHT });
-    let stroke = if active {
-        (2., FOCUS)
-    } else if selected {
-        (2., GOLD)
-    } else {
-        (1., OUTLINE)
-    };
-    p.rect_stroke(rect, 0., stroke, StrokeKind::Inside);
+pub(crate) fn dim(ctx: &egui::Context) {
+    ctx.layer_painter(egui::LayerId::background()).rect_filled(
+        ctx.screen_rect(),
+        0.,
+        Color32::from_black_alpha(90),
+    );
 }
 
 pub(crate) fn heading(ui: &mut egui::Ui, title: &str) {
     ui.add(
-        egui::Label::new(egui::RichText::new(title).heading().color(PAPER))
+        egui::Label::new(egui::RichText::new(title).heading().color(Color32::WHITE))
             .selectable(false)
             .wrap(),
     );
 }
 
+pub(crate) fn menu_visuals(ui: &mut egui::Ui) {
+    let v = ui.visuals_mut();
+    v.handle_shape = egui::style::HandleShape::Rect { aspect_ratio: 0.68 };
+    v.window_fill = stone::SLATE;
+    v.extreme_bg_color = Color32::from_gray(16);
+    v.faint_bg_color = Color32::from_gray(32);
+    v.selection.bg_fill = Color32::from_rgb(54, 85, 42);
+    v.selection.stroke = Stroke::new(2_f32, stone::MOSS);
+    v.hyperlink_color = stone::MOSS;
+    v.text_cursor.stroke.color = Color32::WHITE;
+    let w = &mut v.widgets;
+    for (widget, fill, edge, ink) in [
+        (&mut w.noninteractive, 59, 94, Color32::from_gray(235)),
+        (&mut w.inactive, 74, 141, Color32::WHITE),
+        (&mut w.hovered, 93, 255, Color32::WHITE),
+        (&mut w.active, 46, 225, FOCUS),
+        (&mut w.open, 53, 199, stone::MOSS),
+    ] {
+        widget.weak_bg_fill = Color32::from_gray(fill);
+        widget.bg_fill = Color32::from_gray(fill);
+        widget.bg_stroke = Stroke::new(1_f32, Color32::from_gray(edge));
+        widget.fg_stroke.color = ink;
+    }
+}
+
 pub(crate) fn menu_style(ui: &mut egui::Ui) {
+    menu_visuals(ui);
     let compact = ui.ctx().screen_rect().height() < 520.;
     let style = ui.style_mut();
     if compact {
         style.spacing.button_padding = egui::vec2(8., 5.);
     }
     for (kind, size) in [
+        (egui::TextStyle::Small, 14.),
         (egui::TextStyle::Body, 17.),
         (egui::TextStyle::Button, 17.),
         (egui::TextStyle::Monospace, 15.),
@@ -191,11 +203,7 @@ pub(crate) fn dialog(
     body: impl FnOnce(&mut egui::Ui),
 ) {
     let screen = ctx.screen_rect();
-    ctx.layer_painter(egui::LayerId::background()).rect_filled(
-        screen,
-        0.,
-        Color32::from_black_alpha(90),
-    );
+    dim(ctx);
     egui::Area::new(egui::Id::new(("dialog", title)))
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .movable(false)
@@ -219,33 +227,19 @@ pub(crate) fn dialog(
         });
 }
 
-pub(super) fn title_button(ui: &mut egui::Ui, label: &str, main: bool) -> bool {
-    title_control(ui, label, main, None)
+pub(crate) enum MenuIcon {
+    Gear,
+    Item(u16),
+    Face(egui::TextureId),
 }
 
-pub(super) fn character_button(ui: &mut egui::Ui, skin: egui::TextureId) -> bool {
-    title_control(ui, "Character", false, Some(skin))
-}
-
-fn title_control(
-    ui: &mut egui::Ui,
-    label: &str,
-    main: bool,
-    skin: Option<egui::TextureId>,
-) -> bool {
+pub(super) fn title_button(ui: &mut egui::Ui, label: &str, main: bool, icon: MenuIcon) -> bool {
     let compact = ui.ctx().screen_rect().height() < 480.;
-    let width = ui.available_width();
-
-    let width = if skin.is_some() {
-        width.min(180.)
-    } else {
-        width
-    };
-    let size = egui::vec2(width, if compact { 32. } else { 44. });
-    control(ui, label, main, size, skin).clicked()
+    let size = egui::vec2(ui.available_width(), if compact { 32. } else { 44. });
+    control(ui, label, main, size, Some(icon)).clicked()
 }
 
-pub(super) fn panel() -> egui::Frame {
+pub(super) fn panel() -> stone::Frame {
     menu_frame().inner_margin(15)
 }
 
@@ -253,11 +247,11 @@ pub(crate) fn primary(ui: &mut egui::Ui, label: &str) -> bool {
     action_button(ui, label, true).clicked()
 }
 
-pub(super) fn action(ui: &mut egui::Ui, label: &str) -> bool {
+pub(crate) fn action(ui: &mut egui::Ui, label: &str) -> bool {
     action_button(ui, label, false).clicked()
 }
 
-pub(super) fn action_button(ui: &mut egui::Ui, label: &str, main: bool) -> egui::Response {
+pub(crate) fn action_button(ui: &mut egui::Ui, label: &str, main: bool) -> egui::Response {
     control(ui, label, main, egui::vec2(ui.available_width(), 36.), None)
 }
 
@@ -266,14 +260,19 @@ fn control(
     label: &str,
     main: bool,
     mut size: egui::Vec2,
-    skin: Option<egui::TextureId>,
+    symbol: Option<MenuIcon>,
 ) -> egui::Response {
     let mut font = egui::TextStyle::Button.resolve(ui.style());
     font.size = if size.y >= 44. { 19. } else { 16. };
-    let icon = if skin.is_some() { size.y - 18. } else { 0. };
+    let icon = if symbol.is_some() && size.x >= 176. {
+        size.y - 14.
+    } else {
+        0.
+    };
+    let inset = if icon > 0. { icon + 14. } else { 8. };
     let galley = ui
         .painter()
-        .layout(label.to_owned(), font, PAPER, (size.x - 20. - icon).max(1.));
+        .layout(label.to_owned(), font, PAPER, (size.x - 2. * inset).max(1.));
     size.y = size.y.max(galley.size().y + 10.);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     response.widget_info(|| {
@@ -281,74 +280,120 @@ fn control(
     });
     let p = ui.painter();
     let pressed = response.is_pointer_button_down_on();
-    let r = if pressed {
-        rect.translate(egui::vec2(0., 2.))
-    } else {
-        rect
-    };
-    let ink = if main {
-        orange(p, r, response.hovered(), pressed);
-        Color32::from_rgb(40, 26, 23)
-    } else {
-        let state = ui.style().interact(&response);
-        p.rect(
-            r,
-            0.,
-            state.weak_bg_fill,
-            state.bg_stroke,
-            StrokeKind::Inside,
-        );
-        state.fg_stroke.color
-    };
+    stone::button(
+        p,
+        rect,
+        main,
+        response.hovered() || response.has_focus(),
+        pressed,
+    );
     if response.has_focus() {
-        p.rect_stroke(r.expand(2.), 0., (2., FOCUS), StrokeKind::Inside);
+        p.rect_stroke(rect.expand(2.), 0., (2., FOCUS), StrokeKind::Inside);
     }
-    let pos = r.center() - galley.size() * 0.5 + egui::vec2(icon * 0.5, 0.);
-    p.galley_with_override_text_color(pos, galley, ink);
-    if let Some(texture) = skin {
+    let offset = egui::vec2(0., if pressed { 2. } else { 0. });
+    let pos = rect.center() - galley.size() * 0.5 + offset;
+    p.galley_with_override_text_color(pos, galley, Color32::from_gray(25));
+    if let Some(symbol) = symbol.filter(|_| icon > 0.) {
         let destination = egui::Rect::from_center_size(
-            r.left_center() + egui::vec2(icon * 0.5 + 9., 0.),
+            rect.left_center() + egui::vec2(icon * 0.5 + 10., 0.) + offset,
             egui::Vec2::splat(icon),
         );
-        for x in [8., 40.] {
-            let uv = egui::Rect::from_min_size(
-                egui::pos2(x / 64., 8. / 64.),
-                egui::Vec2::splat(8. / 64.),
-            );
-            p.image(texture, destination, uv, Color32::WHITE);
-        }
+        symbol.paint(p, destination);
     }
     response
 }
 
-// Two intersecting bars reproduce Studio's five-pixel steps without a texture.
-fn orange(p: &egui::Painter, r: egui::Rect, hover: bool, pressed: bool) {
-    let copper = if hover {
-        Color32::from_rgb(255, 171, 94)
-    } else {
-        Color32::from_rgb(255, 153, 84)
-    };
-    let sides = Color32::from_rgb(220, 112, 54);
-    let band = |inset: f32, y: f32, h: f32, color: Color32| {
-        p.rect_filled(
-            egui::Rect::from_min_size(
-                r.min + egui::vec2(inset, y),
-                egui::vec2(r.width() - 2. * inset, h),
-            ),
-            0.,
-            color,
-        );
-    };
-    band(0., 5., r.height() - 10., sides);
-    band(5., 0., r.height(), sides);
-    band(5., 0., 2., Color32::from_rgb(255, 185, 117));
-    band(5., r.height() - 2., 2., Color32::from_rgb(179, 78, 35));
-    band(2., 7., r.height() - 14., copper);
-    band(7., 2., r.height() - 4., copper);
-    if !pressed {
-        band(7., 2., 3., Color32::from_white_alpha(37));
-        band(7., r.height() - 6., 4., Color32::from_black_alpha(68));
+impl MenuIcon {
+    fn paint(self, p: &egui::Painter, rect: egui::Rect) {
+        match self {
+            Self::Gear => stone::gear(p, rect),
+            Self::Item(id) => crate::item_art::icon(p, rect, rustcraft_survival::Stack::one(id)),
+            Self::Face(texture) => {
+                for x in [8., 40.] {
+                    let uv = egui::Rect::from_min_size(
+                        egui::pos2(x / 64., 8. / 64.),
+                        egui::Vec2::splat(8. / 64.),
+                    );
+                    p.image(texture, rect.shrink(2.), uv, Color32::WHITE);
+                }
+            }
+        }
     }
+}
+
+/// One hit area per entry so the portrait and details also work with touch and gamepad.
+pub(crate) fn entry(
+    ui: &mut egui::Ui,
+    size: egui::Vec2,
+    label: &str,
+    icon: Option<MenuIcon>,
+    selected: bool,
+) -> egui::Response {
+    let side = if size.x >= 200. && icon.is_some() {
+        size.y.min(48.) - 12.
+    } else {
+        0.
+    };
+    let left = if side > 0. { side + 18. } else { 9. };
+    let right = if selected { 26. } else { 9. };
+    let font = egui::FontId::proportional(if size.x < 200. { 15. } else { 17. });
+    let text = ui.painter().layout(
+        label.to_owned(),
+        font,
+        Color32::WHITE,
+        (size.x - left - right).max(1.),
+    );
+    let size = egui::vec2(size.x, size.y.max(text.size().y + 10.));
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::SelectableLabel,
+            ui.is_enabled(),
+            selected,
+            label,
+        )
+    });
+    let p = ui.painter();
+    if p.clip_rect().intersects(rect) {
+        let fill = if selected {
+            ui.visuals().selection.bg_fill
+        } else if response.hovered() {
+            ui.visuals().widgets.inactive.bg_fill
+        } else {
+            ui.visuals().extreme_bg_color
+        };
+        p.rect_filled(rect, 0., fill);
+        stone::bevel(p, rect, 2., Color32::BLACK, stone::WELL);
+        if response.hovered() || response.has_focus() {
+            control_edges(&response, ui);
+        }
+        if let Some(icon) = icon.filter(|_| side > 0.) {
+            icon.paint(
+                p,
+                egui::Rect::from_center_size(
+                    rect.left_center() + egui::vec2(side * 0.5 + 8., 0.),
+                    egui::Vec2::splat(side),
+                ),
+            );
+        }
+        p.galley(
+            rect.left_center() + egui::vec2(left, -text.size().y * 0.5),
+            text,
+            Color32::WHITE,
+        );
+        if selected {
+            let center = rect.right_center() - egui::vec2(15., 0.);
+            p.add(egui::Shape::line(
+                vec![
+                    center + egui::vec2(-6., 0.),
+                    center + egui::vec2(-2., 4.),
+                    center + egui::vec2(6., -5.),
+                ],
+                (3., stone::MOSS),
+            ));
+        }
+    }
+    response
 }
 
 pub(crate) fn control_edges(response: &egui::Response, ui: &egui::Ui) {
@@ -357,7 +402,7 @@ pub(crate) fn control_edges(response: &egui::Response, ui: &egui::Ui) {
     } else if response.hovered() {
         (1., GOLD)
     } else {
-        (1., LINE)
+        (1., ui.visuals().widgets.inactive.bg_stroke.color)
     };
     ui.painter()
         .rect_stroke(response.rect, 0., stroke, StrokeKind::Inside);
@@ -370,7 +415,7 @@ pub(crate) fn tab_edges(response: &egui::Response, ui: &egui::Ui, selected: bool
         ui.painter().rect_filled(
             egui::Rect::from_min_max(r.left_bottom() - egui::vec2(0., 3.), r.right_bottom()),
             0.,
-            GOLD,
+            stone::MOSS,
         );
     }
 }
@@ -479,3 +524,6 @@ fn primary_face_tracks_focus_press_release_and_disable() {
     let _ = draw(vec![Event::PointerMoved(pos)], false);
     assert!(!draw(vec![button(pos, true), button(pos, false)], false).1);
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod journeys;

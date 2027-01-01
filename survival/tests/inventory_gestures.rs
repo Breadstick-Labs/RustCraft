@@ -728,3 +728,116 @@ fn creative_sweeps_recheck_the_station_and_live_destinations() {
         assert_eq!(game.actor.pack.cursor, Some(held));
     }
 }
+
+#[test]
+fn brewing_powder_only_falls_back_to_reagent_when_no_fuel_fits() {
+    let mut game = Session::open(Some(Block::BrewingStand));
+    for (amount, fuel, ingredient, left) in [
+        (63, 63, None, None),
+        (4, 64, None, stack(377, 3)),
+        (3, 64, stack(377, 3), None),
+    ] {
+        game.actor.pack.items.belt[1] = stack(377, amount);
+        game.run(Command::QuickMove(Belt(1)));
+        let stand = &game.life.brewing[0].1;
+        assert_eq!(stand.fuel.powder, stack(377, fuel));
+        assert_eq!(stand.ingredient, ingredient);
+        assert_eq!(game.actor.pack.items.belt[1], left);
+    }
+}
+
+#[test]
+fn station_item_filters_agree_for_click_drag_hotbar_swap_and_spread() {
+    use rustcraft_survival::life::Spread;
+    for (block, slot, good, bad) in [
+        (Block::BrewingStand, Brew(0), 373, 377),
+        (Block::BrewingStand, Brew(1), 374, 372),
+        (Block::BrewingStand, Brew(2), 373, 263),
+        (Block::BrewingStand, Brew(3), 372, 373),
+        (Block::BrewingStand, Brew(4), 377, 263),
+        (Block::Furnace, Fuel, 325, 15),
+        (Block::Smoker, Fuel, 263, 365),
+        (Block::BlastFurnace, Fuel, 263, 265),
+        (Block::Grindstone, Grid(0), 276, 4),
+        (Block::Grindstone, Grid(1), 278, 5),
+        (Block::Anvil, Grid(0), 421, 4),
+        (Block::SmithingTable, Grid(0), 662, 276),
+        (Block::SmithingTable, Grid(1), 276, 644),
+        (Block::SmithingTable, Grid(2), 644, 276),
+        (Block::CartographyTable, Grid(1), 339, 4),
+        (Block::Loom, Grid(0), 4257, 351),
+        (Block::Loom, Grid(1), 351, 4257),
+        (Block::Beacon, Grid(0), 265, 331),
+    ] {
+        let mut g = Session::open(Some(block));
+        let item = Stack::one(good);
+        let wrong = Stack::one(bad);
+        assert_ne!(g.actor.station, Station::Closed, "{block:?}");
+        assert!(g.actor.accepts_slot_item(slot, item), "{block:?} {slot:?}");
+        assert!(
+            !g.actor.accepts_slot_item(slot, wrong),
+            "{block:?} {slot:?}"
+        );
+        g.actor.pack.cursor = Some(wrong);
+        for right in [false, true] {
+            g.run(Command::Click(slot, right));
+            assert_eq!(g.actor.pack.cursor, Some(wrong), "{block:?} {slot:?}");
+        }
+        let mut sweep = Spread::default();
+        sweep.visit(slot, wrong, None);
+        g.run(Command::Spread(sweep));
+        assert_eq!(g.actor.pack.cursor.take(), Some(wrong));
+        g.actor.pack.items.belt[2] = Some(wrong);
+        for cmd in [
+            Command::MoveStack(Belt(2), slot),
+            Command::SwapBelt(slot, 2),
+        ] {
+            g.run(cmd);
+            assert_eq!(g.actor.pack.items.belt[2], Some(wrong));
+        }
+        g.actor.pack.cursor = Some(item);
+        g.run(Command::Click(slot, false));
+        assert_eq!(g.actor.pack.cursor, None, "{block:?} {slot:?}");
+        g.run(Command::SwapBelt(slot, 2));
+        assert_eq!(g.actor.pack.items.belt[2], Some(wrong));
+        g.run(Command::MoveStack(slot, Bag(26)));
+        assert_eq!(g.actor.pack.items.bag[26], Some(item), "{block:?} {slot:?}");
+    }
+}
+
+#[test]
+fn crafting_previews_and_hidden_cells_never_receive_real_stacks() {
+    for (block, slot) in [
+        (None, Grid(2)),
+        (None, Grid(5)),
+        (None, Grid(8)),
+        (Some(Block::CraftingTable), Grid(9)),
+        (Some(Block::Hopper), Chest(5)),
+        (Some(Block::Chest), Chest(27)),
+        (Some(Block::Dropper), Chest(9)),
+        (Some(Block::Crafter), Chest(9)),
+        (Some(Block::Furnace), SmeltResult),
+        (Some(Block::BrewingStand), Brew(5)),
+        (Some(Block::SmithingTable), Grid(3)),
+        (Some(Block::Anvil), Grid(2)),
+        (Some(Block::Grindstone), Grid(2)),
+        (Some(Block::Stonecutter), Grid(1)),
+        (Some(Block::Loom), Grid(2)),
+        (Some(Block::CartographyTable), Grid(2)),
+        (Some(Block::Beacon), Grid(1)),
+        (Some(Block::EnchantingTable), Grid(0)),
+    ] {
+        let mut g = Session::open(block);
+        let item = stack(265, 2);
+        g.actor.pack.items.belt[2] = item;
+        for to in [slot, CraftResult] {
+            g.run(Command::MoveStack(Belt(2), to));
+            g.run(Command::SwapBelt(to, 2));
+            assert_eq!(g.actor.pack.items.belt[2], item, "{block:?} {to:?}");
+            g.actor.pack.cursor = item;
+            g.run(Command::Click(to, false));
+            assert_eq!(g.actor.pack.cursor.take(), item, "{block:?} {to:?}");
+            assert_ne!(g.actor.station, Station::Closed, "{block:?} {to:?}");
+        }
+    }
+}

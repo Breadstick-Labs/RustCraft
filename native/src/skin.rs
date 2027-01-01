@@ -15,6 +15,7 @@ pub struct Wardrobe {
     pub texture: TextureHandle,
     pub pixels: RgbaImage,
     pub open: bool,
+    portraits: Option<[TextureHandle; STYLES.len()]>,
     files: Vec<String>,
     notice: String,
     yaw: f32,
@@ -31,6 +32,7 @@ impl Wardrobe {
             pixels,
             texture,
             open: false,
+            portraits: None,
             files: vec![],
             notice: String::new(),
             yaw: 0.36,
@@ -60,6 +62,7 @@ impl Wardrobe {
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.open = false;
         }
+        crate::game_app::theme::dim(ctx);
         let screen = ctx.screen_rect().size();
         let width = (screen.x - 50.).clamp(260., 600.);
         let height = (screen.y - 150.).clamp(145., 300.);
@@ -115,18 +118,34 @@ impl Wardrobe {
                 Err(e) => self.notice = e.to_string(),
             }
         }
-        ui.horizontal_wrapped(|ui| {
-            for style in STYLES {
-                if ui
-                    .selectable_label(name == style.key, style.label)
-                    .clicked()
-                {
-                    pick = Some(style.key.to_owned());
-                }
-            }
+        let portraits = self.portraits.get_or_insert_with(|| {
+            STYLES.map(|style| {
+                let pixels = outfits::outfit(style.key);
+                ctx.load_texture(
+                    style.label,
+                    egui::ColorImage::from_rgba_unmultiplied([64, 64], pixels.as_raw()),
+                    egui::TextureOptions::NEAREST,
+                )
+            })
         });
+        let size = egui::vec2(
+            ui.available_width(),
+            if ctx.screen_rect().height() < 480. {
+                34.
+            } else {
+                48.
+            },
+        );
+        for (style, face) in STYLES.iter().zip(portraits) {
+            let icon = crate::game_app::theme::MenuIcon::Face(face.id());
+            if crate::game_app::theme::entry(ui, size, style.label, Some(icon), name == style.key)
+                .clicked()
+            {
+                pick = Some(style.key.to_owned());
+            }
+        }
         for file in &self.files {
-            if ui.selectable_label(name == file, file).clicked() {
+            if crate::game_app::theme::entry(ui, size, file, None, name == file).clicked() {
                 pick = Some(file.clone());
             }
         }
@@ -226,6 +245,7 @@ mod tests {
     fn compact_picker_keeps_the_outfits_preview_and_done_visible() {
         let dir = tempfile::tempdir().unwrap();
         let ctx = egui::Context::default();
+        crate::game_app::theme::configure_theme(&ctx);
         let mut wardrobe = Wardrobe::new(&ctx, ranger());
         let mut selection = String::new();
         wardrobe.show(dir.path());

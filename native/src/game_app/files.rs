@@ -36,19 +36,22 @@ impl Desktop {
 
     pub(super) fn open_folder_menu(&mut self, ui: &mut egui::Ui) {
         crate::game_app::heading(ui, "Open world");
-        let mut changed = chooser(ui, &self.root, &mut self.folder, "Open worlds from");
-        ui.horizontal_wrapped(|ui| {
-            if self.folder != self.prefs.save_folder
-                && self.prefs.save_folder.is_some()
-                && ui.button("Save As folder").clicked()
-            {
-                self.folder.clone_from(&self.prefs.save_folder);
-                changed = true;
-            }
-            if ui.button("Refresh").clicked() || changed {
-                self.refresh_worlds();
-            }
-        });
+        if chooser(ui, &self.root, &mut self.folder, "Open worlds from") {
+            self.refresh_worlds();
+        }
+    }
+
+    pub(super) fn folder_actions(&mut self, ui: &mut egui::Ui) {
+        if ui.button("Refresh").clicked() {
+            self.refresh_worlds();
+        }
+        if self.folder != self.prefs.save_folder
+            && self.prefs.save_folder.is_some()
+            && ui.button("Save As folder").clicked()
+        {
+            self.folder.clone_from(&self.prefs.save_folder);
+            self.refresh_worlds();
+        }
     }
 
     pub(super) fn begin_save_as(&mut self) {

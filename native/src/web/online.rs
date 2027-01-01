@@ -363,7 +363,7 @@ impl Online {
             let submit = code.lost_focus() && ui.ctx().input(|i| i.key_pressed(egui::Key::Enter));
             ui.separator();
             ui.columns(2, |cols| {
-                if cols[0].button("Back").clicked() || back {
+                if crate::game_app::theme::action(&mut cols[0], "Back") || back {
                     self.open = false;
                     error.clear();
                 } else if crate::game_app::primary(&mut cols[1], "Connect") || submit {

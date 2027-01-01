@@ -592,7 +592,7 @@ impl Online {
                         };
                     }
                 } else {
-                    if ui.button("Find LAN games").clicked() {
+                    if crate::game_app::theme::action(ui, "Find LAN games") {
                         self.browse();
                     }
                     let mut join = None;
@@ -637,7 +637,7 @@ impl Online {
             if !self.notice.is_empty() {
                 ui.label(&self.notice);
             }
-            if ui.button("Back").clicked()
+            if crate::game_app::theme::action(ui, "Back")
                 || ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
             {
                 self.leave();

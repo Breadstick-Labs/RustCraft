@@ -58,46 +58,47 @@ test('sky gradients cannot replace textured ground on either side', () => {
 function inventory() {
   const rgb = terrain()
   select(rgb, 5)
-  for (const y of [350, 393, 436, 488]) {
-    for (let x = 448; x < 832; x += 43) {
-      rect(rgb, x, y, 40, 40, [81, 103, 125])
-      rect(rgb, x + 1, y + 1, 38, 38, [12, 20, 33])
+  for (const y of [380, 434, 488, 554]) {
+    for (let x = 397; x < 883; x += 54) {
+      rect(rgb, x, y, 54, 54, [55, 55, 55])
+      rect(rgb, x + 3, y + 3, 51, 51, [255, 255, 255])
+      rect(rgb, x + 3, y + 3, 48, 48, [139, 139, 139])
     }
   }
   return rgb
 }
 
 function highlight(rgb, x, y) {
-  rect(rgb, x, y, 40, 40, [255, 172, 110])
-  rect(rgb, x + 2, y + 2, 36, 36, [40, 57, 75])
+  rect(rgb, x + 3, y + 3, 51, 51, [255, 232, 148])
+  rect(rgb, x + 6, y + 6, 42, 42, [139, 139, 139])
 }
 
 test('inventory must render the grid and selection, then clear both', () => {
   assert.throws(() => checkFrame(terrain(), 'inventory'), /inventory/)
   const rgb = inventory()
   assert.throws(() => checkFrame(rgb, 'inventory'), /inventory/)
-  highlight(rgb, 620, 488)
+  highlight(rgb, 613, 554)
   assert.equal(checkFrame(rgb, 'inventory'), 'inventory')
   assert.throws(() => checkFrame(rgb, 5), /Inventory still visible/)
 })
 
 test('only the fifth belt slot may be highlighted below the bag', () => {
   const missingBelt = inventory()
-  rect(missingBelt, 448, 488, 384, 40, [0, 0, 0])
-  highlight(missingBelt, 620, 350)
+  rect(missingBelt, 397, 554, 486, 54, [0, 0, 0])
+  highlight(missingBelt, 613, 380)
   assert.throws(() => checkFrame(missingBelt, 'inventory'), /inventory/)
-  for (const [x, y] of [[620, 350], [577, 488], [792, 488]]) {
+  for (const [x, y] of [[613, 380], [559, 554], [829, 554]]) {
     const rgb = inventory()
     highlight(rgb, x, y)
     assert.throws(() => checkFrame(rgb, 'inventory'), /inventory/)
-    highlight(rgb, 620, 488)
+    highlight(rgb, 613, 554)
     assert.throws(() => checkFrame(rgb, 'inventory'), /inventory/)
-    rect(rgb, x + 2, y + 2, 36, 36, [12, 20, 33])
+    rect(rgb, x + 6, y + 6, 42, 42, [139, 139, 139])
     assert.throws(() => checkFrame(rgb, 'inventory'), /inventory/)
   }
   const partial = inventory()
-  highlight(partial, 620, 488)
-  rect(partial, 620, 488, 40, 2, [0, 0, 0])
+  highlight(partial, 613, 554)
+  rect(partial, 616, 557, 48, 3, [0, 0, 0])
   assert.throws(() => checkFrame(partial, 'inventory'), /inventory/)
 })
 

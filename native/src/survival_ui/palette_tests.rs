@@ -304,3 +304,68 @@ fn gamepad_moves_between_sections_and_only_operates_on_focused_slot() {
         Some(Command::Click(Slot::Bag(0), false))
     ));
 }
+
+#[test]
+fn book_toggles_leave_the_catalog_search_and_crafting_grid_in_place() {
+    for creative in [true, false] {
+        let ctx = egui::Context::default();
+        crate::game_app::theme::configure_theme(&ctx);
+        crate::item_art::install(&ctx, &crate::textures::original());
+        let wardrobe = crate::skin::Wardrobe::new(&ctx, crate::skin::ranger());
+        let mut actor = Explorer::default();
+        if creative {
+            actor.mode = rustcraft_survival::progress::Mode::Creative;
+            actor.station = Station::Pack;
+        } else {
+            actor.station = Station::Table([0; 3]);
+            actor.pack.grid.slots[0] = Some(Stack::one(17));
+        }
+        let mut palette = Palette {
+            query: "stone".into(),
+            ..Default::default()
+        };
+        palette.refresh();
+        let screen = egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(1280., 720.));
+        let frame = |palette: &mut Palette, events| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    assert!(hud(ctx, &actor, &mut 0, palette, &wardrobe, None, None).is_none());
+                },
+            )
+        };
+        for open in [true, false] {
+            for _ in 0..3 {
+                let _ = frame(&mut palette, vec![]);
+            }
+            let out = frame(&mut palette, vec![]);
+            assert!(out.shapes.iter().all(|s| !matches!(&s.shape, egui::Shape::Text(t) if matches!(t.galley.text(), "Recipes" | "Done"))));
+            let pos = out
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Rect(r) if r.rect.size() == egui::vec2(menu_icon::WIDTH, 30.) => {
+                        assert!(shape.clip_rect.intersect(screen).contains_rect(r.rect));
+                        Some(r.rect.center())
+                    }
+                    _ => None,
+                })
+                .expect("recipe book");
+            for pressed in [true, false] {
+                let _ = frame(
+                    &mut palette,
+                    vec![Event::PointerMoved(pos), button(pos, Primary, pressed)],
+                );
+            }
+            assert_eq!(palette.guide_depth(), open.then_some(0));
+        }
+        assert_eq!(palette.query, "stone");
+        if !creative {
+            assert_eq!(actor.pack.grid.slots[0], Some(Stack::one(17)));
+        }
+    }
+}

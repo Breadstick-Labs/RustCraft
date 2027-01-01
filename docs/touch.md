@@ -18,7 +18,7 @@ Tap **New game**, choose a mode and tap **Generate world**. Tap a text field to 
 | **Jump** | Jump or swim up. Double-tap in Creative to toggle flight. Hold while flying to rise. |
 | **Crouch** | Hold to sneak or fly downward. Tap to leave a minecart or boat. |
 | Bottom row | Tap a slot to select it. |
-| Backpack | Open inventory. In Creative, choose a slot, tap a stack and tap **Done**. In Survival, select a transfer mode below. |
+| Backpack | Open inventory. In Creative, choose a slot, tap a stack and tap **×**. In Survival, select a transfer mode below. |
 | **Pick** | In Creative, put a copy of the targeted block in the selected slot. |
 | **Drop** | Toss one item from the selected stack, even in Creative. Walk over it after two seconds to pick it up. |
 | Speech bubble | Tap to open chat in any world. Use the keyboard’s Return key to send or **Close chat** to cancel. |
@@ -26,13 +26,13 @@ Tap **New game**, choose a mode and tap **Generate world**. Tap a text field to 
 
 ### Looking up a recipe
 
-Open your backpack and tap **Recipes** above the crafting squares. The crafting table and Creative inventory have the same button in the top row. Search for **pickaxe** or tap **Wooden Pickaxe** in the starter list. Tap a stick to see how to make it, then **Back** to return to the pickaxe. Scroll for ingredient totals on a short screen. **Done** returns to your open inventory with everything still in place.
+Open your backpack and tap the green recipe book below the crafting squares. The crafting table, Creative inventory, furnace, blast furnace and smoker have the same icon in the top row. Search for **pickaxe** or tap **Wooden Pickaxe** in the starter list. Tap a stick to see how to make it, then **Back** to return to the pickaxe. Scroll for ingredient totals on a short screen. Tapping the book again returns to your open inventory with everything still in place.
 
 ### Moving items in Survival
 
 The highlighted button shows what a tap does. **Stack** picks up or places the whole stack. **Split** picks up half, then changes to **Place 1** while you carry items. Tap each destination once. **Place 1** leaves both stacks alone if the destination holds a different item. Hold an item for half a second to inspect it without moving it. While carrying a stack, hold an empty slot to place one. **Quick** moves a stack between the hotbar and bag or into an open container. Use it on a crafting result to collect as many as your materials and storage allow.
 
-Try making a crafting table. Mine a log and walk up to the stump. Open the backpack, tap the log, then tap an empty crafting square. Tap the four planks on the right. Choose **Place 1**, tap all four squares, select **Quick** and tap the table. Tap **Done** and use the table from your hotbar.
+Try making a crafting table. Mine a log and walk up to the stump. Open the backpack, tap the log, then tap an empty crafting square. Tap the four planks on the right. Choose **Place 1**, tap all four squares, select **Quick** and tap the table. Tap **×** and use the table from your hotbar.
 
 Under **Settings → Display → World resolution**, choose **Auto** to let the game adjust how many pixels it draws for the world. Choose a percentage for a fixed resolution. Try **50%** on slower devices. The hotbar and menus stay sharp at every setting. **Mouse sensitivity** and **Invert mouse Y** also affect finger drags.
 
