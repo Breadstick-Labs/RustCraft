@@ -209,7 +209,8 @@ fn edits_and_strokes_between_release_and_landing_keep_one_unit_and_their_content
                 "chest" => {
                     assert_eq!(base, Chest);
                     assert_eq!(w.get(15, y + 1, 15), b);
-                    assert!(!l.open_storage(&mut w, p));
+                    // Sand and gravel conduct redstone and block the lid. A dragon egg leaves it accessible.
+                    assert_eq!(l.open_storage(&mut w, p), b == DragonEgg, "{b:?}");
                     assert_eq!(l.chest(p).unwrap()[4], Some(gems));
                 }
                 "filled" => assert_eq!([base, w.get(15, y + 1, 15)], [Stone; 2]),
