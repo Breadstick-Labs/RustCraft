@@ -22,7 +22,7 @@ impl TryFrom<[u16; 5]> for Hero {
 impl Life {
     // Only the live player carries this timed effect across the first tame.
     // A parked layer's old reward must not create a second active effect.
-    pub(in crate::life::wildlife) fn assign_solo_hero(&mut self, owner: u64) {
+    pub(in crate::life) fn assign_solo_hero(&mut self, owner: u64) {
         if let Some(hero) = self.relics.heroes.remove(&0) {
             self.relics.heroes.entry(owner).or_insert(hero);
             for brain in self.brains.values_mut() {
@@ -62,9 +62,13 @@ impl Relics {
     }
 
     pub(in crate::life::wildlife) fn hero_level(&self, owner: u64) -> u8 {
+        self.hero_timer(owner).0
+    }
+
+    pub(super) fn hero_timer(&self, owner: u64) -> (u8, u32) {
         self.heroes
             .get(&owner)
-            .and_then(|hero| hero.0.iter().rposition(|&v| v > 0))
-            .map_or(0, |i| i as u8 + 1)
+            .and_then(|hero| hero.0.iter().enumerate().rfind(|(_, v)| **v > 0))
+            .map_or((0, 0), |(i, &ticks)| (i as u8 + 1, u32::from(ticks)))
     }
 }

@@ -334,3 +334,30 @@ fn peaceful_keeps_a_paid_piglin_through_the_last_inspection_tick() {
     assert_eq!(drops(&l).len(), 1);
     assert_ne!(drops(&l)[0].id, 266);
 }
+
+#[test]
+fn only_successful_direct_or_thrown_gold_without_armor_distracts_a_piglin() {
+    use crate::progress::Goal as Award;
+    for (armored, tossed) in [(true, false), (true, true), (false, true), (false, false)] {
+        let (mut l, mut w) = arena();
+        add(&mut l, Piglin, 0, 0);
+        let (mut a, p) = buyer();
+        if !armored {
+            a.gear.armor.fill(None);
+        }
+        if tossed {
+            l.drop_stack(point(0, 0), a.pack.items.belt[0].take().unwrap());
+            let id = l.next_id;
+            l.pickups.toss(id, [0.; 3], a.owner);
+            l.entities.last_mut().unwrap().age = 40;
+            reload(&mut l);
+            l.tick_players(&mut w, [(&a, &p)]);
+            assert!(l.brains.values().any(|b| b.inspecting_gold()));
+        } else {
+            assert!(l.offer_gold(&mut a, 0, 0));
+        }
+        l.record_progress(&mut a, p.feet);
+        assert_eq!(a.journal.has(Award::DistractPiglin), !armored);
+        assert!(!a.journal.has(Award::Trade));
+    }
+}

@@ -175,14 +175,11 @@ impl Dragon {
         self.rematch = Some(r);
         Some(changes)
     }
-    pub(super) fn break_summoner(&mut self, point: Point) -> bool {
-        if let Some(r) = &mut self.rematch
-            && let Some((i, _)) = r.lights().find(|(_, p)| dist(*p, point) < 1.2)
-        {
-            r.broken |= 1 << i;
-            return true;
-        }
-        false
+    pub(super) fn break_summoner(&mut self, point: Point) -> Option<Point> {
+        let r = self.rematch.as_mut()?;
+        let (i, at) = r.lights().find(|(_, p)| dist(*p, point) < 1.2)?;
+        r.broken |= 1 << i;
+        Some(at)
     }
     pub(super) fn victory(
         &mut self,
@@ -243,6 +240,7 @@ impl Dragon {
                 r.offsets = [None; 4];
                 r.elapsed = 0;
                 *self = Self::new(w.seed());
+                out.respawned = true;
                 self.position = [0., 128., 0.];
             }
         }

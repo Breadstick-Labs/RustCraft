@@ -105,9 +105,7 @@ impl Life {
             let remaining = 100u16.saturating_sub(15 * u16::from(levels));
             if remaining > 0 && player.eye().to_array() != g.origin {
                 player.blast_impulse(g.origin, g.strength * (f32::from(remaining) / 100.));
-                if g.portable {
-                    actor.wind_height = Some(player.feet[1]);
-                }
+                actor.launched(g.portable.then_some(player.feet[1]));
             }
             false
         });

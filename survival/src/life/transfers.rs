@@ -1,7 +1,7 @@
 //! Inventory gestures are atomic host actions. Only slot addresses travel
 //! from the client. Read the actual stacks after checking the live station.
 use super::*;
-use crate::progress::Mode;
+use crate::{progress::Mode, stonecutting::Target};
 
 /// One bit per writable address. A sweep is one bounded, duplicate-free
 /// action even when the pointer crosses a whole chest between server ticks.
@@ -161,7 +161,6 @@ impl Life {
         feet: Point,
         cmd: Command,
     ) -> bool {
-        use crate::stonecutting::Target;
         let paper_target = match cmd {
             Command::TakeOutput(Slot::CraftResult) => Some(Target::Cursor),
             Command::Click(Slot::CraftResult, _) | Command::QuickMove(Slot::CraftResult) => {
@@ -495,13 +494,11 @@ impl Life {
         match (slot, &actor.station) {
             (Slot::CraftResult, Station::Pack | Station::Table(_)) => {
                 let table = matches!(actor.station, Station::Table(_));
-                let slot = match destination {
-                    Output::Cursor => None,
-                    Output::Slot(slot) => Some(slot),
+                let target = match destination {
+                    Output::Cursor => Target::Cursor,
+                    Output::Slot(slot) => Target::Slot(slot),
                 };
-                if let Some(out) = pack.take_result(table, slot) {
-                    actor.journal.crafted(out.id, out.count);
-                }
+                pack.craft_to(table, target, &mut actor.journal);
             }
             (Slot::SmeltResult, Station::Furnace(p)) => {
                 let dest = match destination {
@@ -541,11 +538,10 @@ impl Life {
                 }
                 for _ in 0..64 {
                     if pack.grid.result(table) != Some(first)
-                        || pack.grid.collect(table, &mut pack.items).is_none()
+                        || !pack.craft_to(table, Target::Inventory, &mut actor.journal)
                     {
                         break;
                     }
-                    actor.journal.crafted(first.id, first.count);
                 }
             }
             (Slot::SmeltResult, Station::Furnace(p)) => {

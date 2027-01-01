@@ -184,7 +184,7 @@ def validate_receipts(cases):
     goals = {"17:0": "mineWood", "17:1": "mineWood", "17:2": "mineWood", "264:0": "diamonds",
              "334:0": "killCow", "369:0": "blazeRod"}
     others = {"cart/334:0": dict(belt=2, drops=[], earned=True),
-              "unpack/57:0": dict(cursor=9, made=9, earned=True),
+              "unpack/57:0": dict(cursor=9, made=9, before=False, earned=True),
               "furnace/264:0": dict(saved=[True, False], second=True, xp=[1, 2])}
     rows = cases.get("journal_receipt", {})
     require("journal_receipt", rows.keys(), [*others] + ["chest/" + key for key in goals])
@@ -193,7 +193,7 @@ def validate_receipts(cases):
         if key in others:
             expect(facts, label, **others[key])
         else:
-            expect(facts, label, cursor=1, remaining=1, fresh=True, saved=[False, True],
+            expect(facts, label, cursor=1, remaining=1, fresh=True, saved=[True, True],
                    goal=goals[key.split("/")[1]])
 
 
@@ -511,3 +511,52 @@ def validate_leather(cases):
         word = 0x4000 + (17*11 + 11)*64 + dye*4 + int(item) - 298
         expect(row, f"leather/{key}", item=colored, rgb=rgb, word=word, washed=washed,
                uses=1, water=dye % 3)
+
+
+# Indices are persisted independently of the menu order. Pin every new
+# identity here, as the historical CSV only covers the original release.
+JOURNAL_ADDITIONS = """
+stoneTools ironPick ironArmor lavaBucket obsidian diamondArmor witherSkull ancientDebris
+cryingObsidian netheriteArmor netheriteHoe froglights snifferEgg dragonBreath dragonEgg
+salvageSherd adventure monsters shootArrow throwTrident deflectArrow shootCrossbow
+pillagerShot bullseye spearMany totem dragonKill uneasyAlliance blowback iceReturn
+voluntaryExile raidHero sculkKill tame catCatalogue wolfPack breed breedAll leashFrogs
+fishBucket axolotlBucket tadpoleBucket catchFish axolotlAssist allayDelivery allayCake
+brushArmadillo feedSnifflet shearWolf repairWolf goatBoat explosiveCube distractPiglin
+boostStrider trade highTrade cureVillager overworldTour netherTour stronghold trialChambers
+fortress bastion endCity gateway fastTravel striderLava levitate highFall windJump honeySlide
+powderWalk sleep beacon fullBeacon allPotions allEffects glowSign honeyHarvest silkNest
+waxOn waxOff scrapeBulb driedGhast ancientSeeds heart bookshelfSignal trialVault ominousVault
+lodestone anchor meadowMusic sherdPot crafterCraft trimArmor enchantItem bastionLoot
+summonGolem summonWither respawnDragon avoidVibration safeLightning
+elytra spyParrot spyGhast spyDragon trimSet
+""".split()
+CHECKLISTS = dict(balancedDiet=40, salvageSherd=2, monsters=42, catCatalogue=11, wolfPack=9,
+                  breedAll=26, leashFrogs=3, overworldTour=57, netherTour=5, trimSet=8)
+REWARDS = {
+    40: ("blowback",),
+    50: ("snipeSkeleton", "ghast", "bullseye", "catCatalogue", "wolfPack", "levitate"),
+    100: ("balancedDiet", "netheriteArmor", "netheriteHoe", "monsters", "uneasyAlliance",
+          "raidHero", "breedAll", "fastTravel", "allPotions"),
+    150: ("trimSet",),
+    500: ("overworldTour", "netherTour"),
+    1000: ("allEffects",),
+}
+
+
+def validate_journal(rows, historical):
+    keys = [row["goal_key"] for row in historical] + JOURNAL_ADDITIONS
+    require("goal", rows.keys(), keys)
+    rewards = {key: xp for xp, group in REWARDS.items() for key in group}
+    for index, key in enumerate(keys):
+        facts = rows[key]
+        path, parent = facts["path"], facts["parent"]
+        if parent is not None and parent not in rows or len(set(path)) != len(path):
+            raise ValueError(f"Invalid journal path for {key}")
+        expected = rows[parent]["path"] if parent else []
+        expect(facts, f"goal/{key}", path=[*expected, key], index=index, saved=True,
+               required=CHECKLISTS.get(key, 1), xp=rewards.get(key, 0))
+    for row in historical:
+        key = row["goal_key"]
+        expect(rows[key], f"goal/{key}", map_parent=row["prerequisite_key"] or None,
+               cell=[int(row["map_column"]), int(row["map_row"])])

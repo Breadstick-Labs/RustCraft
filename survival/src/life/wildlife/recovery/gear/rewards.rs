@@ -93,7 +93,7 @@ mod tests {
                 let xp = l.recovery.base_reward(e, l.time);
                 assert!(xp > 0);
                 if hit {
-                    l.recent_hits.struck(e, l.time);
+                    l.recent_hits.remember(e.id, l.time);
                 }
                 let wolf = Mob {
                     owner: owned.then_some(42),

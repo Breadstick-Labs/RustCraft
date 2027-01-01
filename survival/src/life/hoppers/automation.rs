@@ -45,6 +45,10 @@ impl Life {
             self.machines.automation_feedback(w, p, self.time, false);
             return;
         }
+        // A crafter always commits a valid recipe, ejecting any excess.
+        if crafter && products[0].id == 4378 {
+            self.crafted_crafter(p);
+        }
 
         let target = offset(p, pose.front);
         let block = at(w, target);

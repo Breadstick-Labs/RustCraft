@@ -229,6 +229,18 @@ impl Gear {
             self.levels += 1;
         }
     }
+
+    #[cfg(test)]
+    pub(crate) fn assert_xp(&self, points: u32) {
+        let mut expected = Self::default();
+        expected.gain(points);
+        assert_eq!(
+            (self.levels, self.progress),
+            (expected.levels, expected.progress),
+            "expected {points} XP"
+        );
+    }
+
     pub fn active(&self, e: Effect) -> Option<u8> {
         self.effects
             .iter()
@@ -469,6 +481,8 @@ impl Explorer {
         accepted > 0.
     }
     pub fn reset_fall(&mut self) {
+        self.marks
+            .interrupt(self.gear.active(Effect::Levitation).is_some());
         self.last_height = None;
         self.wind_height = None;
         self.progress = 0.;
@@ -547,6 +561,7 @@ impl Life {
         let assists = self.pond_support(a.owner, feet);
         if assists > 0 && a.vitals.health > 0 {
             self.afflictions.lift_fatigue(a.owner);
+            a.achieve(crate::progress::Goal::AxolotlAssist);
             for _ in 0..assists {
                 let previous = active_effects(&a.gear.effects)
                     .find(|d| d.effect == Effect::Regeneration)
@@ -563,6 +578,7 @@ impl Life {
             }
         }
         let creative = a.mode == crate::progress::Mode::Creative;
+        self.effect_goals(a);
         let damage = a.gear.chill(hot || a.vitals.fire_ticks > 0, powder);
         if !creative {
             if damage > 0 {
@@ -730,6 +746,7 @@ impl Life {
                     a.gear.spend_levels(cost);
                     a.gear.nonce = a.gear.nonce.wrapping_add(1);
                     a.gear.refresh_offers(w, table, &a.journey);
+                    a.achieve(crate::progress::Goal::Enchant);
                 }
                 return true;
             }
@@ -866,7 +883,7 @@ impl Life {
                 // Using the target takes priority over placing fire on its
                 // adjacent face, even if that space is occupied.
                 (_, Block::Tnt | Block::UnstableTnt) if igniting => {
-                    if self.machines.prime(w, h, self.time) {
+                    if self.machines.prime_from(w, h, self.time, Some(a.owner)) {
                         a.finish_ignition(slot, self.time);
                         out.changed = Some(h);
                     }

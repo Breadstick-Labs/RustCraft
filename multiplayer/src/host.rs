@@ -114,15 +114,39 @@ impl GameHost {
         self.realm
             .refresh_logic_access(|id| self.operators.is_operator(id));
         self.realm.step();
+        self.realm.announce_achievements(&mut self.operators);
     }
     fn command(&mut self, id: Option<Id>, text: &str, tick: u64) -> Result<String> {
         let (action, response) = self.operators.run(id, text, tick)?;
         match action {
             Action::None => {}
             Action::Logic(player, edit) => return self.realm.edit_logic(player, edit),
-            Action::Give(target, item) => return self.realm.give(target, item),
+            Action::Advancement(targets, change) => {
+                let response = self.realm.edit_achievements(&targets, change)?;
+                self.realm.announce_achievements(&mut self.operators);
+                return Ok(response);
+            }
+            Action::Give(target, item) => {
+                let response = self.realm.give(target, item)?;
+                self.realm.announce_achievements(&mut self.operators);
+                return Ok(response);
+            }
             Action::Teleport(from, to) => self.realm.teleport_to(from, to)?,
             Action::Time(t) => self.realm.set_time(t),
+            Action::AdvancementMessages(value) => {
+                if value.is_some() {
+                    // A command between ticks can earn an award, for example
+                    // by closing a menu during teleport. Use the old rule for it.
+                    self.realm.announce_achievements(&mut self.operators);
+                    self.realm.configure(RuleOptions {
+                        show_advancement_messages: value,
+                        ..Default::default()
+                    });
+                }
+                return Ok(crate::commands::advancement_messages(
+                    self.realm.settings().rules.show_advancement_messages,
+                ));
+            }
             Action::Kick(target) => {
                 if let Some(conn) = self.connections.remove(&target) {
                     conn.send_replace(());

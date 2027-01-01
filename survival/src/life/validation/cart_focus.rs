@@ -576,6 +576,45 @@ fn a_second_vehicle_in_hand_does_not_claim_a_mounted_workstation_press() {
 }
 
 #[test]
+fn rail_credit_needs_a_live_cart_and_one_kilometre_of_horizontal_displacement() {
+    use crate::progress::Goal;
+    let (mut world, mut life, id, player) = setup(VehicleKind::Cart, Block::CraftingTable);
+    let mut actor = Explorer {
+        rail_origin: Some([-2000., 10., 0.]),
+        ..Default::default()
+    };
+    press(
+        &mut world,
+        &mut life,
+        &mut actor,
+        &player,
+        Command::Use,
+        Some(BACK),
+    );
+    let Some(Ride::Craft(ticket)) = actor.mount else {
+        panic!("missing cart")
+    };
+    let seat = life.fleet.rider_position(ticket).unwrap();
+    assert_eq!(actor.rail_origin, Some(seat));
+    // The player position can be a frame behind the actual seat.
+    life.record_progress(&mut actor, [1100., 10., 0.]);
+    assert!(!actor.journal.has(Goal::Rail));
+    actor.rail_origin = Some([seat[0] - 600., seat[1] - 50., seat[2] - 799.9]);
+    life.record_progress(&mut actor, seat);
+    assert!(!actor.journal.has(Goal::Rail));
+    life.fleet.dismount(ticket);
+    life.record_progress(&mut actor, [1100., 10., 0.]);
+    assert!(!actor.journal.has(Goal::Rail));
+    assert_eq!(actor.rail_origin, None);
+    let next = life.fleet.board(id, life.time).unwrap();
+    actor.mount = Some(Ride::Craft(next));
+    actor.rail_origin = Some([seat[0] - 600., seat[1], seat[2] - 800.]);
+    let mut actor: Explorer = serde_json::from_slice(&serde_json::to_vec(&actor).unwrap()).unwrap();
+    life.record_progress(&mut actor, seat);
+    assert!(actor.journal.has(Goal::Rail));
+}
+
+#[test]
 fn restored_cart_uses_the_seat_beneath_a_tunnel_until_the_ticket_expires() {
     let (mut world, mut life, id, mut player) = setup(VehicleKind::Cart, Block::Air);
     let ticket = life.fleet.board(id, life.time).unwrap();

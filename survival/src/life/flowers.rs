@@ -18,7 +18,13 @@ impl Wither {
     }
 
     pub(super) fn active(&self, id: u64, time: u64) -> bool {
-        self.0.get(&id).is_some_and(|&end| end > time)
+        self.remaining(id, time) > 0
+    }
+
+    pub(super) fn remaining(&self, id: u64, time: u64) -> u16 {
+        self.0.get(&id).map_or(0, |end| {
+            end.saturating_sub(time).min(u64::from(u16::MAX)) as u16
+        })
     }
 
     pub(super) fn clear(&mut self, id: u64) {

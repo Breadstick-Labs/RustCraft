@@ -105,6 +105,162 @@ fn frame(game: &Realm, id: &Id, baseline: &mut Baseline) -> Result<Frame> {
 }
 
 #[test]
+fn a_group_achievement_grant_checks_every_target_before_paying_anyone() -> Result<()> {
+    use rustcraft_survival::life::{AchievementEdit, AchievementSelection};
+    let dir = tempfile::tempdir()?;
+    let mut game = Realm::open(dir.path(), "Awards", None)?;
+    join(&mut game)?;
+    let change = AchievementEdit {
+        grant: true,
+        selection: AchievementSelection::Everything,
+    };
+    let before = game.explorers[&FIRST].journal.completed();
+    game.explorers.get_mut(&SECOND).unwrap().vitals.health = 0;
+    let denied = game
+        .edit_achievements(&[FIRST, SECOND], change)
+        .unwrap_err();
+    assert!(denied.to_string().contains("respawn"));
+    assert_eq!(game.explorers[&FIRST].journal.completed(), before);
+    assert_eq!(game.explorers[&FIRST].gear.levels, 0);
+    assert!(game.edit_achievements(&[FIRST, [3; 32]], change).is_err());
+    assert_eq!(game.explorers[&FIRST].journal.completed(), before);
+    Ok(())
+}
+
+#[test]
+fn a_held_spyglass_uses_the_hosts_ray_on_later_look_samples() -> Result<()> {
+    use super::rest_tests::received;
+    use rustcraft_survival::progress::Goal;
+    let dir = tempfile::tempdir()?;
+    let mut game = Realm::open(dir.path(), "Lookout", None)?;
+    let [(_, mut viewer), (_, mut bystander)] = join(&mut game)?;
+    pen(&mut game, Creature::Ghast, Block::Air);
+    game.online
+        .get_mut(&SECOND)
+        .unwrap()
+        .player
+        .relocate([2.5, 116., 0.5]);
+    let layer = game.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.life.entities.last_mut().unwrap().at[2] = -11.5;
+    for z in -13..=-3 {
+        for y in 116..=120 {
+            layer.world.set(0, y, z, Block::Air);
+        }
+    }
+    game.explorers.get_mut(&FIRST).unwrap().pack.items.belt[0] = Some(Stack::one(840));
+    // On the release tick the target comes into view too late. The next
+    // press stays active when the viewer turns without sending another Use.
+    for (away, command, earns) in [
+        (false, None, false),
+        (true, Some(Command::Use), false),
+        (false, Some(Command::ReleaseWeapon), false),
+        (false, None, false),
+        (true, Some(Command::Use), false),
+        (false, None, true),
+    ] {
+        let input = Input {
+            yaw: if away { std::f32::consts::PI } else { 0. },
+            command,
+            ..Default::default()
+        };
+        game.input(
+            &FIRST,
+            postcard::from_bytes(&postcard::to_allocvec(&input)?)?,
+        )?;
+        // Holding a button with an empty hand never identifies an entity.
+        game.input(
+            &SECOND,
+            Input {
+                command: Some(Command::Use),
+                ..Default::default()
+            },
+        )?;
+        game.step();
+        let view = received(&game, &FIRST, &mut viewer)?;
+        let other = received(&game, &SECOND, &mut bystander)?;
+        assert_eq!(view.explorer.journal.has(Goal::SpyGhast), earns);
+        assert!(!other.explorer.journal.has(Goal::SpyGhast));
+    }
+    Ok(())
+}
+
+#[test]
+fn breeding_credit_reaches_the_feeder_in_the_end_on_the_birth_tick() -> Result<()> {
+    farm_trip(true)?;
+    farm_trip(false)
+}
+
+fn farm_trip(connected: bool) -> Result<()> {
+    use rustcraft_survival::progress::Goal;
+    let dir = tempfile::tempdir()?;
+    let mut game = Realm::open(dir.path(), "Home farm", None)?;
+    game.mode = Mode::Survival;
+    let [(_, mut farmer), (_, mut visitor)] = join(&mut game)?;
+    pen(&mut game, Creature::Cow, Block::Air);
+    for x in [0.5, 2.] {
+        if x > 1. {
+            game.layers
+                .get_mut(&Dimension::Overworld)
+                .unwrap()
+                .life
+                .entity([x, 116., -1.5], Body::Creature(Creature::Cow), 10);
+            game.online
+                .get_mut(&FIRST)
+                .unwrap()
+                .player
+                .relocate([x, 116., 0.5]);
+        }
+        game.explorers.get_mut(&FIRST).unwrap().pack.items.belt[0] = Some(Stack::one(296));
+        press(&mut game, &FIRST, Command::Use)?;
+        game.step();
+        assert!(game.explorers[&FIRST].pack.items.belt[0].is_none());
+    }
+    game.layers
+        .get_mut(&Dimension::Overworld)
+        .unwrap()
+        .world
+        .set(-2, 116, 0, Block::EndPortal);
+    game.online
+        .get_mut(&FIRST)
+        .unwrap()
+        .player
+        .relocate([-1.5, 116., 0.5]);
+    game.step();
+    assert_eq!(game.explorers[&FIRST].journey.dimension, Dimension::End);
+    if !connected {
+        game.leave(&FIRST);
+    }
+    for _ in 0..80 {
+        game.step();
+        if game.layers[&Dimension::Overworld]
+            .life
+            .entities
+            .iter()
+            .any(|e| matches!(e.body, Body::Young(Creature::Cow)))
+        {
+            if !connected {
+                let (_, baseline) = game.join(FIRST, "Farmer".into(), 2)?;
+                farmer = baseline;
+                game.step();
+            }
+            let frame_far = frame(&game, &FIRST, &mut farmer)?;
+            assert_eq!(frame_far.explorer.journey.dimension, Dimension::End);
+            assert_eq!(frame_far.explorer.journal.has(Goal::Breed), connected);
+            assert_eq!(
+                frame_far.explorer.journal.count(Goal::BreedAll),
+                u32::from(connected)
+            );
+            let frame_near = frame(&game, &SECOND, &mut visitor)?;
+            assert!(!frame_near.explorer.journal.has(Goal::Breed));
+            assert_eq!(frame_near.explorer.journal.count(Goal::BreedAll), 0);
+            return Ok(());
+        }
+        assert!(!game.explorers[&FIRST].journal.has(Goal::Breed));
+    }
+    panic!("the fed pair did not breed");
+}
+
+#[test]
 fn offhand_stays_with_its_owner_across_restart_and_drops_once() -> Result<()> {
     use rustcraft_survival::Slot;
     let dir = tempfile::tempdir()?;

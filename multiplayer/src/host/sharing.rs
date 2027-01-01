@@ -378,8 +378,12 @@ impl Sharing {
                 }
             }
         }
+        // Seed the owner and any new guests after the local slot has
+        // installed their real saves and before the first shared tick.
+        sim.announce_achievements(&mut self.chat);
     }
     pub(crate) fn finish(&mut self, sim: &mut Simulation, owner: &Id) {
+        sim.announce_achievements(&mut self.chat);
         self.occupancy
             .store(self.seats.len() as u32 + 1, Ordering::Relaxed);
         for (id, seat) in &mut self.seats {

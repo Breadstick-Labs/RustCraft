@@ -118,6 +118,10 @@ fn every_catalog_use_matches_the_same_item_in_the_main_hand() {
                     pose,
                     life.entities.len(),
                     a.interaction.notice,
+                    crate::progress::GOALS
+                        .iter()
+                        .map(|&g| a.journal.count(g))
+                        .collect::<Vec<_>>(),
                 )
             };
             let main = run(&mut worlds[0], false);

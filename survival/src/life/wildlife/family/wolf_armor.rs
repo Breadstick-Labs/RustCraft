@@ -26,6 +26,9 @@ impl Life {
                     return false;
                 };
                 piece.repair(8);
+                if piece.damage() == 0 {
+                    a.achieve(crate::progress::Goal::RepairWolf);
+                }
                 consume(a.held_mut(slot));
             }
             359 => {
@@ -36,6 +39,7 @@ impl Life {
                     crate::use_tool(a.held_mut(slot), self.time);
                 }
                 self.drop_stack(e.at, piece);
+                a.achieve(crate::progress::Goal::ShearWolf);
                 a.interaction.tell(Feedback::Sheared, self.time);
             }
             _ => return false,

@@ -61,8 +61,11 @@ impl Life {
     ) {
         let left = remaining.map_or(0, |s| s.count);
         debug_assert!(left < product.count);
-        actor.journal.picked_up(product.id);
-        actor.journal.smelted(product.id);
+        // Cooked fish counts on withdrawal. Ingots and gems are checked
+        // by the inventory transition, including when a cursor is stowed.
+        if matches!(product.id, 350 | crate::fish::COOKED_SALMON) {
+            actor.journal.smelted(product.id);
+        }
         if let Some(credit) = self.furnace_xp.get_mut(&p) {
             let points = credit.saturating_sub(value(product, left)) / POINT;
             *credit -= points * POINT;

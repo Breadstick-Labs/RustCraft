@@ -117,6 +117,10 @@ pub(super) struct Alchemy {
     pub(super) hurt_silverfish: std::collections::BTreeSet<u64>,
     #[serde(skip)]
     pub(super) player_hits: BTreeMap<u64, u64>,
+    // A later witch hit replaces the direct attacker, but the previous
+    // player can still have kill credit. Both may hit during one tick.
+    #[serde(skip)]
+    witch_hits: std::collections::BTreeSet<u64>,
 }
 #[derive(Clone, Copy, Default, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -201,10 +205,11 @@ impl Suspended {
 
 impl Life {
     pub(super) fn apply_bottles(&mut self) -> Vec<PotionKill> {
-        self.alchemy.tick_protected(
+        let kills = self.alchemy.tick_protected(
             &self.impacts,
             &mut self.entities,
             &mut rescue::hands!(self),
+            &self.combat_roster,
             |e, kind| {
                 let cap = vitality_cap(e, kind, &self.environment.owner, &self.horses);
                 (
@@ -212,7 +217,15 @@ impl Life {
                     combat::storm_protected(&self.creature_recovery, e, self.time),
                 )
             },
-        )
+        );
+        for (&id, &owner) in &self.alchemy.player_hits {
+            self.flowers.rose_mobs.remove(&id);
+            self.recent_hits.credit(id, self.time, owner, true, false);
+        }
+        for &id in &self.alchemy.witch_hits {
+            self.recent_hits.mob_hit(id);
+        }
+        kills
     }
 }
 
@@ -444,7 +457,13 @@ impl Alchemy {
         }
         base.saturating_add(3 * strength).saturating_sub(weakness)
     }
-    pub(super) fn actor(&self, actor: &mut Explorer, feet: Point, pvp: bool) {
+    pub(super) fn actor(
+        &self,
+        actor: &mut Explorer,
+        feet: Point,
+        pvp: bool,
+        roster: &achievements::CombatRoster,
+    ) {
         for (pos, dose, owner) in &self.burst {
             if actor.vitals.health == 0 {
                 break;
@@ -462,7 +481,11 @@ impl Alchemy {
                 match d.effect {
                     Effect::Healing => actor.vitals.heal(instant),
                     Effect::Harming => {
-                        actor.hurt(instant, 0, false);
+                        if actor.apply_hit(instant, 0, false)
+                            && let Some(owner) = roster.resolve(*owner)
+                        {
+                            actor.attacked_by(Combatant::Player(owner));
+                        }
                         actor.vitals.fatal(crate::vitals::FatalHit::Harming);
                     }
                     _ => actor.gear.absorb(d, false),
@@ -487,6 +510,7 @@ impl Alchemy {
                 parcels: &mut BTreeMap::new(),
                 flowers: &mut flowers::Flowers::default(),
             },
+            &Default::default(),
             |e, kind| (vitality_cap(e, kind, owners, mounts), false),
         )
         .into_iter()
@@ -530,15 +554,22 @@ impl Alchemy {
         owner: Option<u64>,
         hands: &mut rescue::Hands<'_>,
         protected: bool,
-    ) {
+    ) -> bool {
         // Exposure still spends the cloud's retry interval. Only injury
         // and its credit are blocked, never healing or status effects.
         if !protected && let Some(damage) = self.magical_hit(e, amount) {
             if let Some(owner) = owner {
-                self.player_hits.insert(e.id, owner);
+                self.player_hit(e.id, owner);
             }
             hands.injure(e, damage, self);
+            return true;
         }
+        false
+    }
+
+    fn player_hit(&mut self, id: u64, owner: u64) {
+        self.player_hits.insert(id, owner);
+        self.witch_hits.remove(&id);
     }
 
     // Some(0) is a fractional wound on a Witch. A fully resisted hit
@@ -586,7 +617,7 @@ impl Alchemy {
         if damage > 0
             && let Some(owner) = owner
         {
-            self.player_hits.insert(e.id, owner);
+            self.player_hit(e.id, owner);
         }
         hands.injure(e, damage, self);
     }
@@ -597,10 +628,12 @@ impl Alchemy {
         impacts: &[Impact],
         entities: &mut [Entity],
         hands: &mut rescue::Hands<'_>,
+        roster: &achievements::CombatRoster,
         defenses: impl Fn(&Entity, Creature) -> (u16, bool),
     ) -> Vec<PotionKill> {
         let mut kills = Vec::new();
         self.player_hits.clear();
+        self.witch_hits.clear();
         self.burst.clear();
         self.hurt_silverfish.clear();
         for hit in impacts {
@@ -626,9 +659,8 @@ impl Alchemy {
             };
             let before = e.health;
             let (cap, protected) = defenses(e, kind);
-            let undead = conditions::undead(kind);
             if live {
-                let killer = self.live_creature(e, kind, cap, undead, hands, protected);
+                let killer = self.live_creature(e, kind, cap, hands, protected, roster);
                 if e.health == 0 {
                     if let Some(owner) = killer {
                         kills.push(PotionKill::new(owner, kind, e));
@@ -643,11 +675,12 @@ impl Alchemy {
                 };
                 match d.effect {
                     Effect::Healing | Effect::Harming => {
-                        let harm = (d.effect == Effect::Harming) ^ undead;
+                        let harm = (d.effect == Effect::Harming) ^ conditions::undead(kind);
                         if harm {
                             if owner.is_some_and(|player| hands.families.liked_by(e.id, player)) {
                                 continue;
                             }
+                            let owner = roster.resolve(owner);
                             self.magic_damage(e, instant, owner, hands, protected);
                             if e.health == 0 {
                                 if let Some(owner) = owner {
@@ -762,9 +795,9 @@ mod tests {
         };
         for (distance, health) in [(0., 8), (2., 14), (3.5, 18), (4., 20)] {
             let mut actor = Explorer::default();
-            splash.actor(&mut actor, [distance, 0., 0.], false);
+            splash.actor(&mut actor, [distance, 0., 0.], false, &Default::default());
             assert_eq!(actor.vitals.health, 20);
-            splash.actor(&mut actor, [distance, 0., 0.], true);
+            splash.actor(&mut actor, [distance, 0., 0.], true, &Default::default());
             assert_eq!(actor.vitals.health, health);
         }
         let mut actor = Explorer::default();
@@ -782,7 +815,7 @@ mod tests {
         spells.add(0, 4);
         chest.enchant(spells);
         actor.gear.armor[1] = Some(chest);
-        splash.actor(&mut actor, [0.; 3], true);
+        splash.actor(&mut actor, [0.; 3], true, &Default::default());
         assert!((actor.vitals.exact_health() - 13.952).abs() < 1e-4);
         assert_eq!(actor.gear.armor[1], Some(chest));
     }

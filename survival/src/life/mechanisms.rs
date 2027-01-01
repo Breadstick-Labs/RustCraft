@@ -1,11 +1,62 @@
 use super::*;
-use crate::alchemy::ICE_BALL;
+use crate::{alchemy::ICE_BALL, progress::Goal};
 use arrows::flight::{BodyHit, Sweep};
 use rustcraft_voxel::{
     machines::{Effect, Instrument, Note},
     player::PlayerBody,
     vehicles::VehicleKind,
 };
+
+// Measure at impact, before knockback. The legacy position-only tick
+// cannot associate a live player with a shot, so retain its launch fallback.
+pub(super) fn shooter_distance(
+    observers: &[wildlife::Observer],
+    owner: u64,
+    at: Point,
+    origin: Option<&Point>,
+) -> f32 {
+    observers
+        .iter()
+        .find(|o| o.active && !o.position_only && o.owner == owner)
+        .map(|o| &o.feet)
+        .or_else(|| {
+            observers
+                .iter()
+                .all(|o| o.position_only)
+                .then_some(origin)
+                .flatten()
+        })
+        .map_or(0., |p| (p[0] - at[0]).hypot(p[2] - at[2]))
+}
+
+/// All projectile paths score the same block contact. The signal comes
+/// from this hit, and the distance uses the shooter at impact.
+pub(super) struct TargetHit {
+    pub(super) block: Cell,
+    pub(super) at: Point,
+    pub(super) arrow: bool,
+    pub(super) owner: Option<u64>,
+    pub(super) origin: Option<Point>,
+}
+
+impl TargetHit {
+    pub(super) fn apply(
+        self,
+        w: &mut World,
+        time: u64,
+        machines: &mut rustcraft_voxel::machines::Machines,
+        observers: &[wildlife::Observer],
+        progress: &mut achievements::Pending,
+    ) {
+        if machines.hit_target(w, self.block, self.at, self.arrow, time)
+            && w.loaded_block(self.block) == Some(Block::target(15))
+            && let Some(owner) = self.owner
+            && shooter_distance(observers, owner, self.at, self.origin.as_ref()) >= 30.
+        {
+            progress.award(owner, Goal::Bullseye);
+        }
+    }
+}
 
 mod cart_damage;
 pub(super) mod cart_ignition;
@@ -27,20 +78,42 @@ pub(super) enum BlastSource {
 
 // The direct hit already went through normal guard resolution. Only other
 // victims can take blast damage. Preserve the attacker through the actor phase.
-#[derive(Clone, Copy, Debug, Default)]
-pub(super) struct MobBlast {
-    pub(super) direct_player: Option<u64>,
-    wither: Option<u64>,
+#[derive(Clone, Copy, Debug)]
+pub(super) enum BlastAttack {
+    Player(u64),
+    Mob,
+    Wither {
+        direct_player: Option<u64>,
+        shooter: Option<u64>,
+    },
 }
 
-impl MobBlast {
+impl BlastAttack {
+    pub(super) fn hit_directly(self, owner: u64) -> bool {
+        matches!(self, Self::Wither { direct_player: Some(id), .. } if id == owner)
+    }
+
+    pub(super) fn source(self) -> Combatant {
+        match self {
+            Self::Player(id) => Combatant::Player(id),
+            Self::Wither {
+                shooter: Some(id), ..
+            } => Combatant::Mob(id),
+            _ => Combatant::UnidentifiedMob,
+        }
+    }
+
     pub(super) fn record(
         self,
         attacks: &mut std::collections::BTreeMap<u64, (u64, u64)>,
         victim: u64,
         now: u64,
     ) {
-        if let Some(source) = self.wither {
+        if let Self::Wither {
+            shooter: Some(source),
+            ..
+        } = self
+        {
             attacks.insert(victim, (source, now));
         } else {
             attacks.remove(&victim);
@@ -333,7 +406,7 @@ impl Life {
         self.arrow_flights.remove(&self.next_id);
         if let Some(owner) = owner {
             self.throwers.insert(self.next_id, owner);
-            if item == 262 {
+            if matches!(item, 262 | crate::fireworks::ROCKET) {
                 self.arrow_starts.insert(self.next_id, at);
             }
         }
@@ -1104,7 +1177,14 @@ impl Life {
     }
 
     pub(crate) fn crystal_blast(&mut self, w: &mut World, point: Point) {
-        let blast = self.machines.detonate_at(w, point, 6, self.time);
+        let owners = &mut self.encounter.crystal_owners;
+        let player = owners
+            .iter()
+            .position(|(p, _)| *p == cell(point))
+            .map(|i| owners.swap_remove(i).1);
+        let blast = self
+            .machines
+            .detonate_at_from(w, point, 6, self.time, player);
         self.apply_blast_from(w, blast, BlastSource::BlockOrMob);
     }
 
@@ -1116,22 +1196,31 @@ impl Life {
     pub(super) fn apply_blast_from(
         &mut self,
         w: &mut World,
-        blast: rustcraft_voxel::machines::Blast,
+        mut blast: rustcraft_voxel::machines::Blast,
         source: BlastSource,
     ) {
-        let attacker = match source {
-            BlastSource::Wither { direct, shooter } => Some(MobBlast {
-                direct_player: match direct {
-                    Some(BodyHit::Player(id)) => Some(id),
-                    _ => None,
-                },
-                wither: shooter,
-            }),
-            BlastSource::Charged(_) | BlastSource::OtherMob => Some(MobBlast::default()),
-            _ => None,
+        // A fuse stores the primer across reloads. An absent primer must
+        // not replace a still valid earlier hit or join a raid at detonation.
+        let attacker = if blast.player.is_some() {
+            // A returned fireball cannot revert to the ghast when its
+            // deflector leaves the session.
+            blast.player = self.combat_roster.resolve(blast.player);
+            blast.player.map(BlastAttack::Player)
+        } else {
+            match source {
+                BlastSource::Wither { direct, shooter } => Some(BlastAttack::Wither {
+                    direct_player: match direct {
+                        Some(BodyHit::Player(owner)) => Some(owner),
+                        _ => None,
+                    },
+                    shooter,
+                }),
+                BlastSource::Charged(_) | BlastSource::OtherMob => Some(BlastAttack::Mob),
+                _ => None,
+            }
         };
         if let Some(hit) = attacker {
-            self.mob_blasts.insert(self.blasts.len(), hit);
+            self.blast_attacks.insert(self.blasts.len(), hit);
         }
         self.fleet.ignite_from_blast(w, &blast, self.time);
         let mut trophy = None;
@@ -1200,10 +1289,23 @@ impl Life {
                 .alchemy
                 .physical_hit(entity, damage, &mut self.recovery);
             rescue::hands!(self).injure(entity, damage, &mut self.alchemy);
-            if landed
+            if before > 0
+                && landed
                 && matches!(entity.body, Body::Creature(_) | Body::Young(_))
                 && let Some(hit) = attacker
             {
+                if let BlastAttack::Player(owner) = hit {
+                    // Settlement, including a totem save or later death,
+                    // belongs to the ordinary creature death pass.
+                    self.recent_hits
+                        .credit(entity.id, self.time, owner, true, false);
+                    if entity.health == 0 {
+                        self.raids.killed(entity, owner);
+                        self.families.assist(&self.brains, entity, owner, self.time);
+                    }
+                } else {
+                    self.recent_hits.mob_hit(entity.id);
+                }
                 hit.record(&mut self.flowers.rose_mobs, entity.id, self.time);
             }
             // Select one newly killed victim per charged creeper. Rank by ID
@@ -1482,6 +1584,7 @@ impl Life {
                 // The dragon has a multipart collision model. Clip its
                 // existing samples at the first ordinary intersection.
                 if self.encounter.dragon.is_some() || !self.encounter.summons.is_empty() {
+                    let shooter = self.combat_roster.resolve(shooter);
                     let distance = velocity.iter().map(|v| v.abs()).fold(0.0_f32, f32::max);
                     let steps = (distance * 4.).ceil().clamp(1., 24.) as usize;
                     for n in 1..=steps {
@@ -1492,12 +1595,20 @@ impl Life {
                             break;
                         }
                         let point = std::array::from_fn(|i| start[i] + velocity[i] * t);
-                        if self.encounter.strike_dragon(
+                        if let Some(contact) = self.encounter.strike_dragon(
                             w.seed(),
                             point,
                             u16::from(arrow_damage),
                             true,
+                            shooter,
                         ) {
+                            self.achievements.dragon_projectile(
+                                contact,
+                                shooter,
+                                cast.is_some(),
+                                self.rules.difficulty,
+                                observers,
+                            );
                             dest = point;
                             boss_hit = true;
                             cart = None;
@@ -1731,10 +1842,10 @@ impl Life {
                         || b.is_solid()
                             && !(burning && (b.candle().is_some() || b.cake_candle().is_some()))
                 };
-            if let Some(p) = wall
+            if let Some((p, face)) = wall
                 .as_ref()
                 .or(surface.as_ref())
-                .map(|h| h.support)
+                .map(|h| (h.support, h.at))
                 .or_else(|| contact.and_then(|hit| hit.support))
                 .or_else(|| ball_hit.and_then(|h| h.support))
                 && !self.environment.hit_chorus(w, self.time, p)
@@ -1749,7 +1860,20 @@ impl Life {
                     velocity,
                 );
                 if w.loaded_block(p).is_some_and(|b| b.launch_id() == 4287) {
-                    self.machines.hit_target(w, p, dest, item == 262, self.time);
+                    TargetHit {
+                        block: p,
+                        at: face,
+                        arrow: item == 262,
+                        owner: self.throwers.get(&projectile.id).copied(),
+                        origin: self.arrow_starts.get(&projectile.id).copied(),
+                    }
+                    .apply(
+                        w,
+                        self.time,
+                        &mut self.machines,
+                        observers,
+                        &mut self.achievements,
+                    );
                 } else if shatters_pot && at(w, p).launch_id() == 4328 {
                     shattered.push(p);
                     // Keep the stopped weapon through the impact. The normal
@@ -1882,6 +2006,9 @@ impl Life {
             let mut killed = None;
             let mut broken_stand = None;
             let mut resin = None;
+            // Keep physical ownership for return, pickup and PvP rules.
+            // Only a connected thrower can supersede the last combatant.
+            let attacker = self.combat_roster.resolve(self.throwers.get(&id).copied());
             let cut = leads::crossed_knot(&self.leads, w, start, dest);
             if let Some(p) = cut {
                 self.cut_knot(p);
@@ -1947,10 +2074,16 @@ impl Life {
                             }
                             return true;
                         }
-                        if e.charging() || item == 262 && (e.closed_shell() || e.wither_armor()) {
+                        if e.charging()
+                            || self.recovery.emerging_warden(e)
+                            || item == 262 && (e.closed_shell() || e.wither_armor())
+                        {
                             return true;
                         }
-                        if kind == Creature::Enderman && matches!(item, 262 | 332 | 344) {
+                        if kind == Creature::Enderman
+                            && matches!(item, 262 | 332 | 344)
+                            && !self.passengers.contains_key(&e.id)
+                        {
                             wildlife::Brain::dodge(&mut self.brains, e, self.time);
                             return true;
                         }
@@ -1962,6 +2095,13 @@ impl Life {
                         ) {
                             if matches!(item, 51 | 377) {
                                 self.families.prime_cube(e.id, 120);
+                            }
+                            // A carrying cube accepts a trident's launch. It
+                            // skips ordinary arrow damage and kill credit.
+                            if self.tridents.contains_key(&id)
+                                && let Some(owner) = attacker
+                            {
+                                self.achievements.award(owner, Goal::ThrowTrident);
                             }
                             return true;
                         }
@@ -1981,12 +2121,17 @@ impl Life {
                             }
                             _ => 0,
                         };
-                        let (damage, fresh) = combat::creature_impact(
+                        let accepted = self.alchemy.accepted_impact(
                             &mut self.creature_recovery,
-                            e.id,
+                            e,
                             self.time,
                             damage,
                         );
+                        // Recovery can reject a shaft outright. Armor and extra
+                        // hearts can absorb an accepted shaft without a wound.
+                        // Its coating and the shooter's credit still apply.
+                        let accepted_shaft = item == 262 && accepted.is_some();
+                        let (damage, fresh) = accepted.unwrap_or_default();
                         let damage = self
                             .horses
                             .get_mut(&e.id)
@@ -2040,7 +2185,21 @@ impl Life {
                             *end = (*end).max(self.time + 100);
                         }
                         rescue::hands!(self).injure(e, damage, &mut self.alchemy);
-                        let damage = if item == 262 && self.alchemy.payloads.contains_key(&id) {
+                        // The coating can deal a second, magical hit. A death
+                        // from that hit still earns ordinary kill credit.
+                        let projectile_kill = landed && e.health == 0;
+                        let damage = if accepted_shaft && self.alchemy.payloads.contains_key(&id) {
+                            // The ordinary alarm runs after this impact. Let
+                            // the animal curl up before a second magical hit.
+                            if e.armadillo() && e.health > 0 && attacker.is_some() {
+                                self.alchemy.shells.entry(e.id).or_default().brace(
+                                    e,
+                                    Some(w),
+                                    &self.passengers,
+                                    &self.leads,
+                                    &self.burning,
+                                );
+                            }
                             let cap = splash::vitality_cap(
                                 e,
                                 kind,
@@ -2048,9 +2207,9 @@ impl Life {
                                 &self.horses,
                             );
                             let magic = self.alchemy.tip_creature(id, e, self.horde.cap(e, cap));
-                            let extra = combat::creature_hit(
+                            let extra = self.alchemy.creature_hit(
                                 &mut self.creature_recovery,
-                                e.id,
+                                e,
                                 self.time,
                                 magic,
                             );
@@ -2062,49 +2221,67 @@ impl Life {
                             damage
                         };
                         self.captain_impacts.record(e, before_push);
-                        if (landed || damage > 0)
-                            && let Some(owner) = self.throwers.get(&id)
+                        if (landed || accepted_shaft)
+                            && let Some(owner) = attacker
                         {
+                            if accepted_shaft {
+                                self.achievements
+                                    .shaft_hit(owner, self.tridents.contains_key(&id));
+                            }
                             self.horde.struck(
                                 e,
                                 self.brains.get(&e.id),
-                                *owner,
+                                owner,
                                 self.arrow_starts.get(&id).copied().unwrap_or(start),
                                 self.rules,
                             );
                             self.flowers.rose_mobs.remove(&e.id);
-                            self.recent_hits.struck(e, self.time);
+                            self.recent_hits
+                                .credit(e.id, self.time, owner, true, e.health == 0);
                             if e.glow_squid() {
                                 e.squirt();
                             }
                             alarm = Some((
                                 e.id,
-                                *owner,
+                                owner,
                                 e.villager().is_some().then_some(before_push),
                                 self.arrow_starts.get(&id).copied().unwrap_or(start),
                             ));
                         }
+                        if projectile_kill
+                            && kind == Creature::Skeleton
+                            && let Some(owner) = self.recent_hits.credited_player(e.id, self.time)
+                        {
+                            self.achievements.skeleton_shot(
+                                owner,
+                                observers,
+                                before_push,
+                                self.arrow_starts.get(&id),
+                            );
+                        }
                         if damage > 0
                             && e.health == 0
-                            && let Some(&owner) = self.throwers.get(&id)
+                            && let Some(owner) = attacker
                         {
-                            killed = Some((e.clone(), owner, kind));
+                            killed = Some((e.clone(), owner, kind, projectile_kill));
+                            if projectile_kill
+                                && kind == Creature::Pillager
+                                && item == 262
+                                && self.arrow_flights.get(&id).is_some_and(|f| f.crossbow)
+                            {
+                                self.achievements.award(owner, Goal::PillagerShot);
+                            }
+                            if kind == Creature::Frostbite && ice {
+                                self.achievements.award(owner, Goal::IceReturn);
+                            }
                         }
                         true
                     });
             if let Some(at) = broken_stand {
                 self.drop_stack(at, Stack::one(816));
             }
-            if let Some((victim, owner, kind)) = killed {
-                self.ranged_loss(&victim, owner, observers);
-                if kind == Creature::Skeleton
-                    && self
-                        .arrow_starts
-                        .get(&id)
-                        .is_some_and(|p| (p[0] - victim.at[0]).hypot(p[2] - victim.at[2]) >= 50.)
-                {
-                    self.ranged_kills.entry(owner).or_default().1 = true;
-                }
+            if let Some((victim, owner, kind, direct)) = killed {
+                self.ranged_loss(w, &victim, owner, observers, direct);
                 if kind == Creature::Ghast && item == 51 {
                     self.ranged_kills.entry(owner).or_default().2 = true;
                 }
@@ -2260,11 +2437,29 @@ impl Life {
             VehicleKind::Boat | VehicleKind::WoodBoat(_) | VehicleKind::ChestBoat(_) => {
                 if let Some((ticket, seat)) = self.fleet.board_boat(w, v.id, self.time) {
                     a.mount = Some(Ride::Craft(ticket));
+                    if self.entities.iter().any(|e| {
+                        e.health > 0
+                            && matches!(
+                                e.body,
+                                Body::Creature(Creature::Goat) | Body::Young(Creature::Goat)
+                            )
+                            && self
+                                .passengers
+                                .get(&e.id)
+                                .and_then(|&t| self.fleet.rider_view(t))
+                                .is_some_and(|boat| boat.id == v.id)
+                    }) {
+                        a.achieve(Goal::GoatBoat);
+                    }
                     out.teleport = Some(seat);
                 }
             }
             VehicleKind::Cart => {
-                a.mount = self.fleet.board_cart(w, v.id, self.time).map(Ride::Craft);
+                if let Some(ticket) = self.fleet.board_cart(w, v.id, self.time) {
+                    a.mount = Some(Ride::Craft(ticket));
+                    // A dismount and another boarding can share a player tick.
+                    a.rail_origin = self.fleet.rider_position(ticket);
+                }
             }
             VehicleKind::SpawnerCart { .. } => return None,
             VehicleKind::TntCart => {}

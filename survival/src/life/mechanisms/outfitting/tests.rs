@@ -37,6 +37,21 @@ fn pulse(life: &mut Life, w: &mut World, a: &Explorer, p: &Player) {
     panic!("the magazine was not fired");
 }
 
+fn open_chest(life: &mut Life, w: &mut World, a: &mut Explorer, p: &Player) {
+    // Opening checks the belt and bag before the dispenser fires. Assigning
+    // the station directly would fold that check into the next equipment hit.
+    w.set(4, 116, 2, Block::Chest);
+    let aim = Aim {
+        feet: p.feet,
+        direction: [0., 0., -1.],
+        slot: 8,
+        hit: Some(([4, 116, 2], [4, 116, 3])),
+        can_place: false,
+    };
+    life.act(w, a, aim, false, Some(Command::Use));
+    assert!(matches!(a.station, Station::Chest([4, 116, 2])));
+}
+
 fn drops(life: &Life) -> Vec<Stack> {
     life.entities
         .iter()
@@ -97,6 +112,116 @@ fn a_dispenser_equips_its_player_once_without_an_inventory_stop() {
 }
 
 #[test]
+fn dispensed_armor_counts_on_equip_and_never_on_reservation() {
+    use crate::progress::Goal;
+    for (id, goal) in [
+        (306, Goal::IronArmor),
+        (313, Goal::DiamondArmor),
+        (842, Goal::Elytra),
+        (671, Goal::NetheriteArmor),
+    ] {
+        let (mut life, mut w, mut a, mut p) = rig(Stack::one(id));
+        if goal == Goal::NetheriteArmor {
+            for (slot, id) in a.pack.items.belt.iter_mut().zip(668..=670) {
+                *slot = Some(Stack::one(id));
+            }
+        }
+        // The initial inventory pass ran well before this dispenser fired.
+        a.recover_inventory_progress();
+        pulse(&mut life, &mut w, &a, &p);
+        assert!(!a.journal.has(goal));
+        life.tick_avatar(&mut w, &mut a, &mut p, false);
+        assert!(a.journal.has(goal), "{goal:?}");
+        let reward = (a.gear.levels, a.gear.progress);
+        if goal == Goal::NetheriteArmor {
+            assert_eq!(reward, (6, 7));
+        }
+        life.tick_avatar(&mut w, &mut a, &mut p, false);
+        assert_eq!((a.gear.levels, a.gear.progress), reward);
+    }
+}
+
+#[test]
+fn a_chest_hides_dispensed_armor_until_the_player_inventory_returns() {
+    use crate::progress::Goal;
+    for keep in [true, false] {
+        let piece = Stack::one(306);
+        let (mut life, mut w, mut a, p) = rig(piece);
+        a.recover_inventory_progress();
+        open_chest(&mut life, &mut w, &mut a, &p);
+        pulse(&mut life, &mut w, &a, &p);
+        life.equip_dispensed_armor(&mut a);
+        assert_eq!(a.gear.armor[0], Some(piece));
+        assert!(!a.journal.has(Goal::IronArmor));
+        if !keep {
+            a.gear.armor[0] = None;
+        }
+        a.finish_inventory_changes();
+        assert!(!a.journal.has(Goal::IronArmor));
+        life.close(&mut a, p.feet);
+        assert_eq!(a.journal.has(Goal::IronArmor), keep);
+    }
+}
+
+#[test]
+fn loading_an_open_chest_preserves_pending_equipment_and_its_reward() {
+    use crate::{
+        life::{AchievementEdit, AchievementSelection::Only, Station},
+        progress::Goal,
+    };
+    for (item, goal) in [(306, Goal::IronArmor), (671, Goal::NetheriteArmor)] {
+        for revoke in [false, true] {
+            let piece = Stack::one(item);
+            let (mut life, mut w, mut a, p) = rig(piece);
+            if goal == Goal::NetheriteArmor {
+                for (slot, id) in a.pack.items.belt.iter_mut().zip(668..=670) {
+                    *slot = Some(Stack::one(id));
+                }
+            }
+            a.recover_inventory_progress();
+            if revoke {
+                a.gear.armor[piece.armor_slot().unwrap() as usize] = Some(piece);
+                a.received_item(piece);
+                let edit = AchievementEdit {
+                    grant: false,
+                    selection: Only(goal, None),
+                };
+                assert_eq!(edit.apply(&mut a), Ok(1));
+                a.gear.armor = [None; 4];
+                a.finish_inventory_changes();
+            }
+            let mut expected = a.gear.clone();
+            open_chest(&mut life, &mut w, &mut a, &p);
+            assert!(!a.journal.has(goal));
+            pulse(&mut life, &mut w, &a, &p);
+            life.equip_dispensed_armor(&mut a);
+            assert!(!a.journal.has(goal));
+            for _ in 0..2 {
+                a = serde_json::from_slice(&serde_json::to_vec(&a).unwrap()).unwrap();
+                assert!(matches!(a.station, Station::Chest(_)));
+                a.recover_inventory_progress();
+                a.finish_inventory_changes();
+                assert!(!a.journal.has(goal));
+                assert_eq!(
+                    (a.gear.levels, a.gear.progress),
+                    (expected.levels, expected.progress)
+                );
+            }
+            life.close(&mut a, p.feet);
+            assert!(a.public_achievements().has(goal));
+            expected.gain(goal.xp());
+            a = serde_json::from_slice(&serde_json::to_vec(&a).unwrap()).unwrap();
+            a.recover_inventory_progress();
+            assert!(a.journal.has(goal));
+            assert_eq!(
+                (a.gear.levels, a.gear.progress),
+                (expected.levels, expected.progress)
+            );
+        }
+    }
+}
+
+#[test]
 fn late_or_ineligible_players_leave_a_single_recoverable_stack() {
     let piece = Stack::one(306);
     for occupied in [false, true] {
@@ -109,6 +234,7 @@ fn late_or_ineligible_players_leave_a_single_recoverable_stack() {
         a.gear.armor[0] = Some(Stack::one(298));
         life.equip_dispensed_armor(&mut a);
         assert_eq!(a.gear.armor[0], Some(Stack::one(298)));
+        assert!(!a.journal.has(crate::progress::Goal::IronArmor));
         assert_eq!(drops(&life), [piece]);
     }
     let (mut life, mut w, mut a, p) = rig(piece);
@@ -116,6 +242,7 @@ fn late_or_ineligible_players_leave_a_single_recoverable_stack() {
     life.tick_players(&mut w, [(&a, &p)]);
     life.equip_dispensed_armor(&mut a);
     assert!(a.gear.armor[0].is_none());
+    assert!(!a.journal.has(crate::progress::Goal::IronArmor));
     assert_eq!(drops(&life), [piece]);
 }
 

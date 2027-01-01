@@ -3,6 +3,17 @@
 use super::*;
 use rustcraft_voxel::machines::PressureBody;
 
+impl Explorer {
+    pub(super) fn reeled_item(&mut self, stack: Stack) {
+        if matches!(
+            stack.id,
+            349 | crate::fish::RAW_SALMON | crate::fish::REEF | crate::fish::PUFFER
+        ) {
+            self.achieve(crate::progress::Goal::CatchFish);
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Target {
     id: u64,
@@ -255,11 +266,11 @@ impl Life {
     pub(super) fn reel_hook(
         &mut self,
         w: &mut World,
-        owner: u64,
+        actor: &mut Explorer,
         feet: Point,
         eye: Point,
     ) -> Option<u8> {
-        let id = *self.fishing_hooks.get(&owner)?;
+        let id = *self.fishing_hooks.get(&actor.owner)?;
         let index = self.entities.iter().position(|e| e.id == id)?;
         let hook = self.hook_target(&self.entities[index])?.anchor();
         if !FishingLine::reachable(feet, hook) || !Self::dragon_sight(w, eye, hook) {
@@ -267,8 +278,9 @@ impl Life {
         }
         let delta = std::array::from_fn(|i| (feet[i] - hook[i]) * 0.1);
         let target = &mut self.entities[index];
-        if matches!(target.body, Body::Drop(_)) {
+        if let Body::Drop(item) = target.body {
             self.pickups.reel(id, delta);
+            actor.reeled_item(item);
             Some(3)
         } else {
             target.reel(w, delta);

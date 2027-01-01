@@ -54,6 +54,7 @@ impl Forager {
         }
         let base = if difficulty == Difficulty::Hard { 3 } else { 2 };
         if a.apply_hit(alchemy.attack(e.id, base, false), 0, true) {
+            a.attacked_by(Combatant::Mob(e.id));
             if let Some(venom) = venom(difficulty) {
                 a.apply(venom);
             }
@@ -129,19 +130,22 @@ impl Life {
         } else {
             2
         };
-        let damage = combat::creature_hit(
+        let damage = self.alchemy.creature_hit(
             &mut self.creature_recovery,
-            id,
+            target,
             self.time,
             self.alchemy.attack(bee, base, false),
         );
         if damage == 0 {
             return;
         }
-        let (damage, _) = self
+        let (damage, landed) = self
             .alchemy
             .physical_hit(target, damage, &mut self.recovery);
         rescue::hands!(self).injure(target, damage, &mut self.alchemy);
+        if landed {
+            self.recent_hits.mob_hit(id);
+        }
         use Creature::*;
         if target.health != 0
             && !matches!(

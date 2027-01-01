@@ -91,6 +91,8 @@ fn only_the_live_owner_can_clothe_a_grown_wolf_and_collect_the_same_piece() {
     for wear in [12, 4, 0] {
         assert_eq!(use_item(&mut l, &mut w, &mut a, scute), None);
         assert_eq!(l.alchemy.wolf_armor[&id], plate(wear));
+        assert_eq!(a.journal.has(crate::progress::Goal::RepairWolf), wear == 0);
+        assert!(!a.journal.has(crate::progress::Goal::ShearWolf));
     }
     assert_eq!(use_item(&mut l, &mut w, &mut a, scute), Some(scute));
     assert_eq!(use_item(&mut l, &mut w, &mut a, armor), Some(armor));
@@ -105,6 +107,9 @@ fn only_the_live_owner_can_clothe_a_grown_wolf_and_collect_the_same_piece() {
     let mut l = load(&l);
     assert_eq!(use_item(&mut l, &mut w, &mut a, shears), Some(shears));
     assert_eq!(dropped(&l), vec![plate(0)]);
+    assert!(a.journal.has(crate::progress::Goal::ShearWolf));
+    assert!(!guest.journal.has(crate::progress::Goal::ShearWolf));
+    assert!(!guest.journal.has(crate::progress::Goal::RepairWolf));
 }
 
 #[test]
@@ -277,6 +282,68 @@ fn arrows_wear_armor_only_for_direct_damage_and_harming_adds_the_excess() {
         l.tick(&mut w, &[LOOK.feet]);
         assert_eq!(l.alchemy.wolf_armor[&id], plate(4 + direct));
         assert_eq!(l.entities[0].health, expected);
+    }
+}
+
+#[test]
+fn a_spectral_arrow_counts_through_armor_or_spare_hearts_but_not_during_recovery() {
+    use crate::{
+        alchemy::{Effect, SPECTRAL},
+        progress::Goal,
+    };
+    use rustcraft_voxel::player::Player;
+
+    for wear in [Some(4), Some(63), None] {
+        for recovering in [false, true] {
+            let (mut l, mut w, mut owner, id) = pen();
+            l.environment.sitting.insert(id);
+            l.recent_hits.credit(id, l.time, owner.owner, true, false);
+            if let Some(wear) = wear {
+                l.alchemy.wolf_armor.insert(id, plate(wear));
+            } else {
+                l.alchemy.revive(&l.entities[0]);
+            }
+            if recovering {
+                l.creature_recovery.insert(id, (l.time, 10));
+            }
+            let mut archer = Explorer {
+                owner: 33,
+                ..Explorer::default()
+            };
+            let mut avatar = Player::new(1);
+            avatar.feet = LOOK.feet;
+            let mut witness = Player::new(2);
+            witness.feet = [2.5, 111., 5.5];
+            let shot =
+                l.launch_projectile([5.5, 111.5, 7.5], [0., 0., -2.5], 262, Some(archer.owner));
+            l.alchemy.payloads.insert(shot, Stack::one(SPECTRAL));
+            let mut l = load(&l);
+            l.tick_players(&mut w, [(&owner, &witness), (&archer, &avatar)]);
+            let mut l = load(&l);
+            assert_eq!(l.entities.iter().find(|e| e.id == id).unwrap().health, 40);
+            assert_eq!(l.alchemy.active(id, Effect::Glowing).is_some(), !recovering);
+            assert_eq!(
+                l.recent_hits.credited_player(id, l.time),
+                Some(if recovering {
+                    owner.owner
+                } else {
+                    archer.owner
+                })
+            );
+            if let Some(wear) = wear {
+                let after = wear + if recovering { 0 } else { 5 };
+                assert_eq!(
+                    l.alchemy.wolf_armor.get(&id).copied(),
+                    (after < 64).then(|| plate(after))
+                );
+            }
+            l.deliver_progress(&mut owner);
+            l.deliver_progress(&mut archer);
+            assert!(!owner.journal.has(Goal::ShootArrow));
+            assert_eq!(archer.journal.has(Goal::ShootArrow), !recovering);
+            assert!(!archer.journal.has(Goal::ThrowTrident));
+            assert!(!archer.journal.has(Goal::Enemy));
+        }
     }
 }
 

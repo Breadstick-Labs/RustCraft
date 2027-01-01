@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { checkFrame, checkDrink } from './client.mjs'
+import { checkFrame, checkDrink, checkJournal } from './client.mjs'
 
 // Synthetic RGB strips exercise the verdicts without launching a browser.
 function terrain() {
@@ -73,6 +73,64 @@ function highlight(rgb, x, y) {
   rect(rgb, x + 6, y + 6, 42, 42, [139, 139, 139])
 }
 
+test('journal filters the completed pack while preserving the controls and the next goal', () => {
+  const rgb = terrain()
+  const paper = [255, 248, 232]
+  const green = [144, 238, 144]
+  const fill = [20, 32, 48]
+  assert.throws(() => checkJournal(rgb, false), /heading/)
+  const white = [255, 255, 255]
+  const gray = [235, 235, 235]
+  rect(rgb, 405, 37, 140, 8, white)
+  rect(rgb, 656, 91, 30, 6, white)
+  rect(rgb, 405, 128, 148, 5, gray)
+  rect(rgb, 590, 128, 110, 6, gray)
+  assert.throws(() => checkJournal(rgb, false), /completed pack/)
+  rect(rgb, 455, 188, 221, 4, green)
+  assert.throws(() => checkJournal(rgb, false), /next journal/)
+  rect(rgb, 455, 214, 105, 4, gray)
+  assert.throws(() => checkJournal(rgb, false), /next journal/)
+  rect(rgb, 455, 214, 105, 4, paper)
+  const badge = (x, y, done) => {
+    rect(rgb, x, y, 24, 24, [139, 139, 139])
+    rect(rgb, x + 2, y + 2, 20, 20, done ? [54, 85, 42] : [55, 55, 55])
+  }
+  const icon = (x, y) => rect(rgb, x + 7, y + 7, 10, 10, [164, 114, 48])
+  badge(423, 178, true)
+  assert.throws(() => checkJournal(rgb, false), /pack badge/)
+  icon(423, 178)
+  assert.throws(() => checkJournal(rgb, false), /log badge/)
+  badge(423, 205, false)
+  assert.throws(() => checkJournal(rgb, false), /log badge/)
+  icon(423, 205)
+  assert.equal(checkJournal(rgb, false), 'completed')
+  assert.throws(() => checkJournal(rgb, true), /completed pack/)
+  // Paths indents the log until its completed parent is hidden.
+  assert.throws(() => checkJournal(rgb, false, true), /log badge/)
+  rect(rgb, 423, 205, 155, 24, fill)
+  badge(443, 205, false)
+  icon(443, 205)
+  rect(rgb, 475, 214, 105, 4, paper)
+  assert.throws(() => checkJournal(rgb, false, true), /journal path/)
+  const line = [110, 110, 110]
+  rect(rgb, 434, 202, 2, 16, line)
+  assert.throws(() => checkJournal(rgb, false, true), /journal path/)
+  rect(rgb, 435, 216, 8, 2, line)
+  assert.equal(checkJournal(rgb, false, true), 'completed')
+  rect(rgb, 420, 176, 280, 54, fill)
+  assert.throws(() => checkJournal(rgb, true), /next journal/)
+  rect(rgb, 455, 188, 105, 4, paper)
+  assert.throws(() => checkJournal(rgb, true), /log badge/)
+  badge(423, 178, false)
+  icon(423, 178)
+  assert.equal(checkJournal(rgb, true), 'unfinished')
+  assert.equal(checkJournal(rgb, true, true), 'unfinished')
+  rect(rgb, 590, 128, 110, 6, fill)
+  assert.throws(() => checkJournal(rgb, true), /controls/)
+  rect(rgb, 590, 128, 110, 6, paper)
+  assert.throws(() => checkJournal(rgb, true), /controls/)
+})
+
 test('inventory must render the grid and selection, then clear both', () => {
   assert.throws(() => checkFrame(terrain(), 'inventory'), /inventory/)
   const rgb = inventory()
@@ -116,20 +174,35 @@ test('the Drink hint and absorption timer must both be visible', () => {
   for (const y of [88, 101]) stripe(114, y, 70, cream)
   stripe(128, 155, 64, cream)
   assert.equal(checkDrink(rgb), 'absorption')
+  // The small Classic hearts have fewer than 25 bright pixels apiece.
+  // A half heart still has enough gold in total, all on the left.
+  for (const x of [6, 18]) {
+    for (let y = 168; y < 172; y++) {
+      stripe(x, y, 6, [255, 183, 36])
+      stripe(x + 6, y, 5, black)
+    }
+    stripe(x + 1, 172, 4, [214, 134, 22])
+    assert.throws(() => checkDrink(rgb), /heart/)
+    for (let y = 168; y < 172; y++) stripe(x + 6, y, 4, [214, 134, 22])
+    assert.equal(checkDrink(rgb), 'absorption')
+  }
   for (const x of [8, 104]) stripe(x, 54, 52, [225, 231, 240])
+  assert.equal(checkDrink(rgb, 'quiet'), 'quiet')
+  assert.throws(() => checkDrink(rgb, 'pack'), /achievement/)
   for (const y of [68, 69]) stripe(118, y, 84, [225, 231, 240])
-  assert.equal(checkDrink(rgb, true), 'first drink')
+  assert.throws(() => checkDrink(rgb, 'quiet'), /first drink banner/)
+  assert.equal(checkDrink(rgb, 'pack'), 'pack')
   for (const y of [88, 101]) {
     stripe(114, y, 70, black)
-    assert.throws(() => checkDrink(rgb, true), /hint/)
+    assert.throws(() => checkDrink(rgb, 'pack'), /hint/)
     assert.throws(() => checkDrink(rgb), /hint/)
     stripe(114, y, 70, cream)
   }
   stripe(104, 54, 52, black)
-  assert.throws(() => checkDrink(rgb, true), /omen/)
+  assert.throws(() => checkDrink(rgb, 'pack'), /omen/)
   stripe(104, 54, 52, [225, 231, 240])
   for (const y of [68, 69]) stripe(118, y, 84, black)
-  assert.throws(() => checkDrink(rgb, true), /achievement/)
+  assert.throws(() => checkDrink(rgb, 'pack'), /achievement/)
   stripe(128, 155, 64, black)
   assert.throws(() => checkDrink(rgb), /timer/)
   stripe(128, 155, 64, cream)

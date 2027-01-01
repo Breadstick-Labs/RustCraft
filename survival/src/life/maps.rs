@@ -304,7 +304,7 @@ impl Life {
             consume(slot);
         }
         actor.pack = pack;
-        actor.journal.crafted(MAP, 1);
+        actor.journal.record_output(MAP, 1);
         true
     }
 
@@ -375,7 +375,7 @@ impl Life {
         consume(&mut pack.grid.slots[0]);
         consume(&mut pack.grid.slots[1]);
         actor.pack = pack;
-        actor.journal.crafted(result.id, result.count);
+        actor.journal.record_output(result.id, result.count);
         Some(())
     }
 }

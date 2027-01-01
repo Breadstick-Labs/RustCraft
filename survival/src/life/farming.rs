@@ -218,30 +218,11 @@ impl Life {
             {
                 return true;
             }
-            // As at a water source, keep Creative glass and only create
-            // one sample. A full bag must not consume a ready home.
-            let sample = if survival {
-                None
-            } else {
-                let mut items = a.pack.items.clone();
-                if items
-                    .belt
-                    .iter()
-                    .chain(&items.bag)
-                    .flatten()
-                    .any(|s| s.id == 620)
-                    || items.insert(honey).is_some()
-                {
-                    return true;
-                }
-                Some(items)
-            };
             if self.take_honey(w, h, survival.then_some(a.owner)).is_some() {
-                if let Some(items) = sample {
-                    a.pack.items = items;
-                } else {
-                    self.exchange_bottle(a, aim, honey);
+                if super::apiary::smoked(w, h) {
+                    a.achieve(crate::progress::Goal::HoneyHarvest);
                 }
+                self.exchange_bottle(a, aim, honey);
                 a.journal.use_item(id);
                 a.interaction.last_sound = Some((self.time, ActionSound::DrawWater));
                 out.changed = Some(h);
@@ -329,6 +310,7 @@ impl Life {
         }
         if id == 603 && soil.patina().is_some() {
             if self.wax_copper(w, h, soil) {
+                a.achieve(crate::progress::Goal::WaxOn);
                 if a.mode != crate::progress::Mode::Creative {
                     consume(a.held_mut(aim.slot));
                 }
@@ -353,6 +335,15 @@ impl Life {
             if let Some(bare) = soil.with_patina(finish)
                 && self.recoat(w, h, soil, bare)
             {
+                if matches!(action, FieldAction::RemoveWax) {
+                    a.achieve(crate::progress::Goal::WaxOff);
+                }
+                if soil
+                    .copper_bulb()
+                    .is_some_and(|bulb| bulb.lit && bulb.finish % 4 > 0)
+                {
+                    a.achieve(crate::progress::Goal::ScrapeBulb);
+                }
                 if a.mode != crate::progress::Mode::Creative {
                     crate::use_tool(a.held_mut(aim.slot), self.time);
                 }
@@ -724,6 +715,9 @@ impl Life {
             note,
             Feedback::Healed | Feedback::Grew | Feedback::Fed | Feedback::Taming | Feedback::Tamed
         ) {
+            if kind == Creature::Sniffer && note == Feedback::Grew {
+                a.achieve(crate::progress::Goal::FeedSnifflet);
+            }
             if kind == Creature::Panda
                 && let Some(brain) = self.brains.get_mut(&id)
             {
@@ -800,6 +794,7 @@ impl Life {
         {
             *seat = Some((a.owner, self.time));
             a.mount = Some(Ride::Pig(e.id));
+            a.pig_peak = Some(e.at[1] + 1.);
         }
         true
     }
@@ -834,6 +829,7 @@ impl Life {
                 a.interaction.tell(Feedback::NeedsAdult, self.time);
             } else if a.held(slot).is_some_and(|s| s.id == held && s.valid()) && self.brush_shell(i)
             {
+                a.achieve(crate::progress::Goal::BrushArmadillo);
                 if a.mode != crate::progress::Mode::Creative {
                     crate::equipment::spend_tool_points(a.held_mut(slot), 16, self.time);
                 }
@@ -876,6 +872,9 @@ impl Life {
             if young {
                 a.interaction.tell(Feedback::NeedsAdult, self.time);
             } else if self.give_block(i, item) {
+                if Swallowed::of(item) == Some(Swallowed::Tnt) {
+                    a.achieve(crate::progress::Goal::ExplosiveCube);
+                }
                 consume(a.held_mut(slot));
                 a.journal.use_item(held);
             }

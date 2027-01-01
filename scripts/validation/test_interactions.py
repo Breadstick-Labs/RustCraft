@@ -282,17 +282,18 @@ class SharedStorage(TestCase):
 
     def test_goals_follow_the_committed_transfer(self):
         rows = {"cart/334:0": dict(belt=2, drops=[], earned=True),
-                "unpack/57:0": dict(earned=True, made=9, cursor=9),
+                "unpack/57:0": dict(earned=True, made=9, cursor=9, before=False),
                 "furnace/264:0": dict(second=True, xp=[1, 2], saved=[True, False])}
         for id_, goal, variants in [(17, "mineWood", 3), (264, "diamonds", 1),
                                     (334, "killCow", 1), (369, "blazeRod", 1)]:
             for meta in range(variants):
                 rows[f"chest/{id_}:{meta}"] = dict(goal=goal, fresh=True, cursor=1,
-                                                  remaining=1, saved=[False, True])
+                                                  remaining=1, saved=[True, True])
         cases = dict(journal_receipt=rows)
         interactions.validate_receipts(cases)
-        for key, field, bad in [("chest/17:1", "saved", [True, True]), ("chest/369:0", "goal", "diamonds"),
-                                ("cart/334:0", "belt", 1), ("unpack/57:0", "earned", False),
+        for key, field, bad in [("chest/17:1", "saved", [False, True]), ("chest/369:0", "goal", "diamonds"),
+                                ("cart/334:0", "belt", 1), ("unpack/57:0", "before", True),
+                                ("unpack/57:0", "earned", False),
                                 ("furnace/264:0", "xp", [2, 1])]:
             with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, key):
                 interactions.validate_receipts(cases)
@@ -651,3 +652,32 @@ class LeatherDyes(TestCase):
         del rows["Hardcore/301/15"]
         with self.assertRaisesRegex(ValueError, "coverage"):
             interactions.validate_leather(cases)
+
+
+class Journal(TestCase):
+    def test_saved_positions_and_rewards_are_independent_of_navigation(self):
+        original = [dict(goal_key=key, prerequisite_key=parent, map_column=5, map_row=2)
+                    for key, parent in [("consumeItem", ""), ("plantSeed", ""), ("balancedDiet", "consumeItem")]]
+        keys = [row["goal_key"] for row in original] + interactions.JOURNAL_ADDITIONS
+        rewards = {key: xp for xp, group in interactions.REWARDS.items() for key in group}
+        rows = {
+            name: dict(parent=None, map_parent=None, path=[name], saved=True, index=i, xp=rewards.get(name, 0),
+                       required=interactions.CHECKLISTS.get(name, 1), cell=[5, 2])
+            for i, name in enumerate(keys)
+        }
+        rows["plantSeed"].update(parent="consumeItem", path=["consumeItem", "plantSeed"])
+        rows["balancedDiet"].update(parent="plantSeed", path=["consumeItem", "plantSeed", "balancedDiet"],
+                                    map_parent="consumeItem")
+        rows["raidHero"].update(parent="adventure", path=["adventure", "raidHero"])
+        interactions.validate_journal(rows, original)
+        for key, field, bad in [
+            ("raidHero", "path", ["raidHero"]), ("stoneTools", "index", len(keys)),
+            ("allEffects", "xp", 100), ("monsters", "required", 41),
+            ("plantSeed", "cell", [0, 0]), ("balancedDiet", "map_parent", "plantSeed"),
+            ("safeLightning", "saved", False),
+        ]:
+            with self.subTest(key=key, field=field), self.assertRaises(ValueError):
+                interactions.validate_journal({**rows, key: {**rows[key], field: bad}}, original)
+        del rows["safeLightning"]
+        with self.assertRaises(ValueError):
+            interactions.validate_journal(rows, original)

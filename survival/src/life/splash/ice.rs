@@ -7,7 +7,7 @@ use crate::alchemy::ICE_BALL;
 #[derive(Clone, Copy, Debug)]
 pub(in crate::life) struct Hit {
     pub at: Point,
-    pub support: Option<Cell>,
+    pub support: Option<(Cell, Point)>,
     pub reflector: Option<u64>,
     pub damage: u8,
     pub push: Point,
@@ -74,7 +74,7 @@ impl Shot {
         )?;
         let (body, support) = match target {
             flight::Strike::Body(b) => (Some(b), None),
-            flight::Strike::Block(p) => (None, Some(p)),
+            flight::Strike::Block(p, face) => (None, Some((p, face))),
         };
         let [x, y, z] = self.velocity;
         let horizontal = x.hypot(z);
@@ -143,10 +143,11 @@ impl Life {
             // An ice hit can finish the player before the usual contact pass.
             // Capture the last attacker before hit_player clears death state.
             let credit = self.flowers.rose_players.get(&actor.owner).copied();
-            if !self.hit_player(actor, feet, hit.damage, true) {
+            let attacker = self.combat_roster.resolve(hit.owner);
+            if !self.hit_player_from(actor, feet, hit.damage, true, attacker) {
                 continue;
             }
-            if hit.owner.is_some() {
+            if attacker.is_some() {
                 self.flowers.rose_players.remove(&actor.owner);
             } else if actor.vitals.health == 0 {
                 self.rose_for(world, feet, credit);

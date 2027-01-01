@@ -285,6 +285,7 @@ fn binding_tracks_dimension_and_removal_even_in_an_unloaded_column() {
     });
     l.act(&mut w, &mut a, LOOK, false, Some(Command::Use));
     assert_eq!(a.pack.items.belt[0], Some(Stack::one(345)));
+    assert!(a.journal.has(crate::progress::Goal::Lodestone));
     let bound = *a
         .pack
         .items
@@ -339,6 +340,7 @@ fn charge_bind_save_and_spend_one_per_nether_death() {
     for (n, light) in [0, 3, 7, 11, 15].into_iter().enumerate() {
         let b = at(&mut w, SITE);
         assert_eq!(b.anchor_charges(), Some(n as u8));
+        assert_eq!(a.journal.has(crate::progress::Goal::Anchor), n == 4);
         assert_eq!(b.emission(), light);
         assert_eq!(a.anchor, None);
         l.act(&mut w, &mut a, LOOK, false, Some(Command::Use));
@@ -401,13 +403,17 @@ fn missing_blocked_and_hardcore_do_not_spend_charges() {
 
 #[test]
 fn returning_through_exit_uses_anchor_without_debit() {
+    use crate::progress::Goal;
     let (mut end, _, mut a) = arena(Generator::TallEnd, EndPortal);
     let (mut w, mut l, _) = arena(Generator::TallNether, RespawnAnchor1);
     a.anchor = Some(SITE);
     let mut trip = a.journey.contact(&mut end, center(SITE)).unwrap();
     a.resolve_anchor(&mut trip, Some(&mut w));
     assert_eq!(trip.dest, Dimension::Nether);
+    assert!(!a.journal.has(Goal::Dragon));
     assert_eq!(l.arrive(&mut w, &mut a, trip), [0.5, 100., -0.5]);
+    assert!(a.journal.has(Goal::Dragon));
+    assert!(!a.journal.has(Goal::DragonKill));
     assert_eq!(at(&mut w, SITE), RespawnAnchor1);
 }
 
@@ -495,14 +501,28 @@ fn gateway_birth_travel_reload_cooldown_and_obstruction() {
     );
     a.pending_fall = 8;
     a.falling = true;
+    assert!(!a.journal.has(crate::progress::Goal::Gateway));
     let exit = l.act(&mut w, &mut a, aim, false, None).teleport.unwrap();
     assert_eq!(exit, [1153.5, 65., 0.5]);
+    assert!(a.journal.has(crate::progress::Goal::Gateway));
     assert_eq!(a.pending_fall, 0);
     assert!(!a.falling);
     assert_eq!(l.enter_gateway(&mut w, exit), None);
     let mut l: Life = reload(&l);
     l.time += 20;
     assert_eq!(l.gateway_beams(&w)[0], Some((cell(NEAR), false, 1.)));
+    // Another player can enter the block during its cooldown. Contact
+    // counts even though this second player does not travel.
+    let mut visitor = Explorer {
+        owner: 11,
+        ..Default::default()
+    };
+    visitor.journey.dimension = Dimension::End;
+    l.tick_actor(&mut w, &mut visitor, [62.5, 68., 0.5], false);
+    assert!(!visitor.journal.has(crate::progress::Goal::Gateway));
+    l.tick_actor(&mut w, &mut visitor, NEAR, false);
+    assert!(visitor.journal.has(crate::progress::Goal::Gateway));
+    assert_eq!(l.enter_gateway(&mut w, NEAR), None);
     l.time += 19;
     assert_eq!(l.enter_gateway(&mut w, NEAR), None);
     assert_eq!(l.enter_gateway(&mut w, FAR), Some([61.5, 68., 0.5]));

@@ -27,12 +27,19 @@ enum At {
     Slot,
     Parked,
     Layer,
+    Rules,
     Environment,
     Sharing,
     Guests,
     Roster,
-    Pairs(&'static Value),
-    Pair(&'static Value),
+    Pairs(&'static Self),
+    Pair(&'static Self),
+    Explorer,
+    Player,
+    Journal,
+    Journey,
+    Gear,
+    Furnishings,
     Record(&'static Value),
     // A nonempty payload can be guarded by [tag, record, ...]. Its typed
     // decoder checks the tag and the relation to the remaining elements.
@@ -48,7 +55,14 @@ impl At {
     fn template(self) -> Option<&'static Value> {
         match self {
             Self::Layer => Some(&LIFE),
+            Self::Rules => Some(&LIFE["rules"]),
             Self::Environment => Some(&LIFE["environment"]),
+            Self::Explorer => Some(&EXPLORER),
+            Self::Player => Some(&PLAYER),
+            Self::Journal => Some(&EXPLORER["journal"]),
+            Self::Journey => Some(&EXPLORER["journey"]),
+            Self::Gear => Some(&EXPLORER["gear"]),
+            Self::Furnishings => Some(&LIFE["furnishings"]),
             Self::Record(row) | Self::Guarded(row) => Some(row),
             _ => None,
         }
@@ -61,13 +75,18 @@ impl At {
             (Root, "sharing") => Sharing,
             (Sharing, "guests") => Guests,
             (Guests, "records") => Roster,
-            (Root, "explorers") => Pairs(&EXPLORER),
-            (Root, "players") => Pairs(&PLAYER),
+            (Root, "explorers") => Pairs(&Explorer),
+            (Root, "players") => Pairs(&Player),
             (Root | Slot, "life") | (Parked, _) => Layer,
+            (Layer, "rules") => Rules,
             (Layer, "environment") => Environment,
             (Root | Slot, "other_life") => Parked,
-            (Root | Slot, "explorer") => Record(&EXPLORER),
-            (Root | Slot, "player") => Record(&PLAYER),
+            (Root | Slot, "explorer") => Explorer,
+            (Root | Slot, "player") => Player,
+            (Explorer, "journal") => Journal,
+            (Explorer, "journey") => Journey,
+            (Explorer, "gear") => Gear,
+            (Layer, "furnishings") => Furnishings,
             (Layer, "entities") => Actors,
             (Layer, "lodged_arrows") => Containers("arrow"),
             (Record(_), "shoulders") => Containers("bird"),
@@ -88,7 +107,8 @@ impl At {
             Self::Actors => Self::Actor,
             Self::Containers(key) => Self::Container(key),
             Self::Pairs(row) => Self::Pair(row),
-            Self::Pair(row) | Self::Guarded(row) if index == 1 => Self::Record(row),
+            Self::Pair(row) if index == 1 => *row,
+            Self::Guarded(row) if index == 1 => Self::Record(row),
             _ => Self::Other,
         }
     }
@@ -105,6 +125,7 @@ struct Missing {
     common: Cell<Option<&'static str>>,
     before_forms: Cell<Option<&'static str>>,
     named_forms: Cell<Option<&'static str>>,
+    since_v4: Cell<Option<&'static str>>,
 }
 
 impl Missing {
@@ -119,11 +140,35 @@ impl Missing {
     }
 
     fn observe(&self, at: At, names: &HashSet<Cow<'_, str>>) {
-        if let Some(Value::Object(fields)) = at.template()
-            && self.common.get().is_none()
-            && let Some(key) = fields.keys().find(|key| !names.contains(key.as_str()))
-        {
-            self.common.set(Some(key));
+        if let Some(Value::Object(fields)) = at.template() {
+            for key in fields.keys() {
+                // Versions 2–3 predate the expanded journal. Early writers
+                // also predate recipe lessons, rocket flight and furniture.
+                // Version 4 is the first that guarantees all these fields.
+                let missing = match (at, key.as_str()) {
+                    // Early v4 journals also predate the chat switch. In
+                    // every version its absence means announcements are on.
+                    (At::Rules, "show_advancement_messages") => continue,
+                    // The original v2 and v3 writers emitted neither switch.
+                    // A checkpoint with only half the pair is still damaged.
+                    (At::Rules, "water_source_conversion" | "lava_source_conversion")
+                        if !names.contains("water_source_conversion")
+                            && !names.contains("lava_source_conversion") =>
+                    {
+                        &self.since_v4
+                    }
+                    (At::Explorer, "marks" | "rocket_boost")
+                    | (At::Journey, "nether_origin" | "last_death")
+                    | (At::Gear, "lapis_required")
+                    | (At::Furnishings, "cushions" | "frames")
+                    | (
+                        At::Journal,
+                        "learned" | "additional" | "checklists" | "legacy_crafts" | "adjustments",
+                    ) => &self.since_v4,
+                    _ => &self.common,
+                };
+                Self::require(missing, names, key);
+            }
         }
         match at {
             At::Actor => {
@@ -146,6 +191,11 @@ impl Missing {
         match version {
             2 => self.common.get().or(self.before_forms.get()),
             3 => self.common.get().or(self.named_forms.get()),
+            4 => self
+                .common
+                .get()
+                .or(self.named_forms.get())
+                .or(self.since_v4.get()),
             _ => None,
         }
     }
@@ -200,14 +250,10 @@ impl<'de> Visitor<'de> for Scan<'_> {
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
-        if matches!(
-            self.at,
-            At::Layer
-                | At::Environment
-                | At::Record(Value::Object(_))
-                | At::Actor
-                | At::Container(_)
-        ) {
+        if matches!(self.at, At::Actor | At::Container(_))
+            || (!matches!(self.at, At::Guarded(_))
+                && self.at.template().is_some_and(Value::is_object))
+        {
             self.missing
                 .common
                 .set(Some("names in a positional record"));
@@ -308,8 +354,173 @@ mod tests {
     }
 
     #[test]
+    fn older_journals_are_valid_in_every_container_but_current_fields_are_required() {
+        // IndexedDB explorer captured at 95498b4c after opening the pack.
+        // Keep the actual old shape independent of today's serialization.
+        let legacy: Value = serde_json::from_str(include_str!("fixtures/journal-v3.json")).unwrap();
+        let current = &*EXPLORER;
+        let checkpoint = |version: u32, e: &Value| {
+            json!({
+                "explorer":e, "info":{"explorer":e}, "slot":{"explorer":e},
+                "sharing":{"guests":{"records":[{"explorer":e}]}},
+                "explorers":[[123,e]],
+                "schema":{"data_version":version,"registry":super::super::REGISTRY}
+            })
+        };
+        let version = super::super::CURRENT;
+        let verify = |root: &Value| check(&serde_json::to_vec(root).unwrap());
+        for old in [2, 3] {
+            let mut root = checkpoint(old, &legacy);
+            verify(&root).unwrap();
+            root["info"]["explorer"]["journal"]
+                .as_object_mut()
+                .unwrap()
+                .remove("earned");
+            assert!(verify(&root).unwrap_err().to_string().contains("earned"));
+        }
+        let root = checkpoint(version, current);
+        verify(&root).unwrap();
+        for path in [
+            "/explorer",
+            "/info/explorer",
+            "/slot/explorer",
+            "/sharing/guests/records/0/explorer",
+            "/explorers/0/1",
+        ] {
+            for (parent, key) in [
+                ("", "marks"),
+                ("/journey", "nether_origin"),
+                ("/journal", "additional"),
+                ("/journal", "checklists"),
+                ("/journal", "legacy_crafts"),
+                ("/journal", "adjustments"),
+                ("/marks", "pending_xp"),
+            ] {
+                let mut broken = root.clone();
+                broken
+                    .pointer_mut(&format!("{path}{parent}"))
+                    .unwrap()
+                    .as_object_mut()
+                    .unwrap()
+                    .remove(key)
+                    .unwrap();
+                let error = verify(&broken).unwrap_err();
+                assert!(error.to_string().contains(key), "{path} {key} {error}");
+            }
+        }
+    }
+
+    #[test]
+    fn earlier_rule_sets_load_in_active_and_parked_layers_without_hiding_damage() {
+        let verify = |r: &Value| check(&serde_json::to_vec(r).unwrap());
+        for version in [2, 3, 4] {
+            let mut life = LIFE.clone();
+            if version == 2 {
+                life["charged_creepers"] = json!([]);
+                life["creeper_fuses"] = json!({});
+                life["environment"]["shorn"] = json!([]);
+            }
+            let rules = life["rules"].as_object_mut().unwrap();
+            rules.remove("show_advancement_messages").unwrap();
+            let mut root = json!({
+                "info":{"life":life}, "slot":{"other_life":{"Nether":life}},
+                "life":life, "other_life":{"End":life},
+                "schema":{"data_version":version,"registry":super::super::REGISTRY}
+            });
+            verify(&root).unwrap();
+            for path in [
+                "/life",
+                "/info/life",
+                "/slot/other_life/Nether",
+                "/other_life/End",
+            ] {
+                let mut old = root.clone();
+                let rules = format!("{path}/rules");
+                for key in ["water_source_conversion", "lava_source_conversion"] {
+                    old.pointer_mut(&rules)
+                        .unwrap()
+                        .as_object_mut()
+                        .unwrap()
+                        .remove(key)
+                        .unwrap();
+                    if version == 4 || key == "water_source_conversion" {
+                        assert!(verify(&old).is_err(), "v{version} {rules} {key}");
+                    } else {
+                        verify(&old).unwrap();
+                    }
+                }
+                let layer: Life =
+                    serde_json::from_value(root.pointer(path).unwrap().clone()).unwrap();
+                assert!(layer.rules.show_advancement_messages);
+                let mut damaged = root.clone();
+                damaged
+                    .pointer_mut(&rules)
+                    .unwrap()
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("pvp")
+                    .unwrap();
+                assert!(verify(&damaged).unwrap_err().to_string().contains("pvp"));
+            }
+            root["life"]["rules"]["show_advancement_messages"] = json!(false);
+            verify(&root).unwrap();
+            let muted: Life = serde_json::from_value(root["life"].clone()).unwrap();
+            assert!(!muted.rules.show_advancement_messages);
+        }
+    }
+
+    #[test]
+    fn early_worlds_also_predate_recipe_lessons_and_furniture() {
+        // Compare the original v2 and v3 writers at 15538dc2 and 05dd0b4a.
+        let fields = [
+            ("/explorer", "rocket_boost"),
+            ("/explorer/journal", "learned"),
+            ("/explorer/journey", "last_death"),
+            ("/explorer/gear", "lapis_required"),
+            ("/life/furnishings", "cushions"),
+            ("/life/furnishings", "frames"),
+        ];
+        let mut root = json!({
+            "explorer": &*EXPLORER, "life": &*LIFE,
+            "schema":{"data_version":super::super::CURRENT,"registry":super::super::REGISTRY}
+        });
+        let verify = |r: &Value| check(&serde_json::to_vec(r).unwrap());
+        for (path, key) in fields {
+            let mut broken = root.clone();
+            broken
+                .pointer_mut(path)
+                .unwrap()
+                .as_object_mut()
+                .unwrap()
+                .remove(key)
+                .unwrap();
+            assert!(verify(&broken).unwrap_err().to_string().contains(key));
+        }
+        root["explorer"] = serde_json::from_str(include_str!("fixtures/journal-v3.json")).unwrap();
+        for (path, key) in fields {
+            root.pointer_mut(path)
+                .unwrap()
+                .as_object_mut()
+                .unwrap()
+                .remove(key)
+                .unwrap();
+        }
+        root["schema"]["data_version"] = json!(3);
+        verify(&root).unwrap();
+        let explorer: crate::life::Explorer =
+            serde_json::from_value(root["explorer"].clone()).unwrap();
+        assert_eq!(explorer.journal.learned_recipes(), 0);
+        assert_eq!(explorer.rocket_boost, 0);
+        root["schema"]["data_version"] = json!(2);
+        root["life"]["charged_creepers"] = json!([]);
+        root["life"]["creeper_fuses"] = json!({});
+        root["life"]["environment"]["shorn"] = json!([]);
+        verify(&root).unwrap();
+    }
+
+    #[test]
     fn every_actor_storage_path_uses_the_format_of_its_checkpoint() {
-        for version in [2, 3] {
+        for version in [2, 3, 4] {
             let mut life = LIFE.clone();
             let mut resident = json!({"kit": 0});
             let field = if version == 2 {

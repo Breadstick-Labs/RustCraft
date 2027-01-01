@@ -151,6 +151,17 @@ fn only_present_contributors_share_victory_even_far_outside_the_village() {
         );
         assert_eq!(l.raids.0[0].outcome, Outcome::Victory);
         l = reload(&l);
+        for id in [0, 17, 19, 21, 23] {
+            let mut participant = actor(id);
+            l.record_progress(&mut participant, WATCH);
+            assert_eq!(
+                participant.journal.has(crate::progress::Goal::Hero),
+                matches!(id, 0 | 17)
+            );
+            participant
+                .gear
+                .assert_xp(if matches!(id, 0 | 17) { 100 } else { 0 });
+        }
         for id in [0, 17] {
             assert_eq!(level(&l, id), u64::from(power));
         }
@@ -158,6 +169,70 @@ fn only_present_contributors_share_victory_even_far_outside_the_village() {
         for id in [19, 21, 23] {
             assert_eq!(level(&l, id), 0, "{id}");
         }
+    }
+}
+
+#[test]
+fn only_a_lethal_player_blast_or_shaft_contributes_to_raid_victory() {
+    use crate::progress::Goal;
+    for (tnt, player, wins) in [
+        (true, Some(17), true),
+        (true, None, false),
+        (false, Some(17), false),
+    ] {
+        let (mut l, mut w) = finale(3);
+        let mut shooter = actor(17);
+        if tnt {
+            // Keep the blast outside the lone villager's damage radius.
+            let at = [12, 116, 3];
+            assert!(l.change(&mut w, at, Block::Tnt));
+            if player.is_some() {
+                shooter.pack.items.belt[0] = Some(Stack::one(259));
+                let aim = Aim {
+                    feet: [9.5, 116., 3.5],
+                    hit: Some((at, [11, 116, 3])),
+                    can_place: true,
+                    ..AIM
+                };
+                let out = l.act(&mut w, &mut shooter, aim, false, Some(Command::Use));
+                assert_eq!(out.changed, Some(at));
+            } else {
+                assert!(l.machines.prime(&mut w, at, l.time));
+            }
+            l.time += 79;
+        }
+        let id = opponent(&mut l);
+        l.recent_hits.credit(id, l.time, 17, true, false);
+        if tnt {
+            l.entities.last_mut().unwrap().at = [11.5, 116., 3.5];
+        } else {
+            // The physical hit leaves the raider alive. The second,
+            // magical hit earns the archer loot but no raid contribution.
+            l.entities.last_mut().unwrap().health = 12;
+            let source = l.launch_projectile([3.5, 117., 3.5], [3., -1.2, 0.], 262, player);
+            let tipped = Formula::find(Kind::Harming, Grade::Strong)
+                .unwrap()
+                .stack(Delivery::Tipped);
+            l.alchemy.payloads.insert(source, tipped);
+        }
+        let mut p = Player::new(1);
+        p.feet = [3.5, 116., 6.5];
+        l = reload(&l);
+        l.tick_players(&mut w, [(&shooter, &p)]);
+        assert!(!l.entities.iter().any(|e| e.id == id && e.health > 0));
+        l.deliver_progress(&mut shooter);
+        assert!(shooter.journal.has(Goal::Enemy));
+        assert_eq!(shooter.journal.has(Goal::ShootArrow), !tnt);
+        assert!(!shooter.journal.has(Goal::Hero));
+        l = reload(&l);
+        for _ in 0..42 {
+            l.time += 1;
+            l.tick_spawners(&mut w, &[Observer::new(&shooter, &p)]);
+        }
+        assert_eq!(l.raids.0[0].outcome, Outcome::Victory);
+        l.deliver_progress(&mut shooter);
+        assert_eq!(shooter.journal.has(Goal::Hero), wins, "{tnt} {player:?}");
+        shooter.gear.assert_xp(if wins { 100 } else { 0 });
     }
 }
 
@@ -193,6 +268,45 @@ fn player_arrows_and_splash_kills_count_but_unowned_shots_do_not() {
             if owner.is_some() { 3 } else { 0 },
             "{item} {owner:?}"
         );
+    }
+}
+
+#[test]
+fn a_disconnected_thrower_cannot_rejoin_to_claim_raid_victory() {
+    use crate::progress::Goal;
+    for item in [262, 373] {
+        let (mut l, mut w) = finale(3);
+        let id = opponent(&mut l);
+        let mut first = actor(17);
+        let mut shooter = actor(18);
+        l.recent_hits.credit(id, l.time, first.owner, true, false);
+        let shot = l.launch_projectile([3.5, 117., 3.5], [3., -1.2, 0.], item, Some(shooter.owner));
+        if item == 373 {
+            let stack = Formula::find(Kind::Harming, Grade::Base)
+                .unwrap()
+                .stack(Delivery::Splash);
+            l.alchemy.payloads.insert(shot, stack);
+        }
+        l.set_combat_roster(std::iter::once(first.owner));
+        let mut p = Player::new(1);
+        p.feet = [3.5, 116., 6.5];
+        for _ in 0..3 {
+            l.tick_players(&mut w, [(&first, &p)]);
+        }
+        assert!(!l.entities.iter().any(|e| e.id == id && e.health > 0));
+        l.deliver_progress(&mut first);
+        assert!(first.journal.has(Goal::Enemy), "{item}");
+        assert!(!first.journal.has(Goal::ShootArrow));
+        l.discard_offline_awards();
+        l.set_combat_roster([first.owner, shooter.owner].into_iter());
+        for _ in 0..42 {
+            l.time += 1;
+            l.tick_spawners(&mut w, &[Observer::new(&shooter, &p)]);
+        }
+        assert_eq!(l.raids.0[0].outcome, Outcome::Victory);
+        l.deliver_progress(&mut shooter);
+        assert!(!shooter.journal.has(Goal::Hero));
+        assert!(!shooter.journal.has(Goal::Enemy));
     }
 }
 

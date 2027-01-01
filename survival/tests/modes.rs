@@ -325,6 +325,47 @@ fn obtaining_a_recipe_credits_only_the_actual_collector() {
     );
     assert_eq!(a.journal.made.get(&58), Some(&1));
 }
+
+#[test]
+fn converting_existing_logs_earns_nothing_but_making_leather_is_a_new_receipt() {
+    use rustcraft_survival::Slot;
+    let mut w = World::new(123);
+    let mut life = Life::default();
+    for mode in [Mode::Survival, Mode::Hardcore] {
+        // Four logs make three wood blocks. Four rabbit hides make one leather.
+        for (id, result, count, variants) in [(17, 152, 3, 12), (151, 153, 3, 12), (415, 334, 1, 1)]
+        {
+            for meta in 0..variants {
+                let mut a = Explorer::default();
+                a.mode = mode;
+                life.act(&mut w, &mut a, aim(), false, Some(Command::Inventory));
+                for i in [0, 1, 3, 4] {
+                    a.pack.grid.slots[i] = Some(Stack {
+                        meta,
+                        ..Stack::one(id)
+                    });
+                }
+                let output = Stack {
+                    id: result,
+                    meta,
+                    count,
+                };
+                for cmd in [Command::TakeOutput(Slot::CraftResult), Command::Close] {
+                    life.act(&mut w, &mut a, aim(), false, Some(cmd));
+                    assert_eq!(
+                        a.pack.cursor,
+                        matches!(cmd, Command::TakeOutput(_)).then_some(output)
+                    );
+                    assert_eq!(a.journal.made[&result], u32::from(count));
+                    assert!(!a.journal.has(Goal::Wood), "{mode:?} {id}:{meta}");
+                    assert_eq!(a.journal.has(Goal::Leather), id == 415);
+                }
+                assert!(a.pack.items.belt.contains(&Some(output)));
+            }
+        }
+    }
+}
+
 #[test]
 fn hardcore_does_not_accept_a_respawn_request() {
     let mut w = World::new(0);
@@ -341,4 +382,42 @@ fn hardcore_does_not_accept_a_respawn_request() {
             .teleport
             .is_some()
     );
+}
+
+#[test]
+fn location_checks_restart_on_respawn_but_keep_the_clock_through_a_save_and_portal() {
+    use rustcraft_survival::travel::Dimension;
+    use rustcraft_voxel::Generator;
+
+    let mut world = World::new(9);
+    let mut nether = World::with_generator(9, Generator::CURRENT.nether());
+    let feet = [0.5, 116., 0.5];
+    world.set(0, 115, 0, Block::PowderSnow);
+    for offset in 0..20 {
+        let mut life = Life::default();
+        let mut a = Explorer::default();
+        a.journal.ticks = 100 + offset;
+        a.vitals.health = 0;
+        life.act(&mut world, &mut a, aim(), false, Some(Command::Respawn));
+        assert!(a.vitals.health > 0);
+        a.gear.armor[3] = Some(Stack::one(301));
+        for _ in 0..19 {
+            life.tick_actor(&mut world, &mut a, feet, false);
+        }
+        assert_eq!(a.journal.count(Goal::OverworldTour), 0, "offset {offset}");
+        assert!(!a.journal.has(Goal::PowderWalk));
+        let mut a: Explorer = serde_json::from_slice(&serde_json::to_vec(&a).unwrap()).unwrap();
+        life.tick_actor(&mut world, &mut a, feet, false);
+        assert_eq!(a.journal.count(Goal::OverworldTour), 1);
+        assert!(a.journal.has(Goal::PowderWalk));
+        assert_eq!(a.journal.ticks, 120 + offset);
+
+        for _ in 0..19 {
+            life.tick_actor(&mut world, &mut a, feet, false);
+        }
+        a.journey.teleported(Dimension::Nether);
+        life.tick_actor(&mut nether, &mut a, [0.5, 75., 0.5], false);
+        assert_eq!(a.journal.count(Goal::NetherTour), 1);
+        assert_eq!(a.journal.ticks, 140 + offset);
+    }
 }

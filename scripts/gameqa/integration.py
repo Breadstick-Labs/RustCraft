@@ -20,6 +20,13 @@ SITE = ROOT / "site"
 GPU = HERE / "gpu.mjs"
 JOURNEYS = {
     "expedition::mix_pack_recolor_and_launch_after_a_checkpoint",
+    "journal::simultaneous_pickups_unlock_before_opening_the_pack_and_pay_once",
+    "journal::opening::from_empty_hands_to_a_diamond_in_either_opening_order",
+    "journal::habitat_tours_use_personal_ticks_across_saves_and_dimensions",
+    "journal::the_world_height_fall_checks_both_ends_and_survival_after_reload",
+    "journal::repeated_levitation_hits_keep_one_origin_and_one_reward",
+    "journal::field::every_monster_counts_once_across_rejoins_and_the_dragon_finishes_the_list",
+    "journal::field::every_pair_credits_the_feeder_on_the_birth_tick_after_a_reload",
     "sip::final_sip_before_starvation_and_rescue",
     "sip::apple_after_rescue",
     "fishing_gear::lunge_and_fishing_ranks_survive_anvil_restart",
@@ -360,7 +367,7 @@ JOURNEYS = {
     "mount_audit_grown_strider_steers_from_upper_seat_and_survives_separation",
     "companion_eggs_follow_the_parent_and_leave_parrots_alone",
     "forest_eggs_keep_ancestry_and_leave_the_parents_goods_alone",
-    "rabbit_egg_can_draw_a_local_coat_instead_of_the_parent_coat",
+    "a_rabbit_egg_inherits_the_parent_coat_without_breeding_credit",
     "bat_egg_on_the_ceiling_keeps_its_perch_only_under_cover",
     "egg_on_a_seated_pet_keeps_its_family_but_not_its_orders",
     "cage_reassignment_keeps_the_animal_after_a_reload",
@@ -398,6 +405,7 @@ JOURNEYS = {
 }
 # Keep an explicit contract. A renamed, disabled or accidentally filtered test must fail.
 BROWSER = {
+    "achievements": "offline achievements keep XP while muted and announce a new pickup only once",
     "spyglass": "a spyglass zooms only while held and lowers on a hotbar switch",
     "craft": "right-drag crosses slots once and crafts with the carried stack",
     "hopper": "a five-slot hopper merges glow berries and keeps the remainder across reloads",
@@ -551,7 +559,9 @@ def check_catalog(profile):
 
 def check_client(client):
     expected = dict(seed=64, initial=1, selected=5, overlay="inventory", closed=5,
-                    saved=5, restored=5, scrolled=6, resaved=6, timer="absorption", award="first drink", drink=3)
+                    journal=["completed", "unfinished"],
+                    saved=5, restored=5, scrolled=6, resaved=6, timer="absorption",
+                    intro="quiet", award="pack", drink=3)
     observations = client["observations"]
     # JSON true compares equal to slot 1 in Python.
     require(client["case"] == "client" and client["ok"] is True and observations == expected

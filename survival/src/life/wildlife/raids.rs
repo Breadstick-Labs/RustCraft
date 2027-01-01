@@ -234,6 +234,14 @@ impl Village {
 }
 
 impl Raids {
+    pub(in crate::life) fn assign_solo_owner(&mut self, owner: u64) {
+        for raid in &mut self.0 {
+            if raid.contributors.remove(&0) {
+                raid.contributors.insert(owner);
+            }
+        }
+    }
+
     pub(in crate::life) fn check_records(
         &self,
         ids: crate::life::identity::Issued,

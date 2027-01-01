@@ -30,6 +30,13 @@ fn stations(w: &World, feet: Point, beacons: bool, pulse: u64) -> Vec<(Cell, Blo
             }
         })
     };
+    page(candidates, pulse)
+}
+
+fn page<I: Iterator<Item = (Cell, Block)>>(
+    candidates: impl Fn() -> I,
+    pulse: u64,
+) -> Vec<(Cell, Block)> {
     let mut iter = candidates();
     let mut sites: Vec<_> = iter.by_ref().take(BUDGET).collect();
     if sites.len() == BUDGET {
@@ -54,7 +61,27 @@ fn grant(a: &mut Explorer, effect: Effect, ticks: u16, amplifier: u8) {
 }
 
 impl Life {
-    pub(super) fn channel_effects(&self, w: &mut World, a: &mut Explorer, feet: Point) {
+    fn beacon_activated(&mut self, a: &mut Explorer, feet: Point, p: Cell, tier: u8) {
+        if tier == 0 {
+            self.beacon_pulses.remove(&p);
+        } else {
+            let pulse = self.beacon_pulses.entry(p).or_insert(self.time);
+            let [bx, by, bz] = p.map(|v| v as f32);
+            if *pulse == self.time
+                && (feet[0] - bx).abs() < 10.3
+                && (feet[2] - bz).abs() < 10.3
+                && feet[1] < by + 5.
+                && feet[1] + a.body_height() > by - 9.
+            {
+                a.achieve(crate::progress::Goal::Beacon);
+                if tier == 4 {
+                    a.achieve(crate::progress::Goal::FullBeacon);
+                }
+            }
+        }
+    }
+
+    pub(super) fn channel_effects(&mut self, w: &mut World, a: &mut Explorer, feet: Point) {
         if !self.time.is_multiple_of(20) || a.vitals.health == 0 {
             return;
         }
@@ -68,6 +95,21 @@ impl Life {
         } else {
             self.time / 20 - self.time / 80
         };
+        if beacons {
+            // A beam can activate before a player pays for a power. Keep
+            // unconfigured stations out of the effect scan's page budget.
+            let idle = || {
+                w.channels_near(feet).filter(|&(p, b)| {
+                    b == Block::Beacon
+                        && x.abs_diff(p[0]) <= 50
+                        && z.abs_diff(p[2]) <= 50
+                        && w.loaded_block(p) == Some(Block::Beacon)
+                })
+            };
+            for (p, _) in page(idle, pulse) {
+                self.beacon_activated(a, feet, p, channel::beacon(w, p).tier);
+            }
+        }
         for (p, b) in stations(w, feet, beacons, pulse) {
             if b == Block::WetConduit {
                 if !conduit {
@@ -78,6 +120,7 @@ impl Life {
                 continue;
             }
             let info = channel::beacon(w, p);
+            self.beacon_activated(a, feet, p, info.tier);
             let radius = 10 * (1 + u32::from(info.tier));
             if !info.permits(info.primary, 0)
                 || x.abs_diff(p[0]) > radius

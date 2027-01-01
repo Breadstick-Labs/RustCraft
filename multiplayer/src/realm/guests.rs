@@ -199,6 +199,143 @@ mod tests {
     use rustcraft_voxel::Generator;
     use std::time::Duration;
 
+    fn prepare_first_tame(sim: &mut Simulation) -> Result<()> {
+        use rustcraft_survival::life::{Body, Creature};
+        use rustcraft_voxel::Block;
+        let layer = sim.layers.get_mut(&Dimension::Overworld).unwrap();
+        let life = &mut layer.life;
+        life.rules.spawn_animals = false;
+        life.rules.spawn_monsters = false;
+        let feet = [0.5, 116., 0.5];
+        sim.online.get_mut(&OWNER).unwrap().player.relocate(feet);
+        for z in -3..=1 {
+            layer.world.set(0, 115, z, Block::Stone);
+            for y in 116..=119 {
+                layer.world.set(0, y, z, Block::Air);
+            }
+        }
+        life.entity([0.5, 116., -1.5], Body::Creature(Creature::Wolf), 8);
+        // At this moment the tame succeeds and the private world's
+        // time-based ID would be 1, already used by the guest.
+        life.time = (49311 ^ life.entities.last().unwrap().id) - 1;
+        sim.explorers.get_mut(&OWNER).unwrap().pack.items.belt[0] = Some(Stack::one(352));
+        sim.input(
+            &OWNER,
+            Input {
+                pitch: -0.4,
+                command: Some(Command::Use),
+                ..Default::default()
+            },
+        )
+    }
+
+    #[test]
+    fn first_tame_cannot_claim_an_online_or_saved_guests_credit() -> Result<()> {
+        use rustcraft_survival::progress::Goal;
+        for (at_hit, at_delivery) in [(true, true), (true, false), (false, true), (false, false)] {
+            let mut sim = Simulation::new(91, Generator::CURRENT, Mode::Survival)?;
+            let player =
+                Player::at_spawn(&mut sim.layers.get_mut(&Dimension::Overworld).unwrap().world);
+            let mut local =
+                super::super::session::LocalSession::new(sim, player, Explorer::default())?;
+            let sim = &mut local.simulation;
+            let guest = [1; 32];
+            sim.admit_guest(guest, "Visitor".into(), 2)?;
+            assert_eq!(sim.explorers[&guest].owner, 1);
+            if !at_hit {
+                sim.leave(&guest);
+            }
+            sim.step();
+            // Admission cannot revoke the host's active riding, fishing or
+            // lead tickets. A later guest must skip the reserved number.
+            assert_eq!(sim.explorers[&OWNER].owner, 0);
+            let reserved = sim.explorers[&OWNER].reserved_owner.unwrap();
+            let later = [2; 32];
+            sim.admit_guest(later, "Later".into(), 3)?;
+            assert_ne!(sim.explorers[&later].owner, reserved);
+            sim.leave(&later);
+
+            prepare_first_tame(sim)?;
+            let feet = sim.online[&OWNER].player.feet;
+            let life = &mut sim.layers.get_mut(&Dimension::Overworld).unwrap().life;
+            let mut victim = Explorer::default();
+            victim.owner = 9;
+            assert!(life.hit_player_from(&mut victim, feet, 50, false, Some(1)));
+            // A saved owner ID alone cannot identify a live attacker.
+            // Credit queued for a real attacker cannot pass to the host.
+            assert_eq!(victim.journal.has(Goal::Adventure), at_hit);
+            assert_eq!(life.has_pending_progress(), at_hit);
+            if !at_hit && at_delivery {
+                sim.admit_guest(guest, "Visitor".into(), 2)?;
+            } else if at_hit && !at_delivery {
+                sim.leave(&guest);
+            }
+            sim.step();
+            let host = &sim.explorers[&OWNER];
+            assert!(host.journal.has(Goal::Tame));
+            assert_eq!(host.owner, reserved);
+            assert!(host.reserved_owner.is_none());
+            assert_ne!(host.owner, 0);
+            assert_ne!(host.owner, sim.explorers[&guest].owner);
+            assert!(!host.journal.has(Goal::Adventure));
+            let visitor = &sim.explorers[&guest];
+            assert_eq!(visitor.journal.has(Goal::Adventure), at_hit && at_delivery);
+            assert!(!visitor.journal.has(Goal::Tame));
+            assert!(
+                !sim.layers[&Dimension::Overworld]
+                    .life
+                    .has_pending_progress()
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_first_tame_keeps_live_credit_for_a_fuse_on_a_later_layers_turn() -> Result<()> {
+        use rustcraft_survival::{
+            life::{Body, Creature},
+            progress::Goal,
+        };
+        use rustcraft_voxel::Block;
+        let mut sim = Simulation::new(91, Generator::CURRENT, Mode::Survival)?;
+        let player =
+            Player::at_spawn(&mut sim.layers.get_mut(&Dimension::Overworld).unwrap().world);
+        let mut local = super::super::session::LocalSession::new(sim, player, Explorer::default())?;
+        let sim = &mut local.simulation;
+        let guest = [1; 32];
+        sim.admit_guest(guest, "Visitor".into(), 2)?;
+        sim.explorers.get_mut(&guest).unwrap().journey.dimension = Dimension::Nether;
+        sim.online
+            .get_mut(&guest)
+            .unwrap()
+            .player
+            .relocate([12.5, 116., 0.5]);
+        let under = sim.layers.get_mut(&Dimension::Nether).unwrap();
+        let at = [0, 116, 0];
+        under.world.set(0, 116, 0, Block::Tnt);
+        under.world.set(0, 117, 0, Block::Air);
+        under.world.set(1, 116, 0, Block::Air);
+        under.world.set(1, 117, 0, Block::Air);
+        assert!(
+            under
+                .life
+                .machines
+                .prime_from(&mut under.world, at, under.life.time, Some(0))
+        );
+        under.life.time += 79;
+        under
+            .life
+            .entity([1.5, 116., 0.5], Body::Creature(Creature::Zombie), 1);
+        prepare_first_tame(sim)?;
+        sim.step();
+        let host = &sim.explorers[&OWNER];
+        assert_ne!(host.owner, 0);
+        assert!(host.journal.has(Goal::Tame));
+        assert!(host.journal.has(Goal::Enemy));
+        assert!(!sim.explorers[&guest].journal.has(Goal::Enemy));
+        Ok(())
+    }
+
     #[test]
     fn duplicate_names_and_prefixes_cannot_claim_a_saved_owner() -> Result<()> {
         let mut sim = Simulation::new(91, Generator::CURRENT, Mode::Survival)?;
@@ -259,6 +396,8 @@ mod tests {
         slot.explorer.owner = 716;
         slot.explorer.pack.items.belt[5] = Some(Stack::one(264));
         let mut driver = slot.open()?;
+        use rustcraft_survival::progress::Goal;
+        assert!(slot.explorer.journal.has(Goal::Diamonds));
         slot.advance(&mut driver);
         let host = dir.join("host");
         let busy = std::net::UdpSocket::bind("127.0.0.1:0")?;
@@ -354,6 +493,10 @@ mod tests {
         assert!(driver.chat("hello"));
         assert_eq!(driver.messages(), ["<Owner> hello"]);
         assert!(driver.messages().is_empty());
+        slot.explorer.journal.award(Goal::CureVillager);
+        slot.advance(&mut driver);
+        let message = format!("Goal reached · Owner · {}", Goal::CureVillager.title());
+        assert_eq!(driver.messages(), [message.as_str()]);
         assert!(driver.chat("/give @s 4390:8"));
         assert!(
             driver
@@ -384,6 +527,8 @@ mod tests {
             reply.chat.iter().filter(|s| *s == "<Owner> hello").count(),
             1
         );
+        assert_eq!(reply.chat.iter().filter(|s| **s == message).count(), 1);
+        assert!(!reply.explorer.journal.has(Goal::CureVillager));
         assert!(
             !reply
                 .chat
@@ -405,6 +550,7 @@ mod tests {
         assert_eq!(private.chat, ["To Owner: found ore"]);
         assert_eq!(driver.messages(), ["From Twin: found ore"]);
         let witness = drive(&mut slot, &mut driver, second.exchange(Input::default())).await?;
+        assert_eq!(witness.chat.iter().filter(|s| **s == message).count(), 1);
         assert_eq!(
             witness
                 .chat

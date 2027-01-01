@@ -94,11 +94,13 @@ fn passive_pig_lightning_preserves_youth_and_an_occupied_seat() {
 
 #[test]
 fn passive_colored_eggs_hatch_only_on_a_successful_throw_after_restart() {
+    use rustcraft_survival::progress::Goal;
     for (seed, n) in [(1, 1), (2, 0)] {
         for (meta, coat) in [(0, 0), (1, 2), (2, 1)] {
             let mut g = Game::new(seed);
+            // Keep the seeded hatch roll on the sixth tick.
             for y in 116..=119 {
-                g.world.set(8, y, 4, Block::Stone);
+                g.world.set(8, y, 1, Block::Stone);
             }
             g.actor.pack.items.belt[0] = Some(Stack {
                 meta,
@@ -116,6 +118,8 @@ fn passive_colored_eggs_hatch_only_on_a_successful_throw_after_restart() {
             g.wait(6);
             g.inventory(&[]);
             assert_eq!(g.life.entities.len(), n, "seed {seed} meta {meta}");
+            assert!(!g.actor.journal.has(Goal::Breed));
+            assert_eq!(g.actor.journal.count(Goal::BreedAll), 0);
             for e in &g.life.entities {
                 assert!(matches!(e.body, Body::Young(Creature::Chicken)));
                 assert_eq!(e.form.coat(), coat);

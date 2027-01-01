@@ -8,6 +8,7 @@ mod carried;
 pub use carried::MovingHomes;
 pub(super) use carried::possessions;
 mod harvest;
+pub(super) use harvest::smoked;
 mod residents;
 #[cfg(test)]
 mod tests;

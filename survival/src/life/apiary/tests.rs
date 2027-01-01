@@ -340,7 +340,13 @@ fn apiary_signed_tree_colony_wakes_once_and_does_not_refill_edited_or_empty_site
     assert!(w.loaded(pos).is_none());
     assert_eq!(l.apiary.homes[&p].residents[0].remaining, cold);
     w.column(pos);
-    assert!(l.remove_home(&mut w, p, Block::BeeNestSouth, &Explorer::default(), true));
+    assert!(l.remove_home(
+        &mut w,
+        p,
+        Block::BeeNestSouth,
+        &mut Explorer::default(),
+        true
+    ));
     let sealed = l
         .entities
         .iter()
@@ -418,7 +424,13 @@ fn apiary_loss_before_discovery_via_regular_replacement_never_creates_two_coloni
     // Mining owns its own release, including when it reaches the site first.
     let mut w = World::with_generator(3905553, Generator::Trials);
     let mut l = Life::default();
-    assert!(l.remove_home(&mut w, p, Block::BeeNestSouth, &Explorer::default(), false));
+    assert!(l.remove_home(
+        &mut w,
+        p,
+        Block::BeeNestSouth,
+        &mut Explorer::default(),
+        false
+    ));
     assert_eq!(l.entities.iter().filter(|e| e.bee()).count(), expected);
     assert!(l.entities.iter().all(|e| e.bee()
         && e.form.bee()
@@ -716,5 +728,87 @@ fn saving_checks_physical_stacks_outside_the_visible_pack() {
         assert!(audit(&life, &offline).is_err());
         life.furnaces.clear();
         audit(&life, &offline).unwrap();
+    }
+}
+
+#[test]
+fn creative_can_bottle_a_smoked_hive_even_with_honey_or_no_room() {
+    use crate::progress::Goal;
+    for (glass, full) in [(1, false), (2, false), (2, true)] {
+        let mut l = Life::default();
+        let mut w = World::new(712);
+        l.change(&mut w, P, Block::Beehive5);
+        w.set(P[0], P[1] - 1, P[2], Block::Campfire);
+        let mut a = Explorer {
+            mode: Mode::Creative,
+            ..Default::default()
+        };
+        if full {
+            a.pack.items.belt.fill(Some(Stack::one(257)));
+            a.pack.items.bag.fill(Some(Stack::one(257)));
+        } else {
+            a.pack.items.bag[0] = Some(Stack::one(620));
+        }
+        a.pack.items.belt[0] = Stack::checked(374, 0, glass);
+        let result = l.act(&mut w, &mut a, aim(P), false, Some(Command::Use));
+        assert_eq!(result.changed, Some(P));
+        assert_eq!(at(&mut w, P).honey(), Some(0));
+        assert!(a.journal.has(Goal::HoneyHarvest));
+        assert_eq!(
+            a.pack.items.belt[0],
+            Some(Stack::one(if glass == 1 { 620 } else { 374 }))
+        );
+        if full {
+            assert_eq!(l.physical_stacks().collect::<Vec<_>>(), [Stack::one(620)]);
+        } else {
+            assert_eq!(a.pack.items.bag[0].unwrap().count, glass);
+        }
+    }
+}
+
+#[test]
+fn full_nest_and_smoked_bottle_check_the_exact_action() {
+    use crate::progress::Goal;
+    for (base, count, silk, earns) in [
+        (Block::BeeNest, 3, true, true),
+        (Block::BeeNest, 2, true, false),
+        (Block::BeeNest, 3, false, false),
+        (Block::Beehive, 3, true, false),
+    ] {
+        let mut w = World::new(712);
+        let mut l = Life::default();
+        let mut a = Explorer::default();
+        l.change(&mut w, P, base);
+        l.apiary.homes.insert(P, home(base.launch_id(), count));
+        assert!(l.remove_home(&mut w, P, base, &mut a, silk));
+        assert_eq!(a.journal.has(Goal::SilkNest), earns);
+    }
+    for (heat, tool, full, earns) in [
+        (Block::Campfire, 374, true, true),
+        (Block::SoulCampfire, 374, true, true),
+        (Block::Fire, 374, true, false),
+        (Block::Campfire, 359, true, false),
+        (Block::Campfire, 374, false, false),
+    ] {
+        let mut w = World::new(712);
+        let mut l = Life::default();
+        let mut a = Explorer::default();
+        a.pack.items.belt[0] = Some(Stack::one(tool));
+        l.change(
+            &mut w,
+            P,
+            if full {
+                Block::Beehive5
+            } else {
+                Block::Beehive
+            },
+        );
+        w.set(P[0], P[1] - 1, P[2], heat);
+        l.act(&mut w, &mut a, aim(P), false, Some(Command::Use));
+        assert_eq!(
+            a.journal.has(Goal::HoneyHarvest),
+            earns,
+            "{heat:?} {tool} {full}"
+        );
     }
 }

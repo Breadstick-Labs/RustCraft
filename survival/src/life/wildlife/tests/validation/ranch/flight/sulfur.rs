@@ -215,3 +215,45 @@ fn absorbed_stone_blocks_magma_damage_but_tnt_ignites() {
         );
     }
 }
+
+#[test]
+fn only_acceptance_of_explosives_by_an_adult_counts() {
+    use crate::progress::Goal as Award;
+    for (young, item, tossed) in [
+        (true, 46, false),
+        (false, 1, false),
+        (false, 46, false),
+        (false, 46, true),
+    ] {
+        let (mut l, mut w) = arena();
+        let mut a = Explorer {
+            owner: 47,
+            ..Default::default()
+        };
+        l.entity(
+            point(0, -2),
+            if young {
+                Body::Young(SulfurCube)
+            } else {
+                Body::Creature(SulfurCube)
+            },
+            8,
+        );
+        if tossed {
+            l.drop_stack(point(0, -2), Stack::one(item));
+            l.pickups.toss(l.next_id, [0.; 3], a.owner);
+            l.entities.last_mut().unwrap().age = 40;
+            l = reload(&l);
+            l.tick(&mut w, &[point(0, 5)]);
+            l.record_progress(&mut a, point(0, 5));
+        } else {
+            a.pack.items.belt[0] = Some(Stack::one(item));
+            assert!(l.pet_use(&mut a, 0, 0, item));
+        }
+        assert_eq!(
+            a.journal.has(Award::ExplosiveCube),
+            !young && item == 46,
+            "{young} {item} {tossed}"
+        );
+    }
+}

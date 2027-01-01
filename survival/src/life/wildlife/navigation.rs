@@ -59,6 +59,30 @@ pub(super) struct Navigation {
     vex: Option<Box<vex::Flight>>,
 }
 
+impl Life {
+    /// Count one uninterrupted fall on a living pig. Navigation clears the
+    /// descent on a landing, swim or jump, even on a long downhill route.
+    pub(in crate::life) fn record_pig_ride(&self, a: &mut Explorer) {
+        let previous = a.pig_peak.take();
+        let Some(Ride::Pig(id)) = a.mount else { return };
+        let Some(pig) = self.pig_mount(id, a.owner) else {
+            return;
+        };
+        if a.vitals.health == 0 || !matches!(pig.body, Body::Creature(Creature::Pig)) {
+            return;
+        }
+        let seat = pig.at[1] + 1.;
+        let start = previous.unwrap_or(seat);
+        if start - seat > 5. {
+            a.achieve(crate::progress::Goal::Pig);
+        }
+        a.pig_peak = Some(match self.brains.get(&id).and_then(|b| b.navigation.peak) {
+            Some(peak) => start.min(peak + 1.).max(seat),
+            None => seat,
+        });
+    }
+}
+
 // A Breeze or frog commits to a landing before takeoff. Recheck each half-step
 // against world edits, including a newly placed ceiling or fence.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]

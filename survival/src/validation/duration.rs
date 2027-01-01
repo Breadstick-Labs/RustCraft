@@ -332,6 +332,11 @@ fn hostile_neighborhood_distinguishes_living_threats_from_neutral_animals() {
             life.entities[0].at[1] = y;
             life.act(&mut world, &mut a, AIM, false, Some(Command::Use));
             assert_eq!(a.interaction.resting(), !at_risk, "{kind:?} {name}");
+            assert_eq!(
+                a.journal.has(crate::progress::Goal::Sleep),
+                !at_risk,
+                "{kind:?} {name}"
+            );
             assert_eq!(a.bed, Some([0, 116, -2]));
             if at_risk {
                 assert_eq!(a.interaction.message(life.time), Some(Feedback::Unsafe));
@@ -450,6 +455,7 @@ fn daylight_checkpoint_and_side_of_approach_survive_reload() {
         aim.feet[0] += side as f32;
         life.act(&mut w, &mut a, aim, false, Some(Command::Use));
         assert!(!a.interaction.resting());
+        assert!(!a.journal.has(crate::progress::Goal::Sleep));
         let mut a: Explorer = serde_json::from_slice(&serde_json::to_vec(&a).unwrap()).unwrap();
         assert_eq!(a.bed, Some([0, 116, -3]));
         assert_eq!(a.home_position(&mut w), [side as f32 + 0.5, 116., -2.5]);

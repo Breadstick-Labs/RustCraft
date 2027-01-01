@@ -88,6 +88,61 @@ fn creeper(life: &mut Life) -> u64 {
 }
 
 #[test]
+fn tnt_waits_for_a_real_kill_and_credits_the_igniter_once_after_reload() {
+    use crate::progress::Goal;
+    for source in [None, Some((259, 0)), Some((385, 8)), Some((385, 9))] {
+        let (mut life, mut world, mut actor) = setup();
+        assert!(life.change(&mut world, TARGET, Block::Tnt));
+        if let Some((item, owner)) = source {
+            actor.owner = owner;
+            actor.pack.items.belt[0] = Some(Stack::one(item));
+            let used = life.act(&mut world, &mut actor, TOP, false, Some(Command::Use));
+            assert_eq!(used.changed, Some(TARGET));
+        } else {
+            assert!(life.machines.prime(&mut world, TARGET, life.time));
+        }
+        assert!(!actor.journal.has(Goal::Adventure));
+        assert!(life.machines.primed(life.time).eq([(TARGET, 80)]));
+        let mut life: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+        if actor.owner == 0 {
+            actor.owner = 71;
+            life.assign_solo_owner(actor.owner);
+        }
+        let mut earlier = Explorer {
+            owner: 90,
+            ..Explorer::default()
+        };
+        life.time += 78;
+        life.entity([5.5, 116., 4.5], Body::Creature(Creature::Zombie), 1);
+        let id = life.next_id;
+        life.recent_hits
+            .credit(id, life.time, earlier.owner, true, false);
+        life.tick(&mut world, &[USE.feet]);
+        assert!(life.blasts().is_empty());
+        life.deliver_progress(&mut actor);
+        assert!(!actor.journal.has(Goal::Enemy));
+        // Only 9 has left by the time the fuse runs out. The source for
+        // the next blast is resolved independently of the saved primer.
+        life.set_combat_roster([71, 8, earlier.owner].into_iter());
+        let credited = source.map(|_| actor.owner).filter(|&id| id != 9);
+        life.tick(&mut world, &[USE.feet]);
+        assert_eq!(life.blasts().len(), 1);
+        assert_eq!(life.blasts()[0].player, credited);
+        assert!(!life.entities.iter().any(|e| e.id == id && e.health != 0));
+        for (a, wins) in [
+            (&mut actor, credited.is_some()),
+            (&mut earlier, credited.is_none()),
+        ] {
+            life.deliver_progress(a);
+            assert_eq!(a.journal.has(Goal::Adventure), wins, "{source:?}");
+            assert_eq!(a.journal.has(Goal::Enemy), wins, "{source:?}");
+            assert!(!a.journal.has(Goal::ShootArrow));
+        }
+        assert!(!life.has_pending_progress());
+    }
+}
+
+#[test]
 fn repeated_creeper_use_spends_each_time_without_restarting_or_claiming_a_kill() {
     for (held, slot) in [(Stack::one(259), 0), (charges(2), 8)] {
         for mode in [Mode::Survival, Mode::Creative] {

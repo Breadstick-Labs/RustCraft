@@ -207,7 +207,11 @@ fn swollen_spines_respect_quiet_species_and_poison_immunity_on_contact() {
         l.entity([0.8, 116., 0.5], Body::Creature(kind), kind.max_hp());
         let id = l.entities[1].id;
         l.time = 1;
+        l.recent_hits.credit(id, l.time, 19, true, false);
         l.wildlife_step(&mut w, &[Observer::at([12., 116., 0.5])]);
+        let credit = l.recent_hits.claim(id, l.time).unwrap();
+        assert_eq!(credit.owner(), Some(19));
+        assert_eq!(credit.direct(), (!hit).then_some(19), "{kind:?}");
         assert_eq!(
             l.entities[1].health,
             kind.max_hp()

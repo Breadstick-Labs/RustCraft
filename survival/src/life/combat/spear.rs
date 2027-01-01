@@ -241,6 +241,7 @@ impl Thrust {
         {
             return false;
         }
+        let mut dismounted = false;
         let (damage, push) = if let Some(drive) = self.drive {
             let motion = life.spear_motion(defender, Some(player));
             let Some(hit) = drive.contact(life, Victim::Peer(defender.owner), motion) else {
@@ -251,18 +252,23 @@ impl Thrust {
             {
                 life.release_ride_in(w, ride, defender.owner);
                 defender.reset_fall();
+                dismounted = true;
             }
             (hit.damage_with(self.damage), hit.push)
         } else {
             (self.damage, true)
         };
         defender.select_hand(player.slot);
-        if damage > 0
+        let hurt = damage > 0
             && defender.mode != crate::progress::Mode::Creative
-            && !defender.guard_hit(life.time, self.ray.dir, damage)
-            && life.hit_player(defender, player.feet, damage, false)
-            && defender.vitals.health > 0
-        {
+            && !defender.guard_against(
+                life.time,
+                self.ray.dir,
+                damage,
+                Combatant::Player(self.owner),
+            )
+            && life.hit_player_from(defender, player.feet, damage, false, Some(self.owner));
+        if hurt && defender.vitals.health > 0 {
             life.defend_player(defender.owner, self.owner, player.feet);
         }
         // Guard and immunity can absorb the injury, but do not prevent
@@ -270,6 +276,11 @@ impl Thrust {
         if push && defender.vitals.health > 0 {
             let distance = self.knock * defender.gear.knockback_scale();
             player.knockback(w, self.ray.dir.map(|v| v * distance).into());
+        }
+        if (hurt || push || dismounted)
+            && let Some(drive) = self.drive
+        {
+            drive.affected(life, Victim::Peer(defender.owner));
         }
         true
     }
@@ -432,7 +443,11 @@ impl Life {
                 } else {
                     None
                 };
-                self.attack_with(w, aim, held.id, actor, i, hit);
+                if self.attack_with(w, aim, held.id, actor, i, hit)
+                    && let Some(drive) = drive
+                {
+                    drive.affected(self, Victim::Mob(id));
+                }
                 contacts += 1;
             }
         }

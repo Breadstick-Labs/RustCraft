@@ -144,8 +144,9 @@ fn egg_on_a_seated_pet_keeps_its_family_but_not_its_orders() {
 }
 
 #[test]
-fn rabbit_egg_can_draw_a_local_coat_instead_of_the_parent_coat() {
-    for (start, expected) in [(1, 4), (8, 5)] {
+fn a_rabbit_egg_inherits_the_parent_coat_without_breeding_credit() {
+    use rustcraft_survival::progress::Goal;
+    for start in [1, 8] {
         let mut g = Game::new(73);
         g.life.rules.spawn_animals = true;
         g.player.pitch = -0.6;
@@ -155,8 +156,8 @@ fn rabbit_egg_can_draw_a_local_coat_instead_of_the_parent_coat() {
         };
         g.actor.pack.items.belt[0] = Some(Stack { count: 2, ..egg });
         g.press(0, Command::Use);
-        // A desert rabbit relocated to the same temperate pen. The
-        // second clock value selects a habitat roll on the next use.
+        // The second clock would select a local coat for a courting
+        // pair. Using a matching egg on this rabbit is a separate event.
         g.life.entities[0].paint(4);
         g.life.time = start;
         g.reload();
@@ -168,7 +169,9 @@ fn rabbit_egg_can_draw_a_local_coat_instead_of_the_parent_coat() {
             g.life.entities[1].body,
             Body::Young(Creature::Rabbit)
         ));
-        assert_eq!(g.life.entities[1].form.coat(), expected);
+        assert_eq!(g.life.entities[1].form.coat(), 4);
+        assert!(!g.actor.journal.has(Goal::Breed));
+        assert_eq!(g.actor.journal.count(Goal::BreedAll), 0);
         assert!(g.actor.pack.items.belt[0].is_none());
     }
 }

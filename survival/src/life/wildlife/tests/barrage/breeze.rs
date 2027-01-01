@@ -156,3 +156,41 @@ fn expired_throws_cannot_touch_a_breeze_on_the_first_active_tick_after_reload() 
         }
     }
 }
+
+#[test]
+fn only_a_returned_breeze_bolt_counts_as_blowback() {
+    for returned in [true, false] {
+        let (mut l, mut w) = arena();
+        let target = add(&mut l, Breeze, 4, 0);
+        l.entities
+            .iter_mut()
+            .find(|e| e.id == target)
+            .unwrap()
+            .health = 1;
+        let at = above(point(0, 0), 1.2);
+        let v = [5., 0., 0.];
+        if returned {
+            l.resolve_actions(
+                &mut w,
+                vec![Action::Shot(at, v, ShotKind::WindCharge, target)],
+            );
+            l.arrow_flights.get_mut(&l.next_id).unwrap().deflected = Some(41);
+        } else {
+            let id = l.cast_wind(at, [1., 0., 0.], Some(41));
+            l.entities.iter_mut().find(|e| e.id == id).unwrap().body = Body::Shot {
+                kind: ShotKind::WindCharge,
+                velocity: v,
+            };
+        }
+        reload(&mut l);
+        let (mut a, p) = player(41, -6);
+        l.tick_players(&mut w, [(&a, &p)]);
+        l.record_progress(&mut a, p.feet);
+        assert!(
+            a.journal.has(crate::progress::Goal::Enemy),
+            "returned {returned}"
+        );
+        assert_eq!(a.journal.has(crate::progress::Goal::Blowback), returned);
+        a.gear.assert_xp(if returned { 40 } else { 0 });
+    }
+}

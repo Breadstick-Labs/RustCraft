@@ -152,6 +152,7 @@ impl Raid {
                         .any(|o| o.owner == owner && o.active && !o.position_only)
                     {
                         life.relics.award_hero(owner, self.level);
+                        life.achievements.award(owner, crate::progress::Goal::Hero);
                     }
                 }
             } else {

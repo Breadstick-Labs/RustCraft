@@ -153,13 +153,25 @@ impl Life {
         material: Block,
         replacement: Block,
         aim: Aim,
-        harvest: (&Explorer, bool),
+        harvest: (&mut Explorer, bool),
     ) -> bool {
         let replacement = if material.is_waterlogged() {
             Block::Water
         } else {
             replacement
         };
+        // Removing a heart severs the link immediately. Capture only its live
+        // protector and credit the miner after the block change succeeds.
+        let protector = material.heart().and_then(|_| {
+            self.entities
+                .iter()
+                .find(|e| {
+                    e.health > 0
+                        && matches!(e.body, super::Body::Creature(super::Creature::Creaking))
+                        && self.brains.get(&e.id).and_then(|brain| brain.heart()) == Some(position)
+                })
+                .cloned()
+        });
         let removed = if material.bee_home() {
             self.remove_home(world, position, material, harvest.0, harvest.1)
         } else {
@@ -167,6 +179,10 @@ impl Life {
         };
         if !removed {
             return false;
+        }
+        if let Some(e) = protector {
+            harvest.0.defeated(world, &e);
+            harvest.0.journal.kills = harvest.0.journal.kills.saturating_add(1);
         }
         self.finish_removal(world, position, material, Some((aim, harvest.0)));
         true

@@ -202,6 +202,24 @@ pub(crate) fn dialog(
     width: f32,
     body: impl FnOnce(&mut egui::Ui),
 ) {
+    dialog_frame(ctx, title, width, |ui| {
+        egui::ScrollArea::vertical()
+            .max_height((ctx.screen_rect().height() - 106.).max(90.))
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                body(ui);
+                super::pad_ui::scroll(ui);
+            });
+    });
+}
+
+/// A dialog with its own scrolling region can keep controls above the list.
+pub(super) fn dialog_frame(
+    ctx: &egui::Context,
+    title: &str,
+    width: f32,
+    body: impl FnOnce(&mut egui::Ui),
+) {
     let screen = ctx.screen_rect();
     dim(ctx);
     egui::Area::new(egui::Id::new(("dialog", title)))
@@ -216,13 +234,7 @@ pub(crate) fn dialog(
                 ui.separator();
                 ui.spacing_mut().button_padding = egui::vec2(7., 5.);
                 ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
-                egui::ScrollArea::vertical()
-                    .max_height((screen.height() - 106.).max(90.))
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        body(ui);
-                        super::pad_ui::scroll(ui);
-                    });
+                body(ui);
             });
         });
 }

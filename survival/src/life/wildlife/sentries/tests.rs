@@ -326,6 +326,35 @@ fn guard() -> (Life, World) {
 }
 
 #[test]
+fn a_lethal_shulker_bullet_can_finish_a_distant_hunters_skeleton() {
+    use crate::progress::Goal;
+    for (age, distance, earns) in [(99, 50., true), (99, 49., false), (100, 50., false)] {
+        let (mut l, mut w) = guard();
+        l.time = 200;
+        let mut hunter = Explorer {
+            owner: 17,
+            ..Default::default()
+        };
+        let mut p = Player::new(1);
+        let victim = [3.5, 198., 0.5];
+        p.feet = [victim[0], victim[1], victim[2] + distance];
+        l.entity(victim, Body::Creature(Creature::Skeleton), 1);
+        let id = l.next_id;
+        l.recent_hits
+            .credit(id, l.time - age, hunter.owner, true, false);
+        let target = Observer::at(TARGET);
+        l.launch_bullet(above(victim, 0.7), target);
+        l.entities.last_mut().unwrap().age = 12;
+        l.shulker_bullets(&mut w, &[Observer::new(&hunter, &p), target]);
+        assert_eq!(l.entities.iter().find(|e| e.id == id).unwrap().health, 0);
+        l.deliver_progress(&mut hunter);
+        assert_eq!(hunter.journal.has(Goal::Snipe), earns);
+        assert!(!hunter.journal.has(Goal::ShootArrow));
+        hunter.gear.assert_xp(if earns { 50 } else { 0 });
+    }
+}
+
+#[test]
 fn sentry_preserves_shell_color_when_opening_and_reloading() {
     let (mut l, mut w) = guard();
     for color in 0..16 {
@@ -420,6 +449,31 @@ fn guided_projectile_persists_tracks_and_hits_once_on_each_difficulty() {
         l.tick_actor(&mut w, &mut other, moved, false);
         assert_eq!(other.vitals.health, 20);
     }
+}
+
+#[test]
+fn a_shulker_bullet_can_finish_an_injured_creature_without_a_player_catalyst_award() {
+    use crate::progress::Goal;
+    let (mut l, mut w) = guard();
+    let pos = [3.5, 198., 0.5];
+    let target = Observer::at(TARGET);
+    w.set(3, 197, 0, Block::SculkCatalyst);
+    l.entity(pos, Body::Creature(Creature::Creeper), 4);
+    let victim = l.next_id;
+    l.recent_hits.credit(victim, l.time, 19, true, false);
+    l.time += 11;
+    l.launch_bullet(above(pos, 0.9), target);
+    l.shulker_bullets(&mut w, &[target]);
+    let e = l.entities.remove(1);
+    assert_eq!((e.id, e.health), (victim, 0));
+    l.finish_creature(&mut w, e, 0);
+    let mut actor = Explorer {
+        owner: 19,
+        ..Default::default()
+    };
+    l.deliver_progress(&mut actor);
+    assert!(actor.journal.has(Goal::Enemy));
+    assert!(!actor.journal.has(Goal::SculkKill));
 }
 
 #[test]

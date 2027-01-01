@@ -14,6 +14,14 @@ use crate::{
 use rustcraft_voxel::World;
 
 impl Life {
+    pub(in crate::life) fn lava_strider(&self, w: &World, a: &Explorer) -> Option<u64> {
+        let Ride::Horse(id) = a.mount? else {
+            return None;
+        };
+        let (kind, at) = self.mounted_at(id, a.owner)?;
+        (kind == Creature::Strider && on_lava(w, at)).then_some(id)
+    }
+
     pub(in crate::life) fn boost_strider(&mut self, a: &mut Explorer, slot: usize) -> bool {
         let Some(Ride::Horse(id)) = a.mount else {
             return false;
@@ -38,7 +46,12 @@ impl Life {
         });
         if brain.start_boost(id, self.time) {
             if a.mode != Mode::Creative {
-                crate::equipment::use_steering_rod(a.held_mut(slot), self.time);
+                let hand = a.held_mut(slot);
+                let before = *hand;
+                crate::equipment::use_steering_rod(hand, self.time);
+                if *hand != before {
+                    a.achieve(crate::progress::Goal::BoostStrider);
+                }
             }
             a.journal.use_item(707);
         }

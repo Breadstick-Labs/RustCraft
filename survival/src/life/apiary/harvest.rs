@@ -1,7 +1,7 @@
 //! Breaks and harvesting commit the voxel edit before releasing items.
 use super::*;
 
-fn smoked(w: &mut World, [x, y, z]: Cell) -> bool {
+pub(in crate::life) fn smoked(w: &mut World, [x, y, z]: Cell) -> bool {
     for depth in 1..=5 {
         let b = w.get(x, y - depth, z);
         if b.campfire_lit() {
@@ -27,7 +27,7 @@ impl Life {
         w: &mut World,
         p: Cell,
         block: Block,
-        actor: &Explorer,
+        actor: &mut Explorer,
         silk: bool,
     ) -> bool {
         let creative = actor.mode == crate::progress::Mode::Creative;
@@ -53,6 +53,9 @@ impl Life {
         if !self.change(w, p, Block::Air) {
             self.apiary.homes.insert(p, home);
             return false;
+        }
+        if silk && home.id == 236 && home.residents.len() == 3 {
+            actor.achieve(crate::progress::Goal::SilkNest);
         }
         if preserve {
             let item = self.apiary.seal(Dimension::of(w), home, level);

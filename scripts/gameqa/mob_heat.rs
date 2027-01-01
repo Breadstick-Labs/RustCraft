@@ -92,6 +92,7 @@ fn contact_heat_restarts_inside_the_hurt_window_without_a_second_pulse() {
 
 #[test]
 fn contact_heat_cooks_the_drop_but_only_pays_for_a_recent_hit() {
+    use rustcraft_survival::progress::Goal;
     for strike in [false, true] {
         let mut g = Game::new(7);
         g.life.entity(
@@ -117,7 +118,12 @@ fn contact_heat_cooks_the_drop_but_only_pays_for_a_recent_hit() {
             assert!(g.life.entities.iter().any(|e| e.id == id && e.health == 1));
             g.reload();
         }
+        // Start the contact tick with the pen streamed back in.
+        assert_eq!(g.world.get(8, 116, 5), Block::Fire);
+        assert!(!g.actor.journal.has(Goal::Adventure));
         g.wait(1);
+        assert_eq!(g.actor.journal.has(Goal::Adventure), strike);
+        assert!(!g.actor.journal.has(Goal::Enemy));
         assert!(
             !g.life.entities.iter().any(|e| e.id == id),
             "strike={strike} t={} {:?} {:?}",
@@ -138,6 +144,7 @@ fn contact_heat_cooks_the_drop_but_only_pays_for_a_recent_hit() {
             let rewards = &serde_json::to_value(&g.life.encounter).unwrap()["rewards"];
             assert_eq!(rewards.as_array().unwrap().len(), usize::from(strike));
             g.reload();
+            assert_eq!(g.actor.journal.has(Goal::Adventure), strike);
             g.wait(1);
         }
     }

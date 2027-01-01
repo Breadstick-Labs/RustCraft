@@ -51,6 +51,31 @@ fn both_ages_stash_a_whole_pile_without_admiring_or_trading_it() {
 }
 
 #[test]
+fn only_the_ingot_after_a_thrown_nugget_pile_earns_the_distraction() {
+    use crate::progress::Goal as Award;
+
+    let (mut l, mut w) = arena();
+    let id = add(&mut l, Piglin, 0, 0);
+    let (mut player, mut body) = buyer();
+    player.gear.armor.fill(None);
+    body.feet = point(-30, 0);
+    // Nuggets go straight into storage. The same unarmored player's next
+    // throw, a gold ingot, qualifies as soon as the piglin starts looking.
+    for item in [nuggets(37), Stack::one(266)] {
+        ready(&mut l, id, item);
+        l.pickups.toss(l.next_id, [0.; 3], player.owner);
+        l.entities.last_mut().unwrap().age = 40;
+        reload(&mut l);
+        l.tick_players(&mut w, [(&player, &body)]);
+        l.record_progress(&mut player, body.feet);
+        assert!(drops(&l).is_empty());
+        assert_eq!(stash(&l, id), 37);
+        assert_eq!(l.brains[&id].inspecting_gold(), item.id == 266);
+        assert_eq!(player.journal.has(Award::DistractPiglin), item.id == 266);
+    }
+}
+
+#[test]
 fn gathering_nuggets_does_not_restart_or_interrupt_a_paid_inspection() {
     let (mut l, mut w) = arena();
     let id = add(&mut l, Piglin, 0, 0);

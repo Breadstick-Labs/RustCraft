@@ -144,8 +144,14 @@ fn trace(w: &mut World, start: Point, end: Point, ray: Ray, read: TerrainRead) -
             delta[axis] = d.abs().recip();
         }
     }
-    // Every caller has a short perception range, never traverse unloaded paths to remote targets.
-    for _ in 0..128 {
+    // A 100-block spyglass ray can cross more than 128 cells diagonally.
+    // Only read loaded paths at that range. Keep ordinary AI rays bounded.
+    let cells = if matches!(read, TerrainRead::Loaded) {
+        224
+    } else {
+        128
+    };
+    for _ in 0..cells {
         if ray == Ray::Device && p == dest {
             return match read {
                 TerrainRead::Generate => true,

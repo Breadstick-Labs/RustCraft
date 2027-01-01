@@ -7,6 +7,14 @@ use web_time::Instant;
 #[cfg(not(target_arch = "wasm32"))]
 use web_time::SystemTime;
 
+// The spyglass and pumpkin masks paint over all middle-layer windows.
+// Notices must stay readable without taking a click away from gameplay.
+pub(super) fn feedback_area() -> egui::Area {
+    egui::Area::new("player_feedback".into())
+        .order(egui::Order::Foreground)
+        .interactable(false)
+}
+
 impl Desktop {
     pub(super) fn play_shortcuts(&mut self, ctx: &egui::Context, actions: &Actions) {
         if actions.pressed(Binding::Hud) {
@@ -62,20 +70,63 @@ impl Desktop {
         }
     }
 
-    pub(super) fn brief_message(&self) -> Option<&str> {
+    fn other_notice(&self) -> Option<&str> {
         let (start, msg) = self.feedback.as_ref()?;
-        (start.elapsed().as_secs() < 4 && !self.hide_hud).then_some(msg)
+        (start.elapsed().as_secs() < 4).then_some(msg)
+    }
+
+    pub(super) fn brief_message(&self) -> Option<&str> {
+        if self.hide_hud {
+            return None;
+        }
+        self.other_notice()
+            .or_else(|| self.journal.messages().next())
     }
 
     pub(super) fn brief_messages(&mut self, ctx: &egui::Context) {
-        if self.menu == Menu::Play {
-            // Opening a station can itself earn an achievement. Wait until
-            // the panel closes before marking the award seen and starting
-            // its timer. Check after this frame's input and server updates.
-            if super::input::locked(&self.explorer) {
-                return;
-            }
-            self.check_goals();
+        // Remote progress is captured from accepted frames, never from
+        // predicted clicks or the temporary empty pack during login.
+        if self.menu == Menu::Play && !self.online.playing {
+            let announce = self.life.rules.show_advancement_messages;
+            // A shared slot already receives the host's chat log.
+            #[cfg(not(target_arch = "wasm32"))]
+            let announce = announce && !self.sharing();
+            self.journal
+                .observe_local(&self.explorer, announce.then_some(&mut self.chat));
+        }
+        // Books and rest replace the HUD without opening a station. Follow
+        // the inventory the player sees, including a pending local window.
+        let locked = self.menu == Menu::Play
+            && (self.controls_locked()
+                || self.book.is_some()
+                || self.chat.open
+                || self.sleep_transition().is_some());
+        let room = ctx.screen_rect().size();
+        let slots = if self.menu != Menu::Play
+            || locked
+            || self.hide_hud
+            || self.other_notice().is_some()
+        {
+            0
+        } else if room.x >= 800. && room.y >= 540. {
+            3
+        } else {
+            1
+        };
+        #[cfg(target_arch = "wasm32")]
+        let gap = super::view::touch_gap(ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        let gap: Option<f32> = None;
+        let slots = if gap.is_some() { slots.min(1) } else { slots };
+        if let Some(cue) =
+            self.journal
+                .update_notices(slots, Instant::now(), self.prefs.notice_time())
+            && self.gameplay_audio()
+        {
+            self.audio.journal(cue, self.prefs.sound);
+        }
+        if locked {
+            return;
         }
         if let Some(msg) = self.brief_message() {
             let top = 12.;
@@ -87,12 +138,11 @@ impl Desktop {
             let width = ctx.screen_rect().width() * 0.46;
             let (msg, margin, font) = (msg, 8, egui::TextStyle::Body.resolve(&ctx.style()));
             #[cfg(target_arch = "wasm32")]
-            let (anchor, width, msg, margin, font) = if let Some(gap) = super::view::touch_gap(ctx)
-            {
+            let (anchor, width, msg, margin, font) = if let Some(gap) = gap {
                 let zoom = ctx.zoom_factor();
                 let h = ctx.screen_rect().height();
-                // The first meal can add a row of hearts and move its
-                // receipt above the sight. Leave space for both notices.
+                // A meal can add a row of hearts. Leave space above the
+                // sight for both an achievement and the next action hint.
                 let short = h * zoom <= 320.5;
                 let anchor = if short {
                     (egui::Align2::CENTER_TOP, [0., 62. / zoom])
@@ -102,24 +152,36 @@ impl Desktop {
                 (
                     anchor,
                     (gap - 6. / zoom).min(width),
-                    msg.strip_prefix("Achievement unlocked · ").unwrap_or(msg),
+                    if self.other_notice().is_none() {
+                        msg.split_once(" · ").map_or(msg, |(_, title)| title)
+                    } else {
+                        msg
+                    },
                     if short { 2 } else { 3 },
                     egui::FontId::proportional(if short { 9. / zoom } else { 10. / zoom }),
                 )
             } else {
                 (anchor, width, msg, margin, font)
             };
-            egui::Area::new("player_feedback".into())
-                .anchor(anchor.0, anchor.1)
-                .show(ctx, |ui| {
-                    egui::Frame::new()
-                        .fill(Color32::from_black_alpha(215))
-                        .inner_margin(margin)
-                        .show(ui, |ui| {
-                            ui.set_max_width(width);
-                            ui.label(egui::RichText::new(msg).font(font));
-                        });
-                });
+            feedback_area().anchor(anchor.0, anchor.1).show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(Color32::from_black_alpha(215))
+                    .inner_margin(margin)
+                    .show(ui, |ui| {
+                        ui.set_max_width(width);
+                        for (index, line) in std::iter::once(msg)
+                            .chain(self.journal.messages().skip(1))
+                            .enumerate()
+                        {
+                            self.journal.message_row(
+                                ui,
+                                index,
+                                egui::RichText::new(line).font(font.clone()),
+                                gap.is_some(),
+                            );
+                        }
+                    });
+            });
         }
     }
 

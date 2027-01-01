@@ -257,6 +257,47 @@ fn an_aged_flask_still_requires_overlap_with_the_initial_splash_box() {
 }
 
 #[test]
+fn catalyst_checks_the_last_damaging_splash_separately_from_kill_credit() {
+    use crate::progress::Goal;
+    for (first, second, direct) in [
+        ((Some(17), None), (None, Some(3)), false),
+        ((None, Some(3)), (Some(17), None), true),
+        ((Some(17), None), (None, None), true), // A dispenser has no attacker.
+    ] {
+        let mut w = arena();
+        w.set(1, 112, 0, Block::SculkCatalyst);
+        let mut l = Life::default();
+        l.entity(AIM.feet, Body::Creature(Creature::Creeper), 7);
+        for (shot, (owner, witch)) in [(10, first), (11, second)] {
+            let dose = Formula::find(Kind::Harming, Grade::Base)
+                .unwrap()
+                .stack(Delivery::Splash);
+            l.alchemy.payloads.insert(shot, dose);
+            l.alchemy.bottle_hits.insert(shot, (5, witch));
+            l.impacts.push(Impact {
+                projectile: shot,
+                item: 373,
+                at: AIM.feet,
+                owner,
+            });
+        }
+        l.release_bottles(&mut w);
+        let kills = l.apply_bottles();
+        assert_eq!(kills.len(), usize::from(second.0.is_some()));
+        let victim = l.entities.remove(0);
+        assert_eq!(victim.health, 0);
+        l.finish_creature(&mut w, victim, 0);
+        let mut actor = Explorer {
+            owner: 17,
+            ..Default::default()
+        };
+        l.deliver_progress(&mut actor);
+        assert!(actor.journal.has(Goal::Enemy));
+        assert_eq!(actor.journal.has(Goal::SculkKill), direct);
+    }
+}
+
+#[test]
 fn simultaneous_impacts_keep_their_own_margin_and_owner() {
     let mut w = arena();
     let mut l = Life::default();

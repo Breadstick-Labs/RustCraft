@@ -49,6 +49,9 @@ pub struct Journey {
     /// A recovery compass follows its present bearer, even after trade.
     #[serde(default)]
     last_death: Option<(Dimension, Cell)>,
+    /// Only a real outbound crossing starts a return-distance measurement.
+    #[serde(default, with = "rustcraft_voxel::player::checkpoint")]
+    nether_origin: Option<Point>,
     // Transient cause of the same-tick transfer. Death also returns home,
     // and the persisted ending flag only controls the first showing.
     #[serde(skip)]
@@ -107,6 +110,7 @@ impl Journey {
     }
 
     pub fn teleported(&mut self, dimension: Dimension) {
+        self.nether_origin = None;
         self.dimension = dimension;
         self.crossed_exit = false;
         self.charge = 0;
@@ -150,6 +154,9 @@ impl Journey {
             }
         };
         let return_home = self.dimension == Dimension::End;
+        if dest == Dimension::Nether {
+            self.nether_origin = Some(p);
+        }
         self.crossed_exit = return_home;
         if return_home && self.ending == crate::encounter::Ending::Unseen {
             self.ending = crate::encounter::Ending::Reading;
@@ -190,13 +197,74 @@ impl Life {
         }
         a.mount = None;
         a.reset_fall();
-        match t.dest {
+        let landing = match t.dest {
             Dimension::Nether if t.return_home => self
                 .spawn_at_anchor(world, a, !crossed_exit)
                 .unwrap_or_else(|| rustcraft_voxel::player::Player::at_spawn(world).feet),
             Dimension::End => self.end_landing(world),
             Dimension::Overworld if t.return_home => a.home_position(world),
             dest => self.linked_landing(world, t.from, dest == Dimension::Nether),
+        };
+        if (t.dest != Dimension::Nether || t.return_home)
+            && let Some(start) = a.journey.nether_origin.take()
+            && !t.return_home
+            && t.dest == Dimension::Overworld
+            && (start[0] - landing[0]).hypot(start[2] - landing[2]) >= 7000.
+        {
+            a.achieve(crate::progress::Goal::FastTravel);
+        }
+        landing
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::progress::Goal;
+
+    #[test]
+    fn fast_travel_compares_portal_entry_with_the_actual_return_landing() {
+        let mut w = World::new(67);
+        let mut nether = World::with_generator(67, Generator::Nether);
+        let origin = portals::build_gate(&mut w, [0, 95, 0]);
+        let mut away = Life::default();
+        away.gates
+            .push(portals::build_gate(&mut nether, [0, 95, 0]));
+        portals::build_gate(&mut nether, [875, 95, 0]);
+        for (distance, interrupt, earns) in [
+            (6999, false, false),
+            (7000, true, false),
+            (7000, false, true),
+        ] {
+            let mut a = Explorer::default();
+            let mut home = Life::default();
+            let destination = portals::build_gate(&mut w, [distance, 95, 0]);
+            home.gates.extend([origin, destination]);
+            for _ in 0..79 {
+                assert!(a.journey.contact(&mut w, [0.5, 95., 0.5]).is_none());
+            }
+            let out = a.journey.contact(&mut w, [0.5, 95., 0.5]).unwrap();
+            assert_eq!(out.dest, Dimension::Nether);
+            assert!(!a.journal.has(Goal::Nether));
+            away.arrive(&mut nether, &mut a, out);
+            assert!(a.journal.has(Goal::Nether));
+            a = serde_json::from_slice(&serde_json::to_vec(&a).unwrap()).unwrap();
+            if interrupt {
+                a.journey.teleported(Dimension::Nether);
+            }
+            for _ in 0..80 {
+                a.journey.contact(&mut nether, [875.5, 95., 2.5]);
+            }
+            let inbound = (0..80)
+                .find_map(|_| a.journey.contact(&mut nether, [875.5, 95., 0.5]))
+                .unwrap();
+            assert!(!a.journal.has(Goal::FastTravel));
+            let landing = home.arrive(&mut w, &mut a, inbound);
+            assert_eq!(landing[0], distance as f32 + 0.5);
+            assert_eq!(a.journal.has(Goal::FastTravel), earns);
+            a.gear.assert_xp(if earns { 100 } else { 0 });
+            assert!(a.journey.nether_origin.is_none());
+            w.set(distance, 95, 0, Block::Air);
         }
     }
 }

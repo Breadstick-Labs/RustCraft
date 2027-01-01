@@ -3,6 +3,7 @@ use crate::{
     identity::atomic,
 };
 use anyhow::{Context, Result, bail, ensure};
+use rustcraft_survival::progress::Completed;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -36,6 +37,8 @@ pub(crate) enum Action {
     Save,
     Stop,
     Kick(Id),
+    Advancement(Vec<Id>, rustcraft_survival::life::AchievementEdit),
+    AdvancementMessages(Option<bool>),
     Give(Id, rustcraft_survival::Stack),
     Logic(Id, rustcraft_survival::life::logic::Edit),
     Teleport(Id, Id),
@@ -44,6 +47,7 @@ pub(crate) enum Action {
 
 struct Session {
     name: String,
+    completed: Option<Completed>,
     messages: VecDeque<String>,
     last_sent: VecDeque<u64>,
     role: Role,
@@ -137,6 +141,7 @@ impl Operators {
             id,
             Session {
                 name: name.clone(),
+                completed: None,
                 messages: VecDeque::new(),
                 last_sent: VecDeque::new(),
                 role,
@@ -197,6 +202,24 @@ impl Operators {
     fn broadcast(&mut self, text: &str) {
         for session in self.sessions.values_mut() {
             Self::enqueue(session, text);
+        }
+    }
+    /// Start from the welcome snapshot so nobody hears about a returning
+    /// player's history. Only the title of a new public award goes to chat.
+    pub(crate) fn observe_achievements(&mut self, id: &Id, now: Completed, announce: bool) {
+        let Some(session) = self.sessions.get_mut(id) else {
+            return;
+        };
+        // Keep up while muted so enabling announcements never replays history.
+        let Some(old) = session.completed.replace(now) else {
+            return;
+        };
+        if !announce || old == now || session.role == Role::Agent {
+            return;
+        }
+        let name = session.name.clone();
+        for message in now.since(old).filter_map(|g| g.announcement(&name)) {
+            self.broadcast(&message);
         }
     }
     fn target(&self, query: &str) -> Result<Id> {
@@ -283,6 +306,17 @@ impl Operators {
         let (verb, rest) = match commands::parse(command, role)? {
             Parsed::Time(time) => {
                 return Ok((Action::Time(time), format!("Set world time to {time}")));
+            }
+            Parsed::AdvancementMessages(value) => {
+                return Ok((Action::AdvancementMessages(value), String::new()));
+            }
+            Parsed::Advancement(args, change) => {
+                let targets = match args.split_ascii_whitespace().next() {
+                    Some("@s") => vec![source.context("Select an online player")?],
+                    Some("@a") => self.sessions.keys().copied().collect(),
+                    _ => vec![self.leading_target(args)?.0],
+                };
+                return Ok((Action::Advancement(targets, change), String::new()));
             }
             Parsed::Give(args, item) => {
                 let (target, _) = self.leading_target(args)?;
@@ -449,6 +483,38 @@ impl Operators {
 mod tests {
     use super::*;
     use crate::commands::gift;
+    use rustcraft_survival::progress::Goal;
+
+    #[test]
+    fn shared_milestones_ignore_history_roots_and_agent_actions() {
+        let host = [0; 32];
+        let guest = [2; 32];
+        let mut ops = Operators::private(host);
+        ops.joined(guest, "Scout".into());
+        ops.drained(&host);
+        ops.drained(&guest);
+        let mut journal = rustcraft_survival::progress::Progress::default();
+        journal.award(Goal::Iron);
+        ops.observe_achievements(&guest, journal.completed(), true);
+        for g in [Goal::Pack, Goal::Adventure, Goal::Bench, Goal::Eat] {
+            journal.award(g);
+        }
+        ops.observe_achievements(&guest, journal.completed(), true);
+        for g in [Goal::Froglights, Goal::TrimSet] {
+            journal.award(g);
+        }
+        ops.observe_achievements(&guest, journal.completed(), true);
+        ops.observe_achievements(&guest, journal.completed(), true);
+        let expected = [Goal::Froglights, Goal::TrimSet]
+            .map(|g| format!("Challenge complete · Scout · {}", g.title()));
+        for id in [host, guest] {
+            assert_eq!(ops.drained(&id), expected);
+        }
+        ops.restrict_agent(&guest);
+        journal.award(Goal::Nether);
+        ops.observe_achievements(&guest, journal.completed(), true);
+        assert!(ops.drained(&host).is_empty());
+    }
 
     #[test]
     fn cheats_persist_restrict_direct_requests_and_refresh_operator_help() -> Result<()> {

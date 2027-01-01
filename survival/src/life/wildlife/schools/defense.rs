@@ -113,6 +113,7 @@ pub(in crate::life) fn touch(
         _ => 3,
     };
     if actor.apply_hit(damage, 0, true) {
+        actor.attacked_by(Combatant::Mob(e.id));
         actor.apply(dose(e.form.puff()));
     }
 }
@@ -128,17 +129,20 @@ impl Life {
         else {
             return;
         };
-        let damage = combat::creature_hit(
+        let damage = self.alchemy.creature_hit(
             &mut self.creature_recovery,
-            id,
+            e,
             self.time,
             1 + source.form.puff() as u8,
         );
         if damage == 0 {
             return;
         }
-        let (damage, _) = self.alchemy.physical_hit(e, damage, &mut self.recovery);
+        let (damage, landed) = self.alchemy.physical_hit(e, damage, &mut self.recovery);
         rescue::hands!(self).injure(e, damage, &mut self.alchemy);
+        if landed {
+            self.recent_hits.mob_hit(id);
+        }
         if crate::life::splash::conditions::accepts(target.kind, Effect::Poison) {
             self.alchemy.sting(id, dose(source.form.puff()));
         }

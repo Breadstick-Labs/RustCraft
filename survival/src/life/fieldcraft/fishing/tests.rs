@@ -1,5 +1,8 @@
 use super::*;
-use crate::{progress::Mode, travel::Dimension};
+use crate::{
+    progress::{Goal, Mode},
+    travel::Dimension,
+};
 use rustcraft_voxel::Generator;
 
 const AIM: Aim = Aim {
@@ -58,6 +61,7 @@ fn a_line_follows_the_first_mob_by_handle_across_a_checkpoint_and_pulls_once() {
     assert_eq!(life.entities[1].at[0], 7.5);
     assert_eq!(life.entities.len(), 2);
     assert_eq!(a.pack.items.belt[0].unwrap().damage(), 5);
+    assert!(!a.journal.has(Goal::CatchFish));
     assert!(life.furnishings.lines.is_empty() && life.fishing_hooks.is_empty());
     assert!(life.alchemy.approaches.is_empty() && life.alchemy.closed_water.is_empty());
     check(&life).unwrap();
@@ -89,6 +93,80 @@ fn an_offhand_pull_preserves_the_stack_thrower_delay_and_initial_motion() {
 }
 
 #[test]
+fn reeling_a_dropped_fish_checks_the_stack_at_retrieval_even_with_a_free_rod() {
+    for mode in [Mode::Survival, Mode::Creative] {
+        for (id, expected) in [
+            (349, true),
+            (515, true),
+            (516, true),
+            (518, true),
+            (350, false),
+            (517, false),
+            (520, false),
+        ] {
+            let (mut w, mut life, mut a) = dock();
+            a.mode = mode;
+            life.drop_stack([6.5, 80.7, 1.5], Stack::one(id));
+            use_rod(&mut w, &mut life, &mut a);
+            assert!(life.furnishings.lines[&a.owner].hooked());
+            assert!(!a.journal.has(Goal::CatchFish));
+            use_rod(&mut w, &mut life, &mut a);
+            assert_eq!(a.journal.has(Goal::CatchFish), expected, "{mode:?} {id}");
+            assert_eq!(
+                a.pack.items.belt[0].unwrap().damage(),
+                if mode == Mode::Creative { 0 } else { 3 }
+            );
+            assert_eq!(life.entities.len(), 1);
+        }
+    }
+}
+
+#[test]
+fn a_quiet_cast_and_reel_require_an_intact_rod_and_an_actual_use() {
+    for action in ["cast", "wall", "reel", "break", "switch", "tick"] {
+        let (mut w, mut life, mut a) = dock();
+        let mut p = rustcraft_voxel::player::Player::from_pose(AIM.feet, 0., 0., 0);
+        w.set(1, 80, 3, Block::SculkSensor);
+        life.entity([6.5, 80., 1.5], Body::Creature(Creature::Cow), 10);
+        if action == "wall" {
+            w.set(4, 81, 1, Block::Glass);
+        } else if action != "cast" {
+            if action == "break" {
+                let rod = a.pack.items.belt[0].as_mut().unwrap();
+                rod.set_damage(rod.durability().unwrap().total - 5);
+            }
+            use_rod(&mut w, &mut life, &mut a);
+            assert!(life.furnishings.lines[&a.owner].hooked());
+            assert!(!a.journal.has(Goal::AvoidVibration));
+        }
+        p.sneaking = true;
+        if action == "tick" {
+            p.slot = 1;
+            life.tick_avatar(&mut w, &mut a, &mut p, false);
+        } else {
+            let mut aim = AIM;
+            aim.slot = usize::from(action == "switch");
+            life.act_from(&mut w, &mut a, aim, false, Some(Command::Use), Some(&p));
+        }
+        assert_eq!(
+            life.furnishings.lines.contains_key(&a.owner),
+            action == "cast",
+            "{action}"
+        );
+        assert_eq!(
+            a.pack.items.belt[0].is_none(),
+            action == "break",
+            "{action}"
+        );
+        assert_eq!(
+            a.journal.has(Goal::AvoidVibration),
+            matches!(action, "cast" | "reel"),
+            "{action}"
+        );
+    }
+}
+
+#[test]
 fn a_solid_or_water_surface_intercepts_the_cast_before_a_mob() {
     let (mut w, mut life, mut a) = dock();
     life.entity([6.5, 80., 1.5], Body::Creature(Creature::Cow), 10);
@@ -111,7 +189,7 @@ fn a_solid_or_water_surface_intercepts_the_cast_before_a_mob() {
 fn a_late_wall_lost_target_or_range_break_cancels_without_loot_or_wear() {
     for cause in 0..4 {
         let (mut w, mut life, mut a) = dock();
-        life.drop_stack([6.5, 80.7, 1.5], Stack::one(264));
+        life.drop_stack([6.5, 80.7, 1.5], Stack::one(349));
         use_rod(&mut w, &mut life, &mut a);
         assert!(life.furnishings.lines[&a.owner].hooked());
         match cause {
@@ -132,6 +210,7 @@ fn a_late_wall_lost_target_or_range_break_cancels_without_loot_or_wear() {
         };
         use_rod(&mut w, &mut life, &mut a);
         assert_eq!(a.pack.items.belt[0], Some(Stack::one(346)));
+        assert!(!a.journal.has(Goal::CatchFish));
         assert_eq!(life.entities.len(), 1);
         assert!(life.fishing_hooks.is_empty() && life.furnishings.lines.is_empty());
     }

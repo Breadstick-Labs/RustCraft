@@ -15,6 +15,9 @@ pub(super) enum Victim {
 #[derive(Clone, Debug, Default)]
 pub(in crate::life) struct Contacts {
     last: BTreeMap<(u64, u64, Victim), u64>,
+    // The contact cooldown can expire during one charge. Remember at most
+    // five distinct living targets for that use, across both mobs and peers.
+    stabbed: BTreeMap<(u64, u64), Vec<Victim>>,
     mobs: Vec<(u64, Point)>,
     craft: Vec<(u64, Point)>,
 }
@@ -39,6 +42,9 @@ impl Life {
         contacts.craft.clear();
         if active {
             contacts
+                .stabbed
+                .retain(|&(_, since), _| self.time.saturating_sub(since) <= 315);
+            contacts
                 .last
                 .retain(|_, t| self.time.saturating_sub(*t) < 9);
             contacts
@@ -49,6 +55,7 @@ impl Life {
                 .extend(self.fleet.views().map(|v| (v.id, v.at)));
         } else {
             contacts.last.clear();
+            contacts.stabbed.clear();
         }
     }
 
@@ -67,18 +74,23 @@ impl Life {
         }
     }
 
-    pub(in crate::life) fn unseat_creature(&mut self, id: u64) {
+    pub(in crate::life) fn unseat_creature(&mut self, id: u64) -> bool {
+        let mut dismounted = false;
         if let Some(ticket) = self.passengers.remove(&id) {
             self.fleet.dismount(ticket);
             self.cart_ejections.insert(id, self.time);
+            dismounted = true;
         }
         // Being hit as a mount does not eject the riders above it.
         if self.jockeys.iter().any(|pair| pair.rider == id) {
             self.release_passenger_mob(id);
+            dismounted = true;
         }
         if self.horses.values().any(|horse| horse.jockey == Some(id)) {
             self.release_jockey(id);
+            dismounted = true;
         }
+        dismounted
     }
 }
 
@@ -165,10 +177,30 @@ impl Drive {
         } else {
             0
         };
-        (damage > 0 || push || unseat).then_some(Impact {
+        if damage == 0 && !push && !unseat {
+            return None;
+        }
+        Some(Impact {
             damage,
             push,
             unseat,
         })
+    }
+
+    // Contact alone spends wear and starts the cooldown. A victim counts
+    // only after damage, knockback or an actual dismount resolves.
+    pub(super) fn affected(self, life: &mut Life, victim: Victim) {
+        let victims = life
+            .spear_contacts
+            .stabbed
+            .entry((self.owner, self.since))
+            .or_default();
+        if victims.len() < 5 && !victims.contains(&victim) {
+            victims.push(victim);
+            if victims.len() == 5 {
+                life.achievements
+                    .award(self.owner, crate::progress::Goal::SpearMany);
+            }
+        }
     }
 }

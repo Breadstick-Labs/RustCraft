@@ -110,6 +110,8 @@ impl GameHost {
             .join(id, name.clone(), self.admissions.capacity)?;
         self.realm.set_skin(id, skin);
         self.operators.joined(id, name);
+        self.operators
+            .observe_achievements(&id, joined.0.completed, false);
         self.connections.insert(id, session.clone());
         Ok(joined)
     }
@@ -622,6 +624,38 @@ mod tests {
     use super::*;
     use crate::{operators::Operators, realm::Realm};
     use std::task::{Context, Poll, Waker};
+
+    #[test]
+    fn changing_achievement_chat_between_ticks_respects_the_rule_when_earned() -> Result<()> {
+        use rustcraft_survival::{Stack, progress::Goal};
+        let dir = tempfile::tempdir()?;
+        let mut host = GameHost::new(
+            Realm::open(dir.path(), "1", None)?,
+            Operators::open(dir.path(), Default::default())?,
+            Admissions::private(2, String::new()),
+        );
+        let id = [5; 32];
+        let (session, _peer) = watch::channel(());
+        host.join_player(&session, id, "Scout".into(), Vec::new())?;
+        host.operators.drained(&id);
+        let rule = "gamerule show_advancement_messages";
+        // Two changes and both receipts happen before the next step.
+        host.realm.give(id, Stack::one(265))?;
+        host.command(None, &format!("{rule} false"), 0)?;
+        host.realm.give(id, Stack::one(264))?;
+        host.command(None, &format!("{rule} true"), 0)?;
+        host.step();
+        assert_eq!(
+            host.operators.drained(&id),
+            [format!(
+                "Achievement unlocked · Scout · {}",
+                Goal::Iron.title()
+            )]
+        );
+        host.step();
+        assert!(host.operators.drained(&id).is_empty());
+        Ok(())
+    }
 
     #[test]
     fn input_reaches_the_next_tick_while_another_view_is_being_built() -> Result<()> {

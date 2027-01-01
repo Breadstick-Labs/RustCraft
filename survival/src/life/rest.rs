@@ -228,6 +228,9 @@ impl Life {
                         abandoned: false,
                     },
                 );
+            } else {
+                // A straw bed counts toward the sleep vote, but cannot set a spawn.
+                actor.achieve(crate::progress::Goal::Sleep);
             }
             actor.awake_ticks = 0;
             actor.vitals.damaged_since_rest = false;

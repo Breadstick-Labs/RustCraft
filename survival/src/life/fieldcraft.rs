@@ -155,9 +155,10 @@ impl Life {
                     || [aim.feet[0], aim.feet[1] + a.eye_height(false), aim.feet[2]],
                     |p| p.eye().to_array(),
                 );
-                if let Some(line) = self.furnishings.lines.get(&a.owner).copied() {
+                let cast = self.furnishings.lines.get(&a.owner).copied();
+                if let Some(line) = cast {
                     if line.hooked() {
-                        if let Some(wear) = self.reel_hook(w, a.owner, aim.feet, eye)
+                        if let Some(wear) = self.reel_hook(w, a, aim.feet, eye)
                             && !free
                         {
                             crate::equipment::spend_tool_points(
@@ -177,6 +178,7 @@ impl Life {
                                 ^ a.owner.rotate_left(37),
                         );
                         let fish = self.alchemy.retrieve(w, a, line, roll);
+                        a.reeled_item(fish);
                         self.drop_stack(aim.feet, fish);
                         if !free {
                             let xp = 1 + ((roll >> 32) % 6) as u32;
@@ -187,6 +189,14 @@ impl Life {
                     self.stop_fishing(a.owner);
                 } else {
                     self.cast_line(w, a, aim, eye, held?);
+                }
+                // Only a cast or a reel with a surviving rod has use
+                // effects. A line that snaps or is put away is silent.
+                if player.is_some_and(|p| p.sneaking)
+                    && a.held(aim.slot).is_some()
+                    && (cast.is_some() || self.furnishings.lines.contains_key(&a.owner))
+                {
+                    self.avoided_vibration(w, a, cell(aim.feet));
                 }
             }
             Command::Use | Command::Attack => {
@@ -236,6 +246,9 @@ impl Life {
                         }
                         a.journal.use_item(id);
                         let glow = ink.id == 602;
+                        if glow {
+                            a.achieve(crate::progress::Goal::GlowSign);
+                        }
                         a.interaction.tell(Feedback::SignGlow(glow), self.time);
                         out.field_action = Some(FieldAction::Ink { glow });
                     } else if let Some(dye) = held.and_then(Stack::dye_color)
@@ -336,6 +349,10 @@ impl Life {
                             },
                         );
                         self.machines.jukebox_record_changed(w, h, self.time, true);
+                        if w.habitat(h[0], h[1], h[2]) == rustcraft_voxel::climate::Habitat::Meadow
+                        {
+                            a.achieve(crate::progress::Goal::MeadowMusic);
+                        }
                         a.journal.use_item(id);
                         if !free {
                             consume(a.held_mut(aim.slot));

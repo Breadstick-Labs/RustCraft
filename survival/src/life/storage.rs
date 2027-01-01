@@ -551,12 +551,31 @@ impl Life {
         Some(cells)
     }
 
+    #[cfg(test)]
     pub(super) fn open_storage(&mut self, w: &mut World, p: Cell) -> bool {
+        self.open_storage_for(w, p, None)
+    }
+
+    pub(super) fn open_storage_for(
+        &mut self,
+        w: &mut World,
+        p: Cell,
+        mut actor: Option<&mut Explorer>,
+    ) -> bool {
         let Some(cells) = self.accessible_halves(w, p) else {
             return false;
         };
         for cell in cells.into_iter().flatten() {
             self.windows.pairs.insert(cell, cells);
+            if let Some(a) = actor.as_deref_mut()
+                && !self.environment.chests.contains_key(&cell)
+                && w.chest_source(cell)
+                    == Some(ChestSource::Landmark(
+                        rustcraft_voxel::structures::Kind::BastionRemnant,
+                    ))
+            {
+                a.achieve(crate::progress::Goal::BastionLoot);
+            }
             self.prepare_storage(w, cell);
         }
         true

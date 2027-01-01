@@ -106,10 +106,14 @@ fn a_single_loaded_arrow_survives_an_inventory_move_and_world_restart() {
             a.pack.items.belt.swap(0, 3);
             a = serde_json::from_slice(&serde_json::to_vec(&a).unwrap()).unwrap();
             assert_eq!(a.pack.items.belt[3].unwrap().loaded_arrow(), Some(arrow));
+            assert!(!a.journal.has(crate::progress::Goal::ShootCrossbow));
             l.time += 150;
             input(&mut l, &mut a, 3, Command::Use);
             assert_eq!(l.entities.len(), 1);
+            assert!(a.journal.has(crate::progress::Goal::ShootCrossbow));
+            assert!(!a.journal.has(crate::progress::Goal::ShootArrow));
             let e = &l.entities[0];
+            assert!(l.arrow_flights[&e.id].crossbow);
             assert!(matches!(e.body,Body::Thrown{item:262,velocity} if velocity==[3.15,0.,0.]));
             assert_eq!(l.drawn_arrows[&e.id], (true, true));
             assert_eq!(l.throwers[&e.id], 75);
@@ -206,6 +210,7 @@ fn only_a_crossbow_can_load_the_offhand_rocket_and_the_bolt_survives_a_save() {
     assert_eq!(a.gear.offhand, Stack::checked(844, 2, 1));
     assert_eq!(a.pack.items.belt[0].unwrap().loaded_arrow(), a.gear.offhand);
     input(&mut l, &mut a, 0, Command::Use);
+    assert!(a.journal.has(crate::progress::Goal::ShootCrossbow));
     assert_eq!(a.pack.items.belt[0], Stack::checked(532, 3, 1));
     let shot = l.entities.last().unwrap();
     assert!(matches!(shot.body, Body::Thrown { item: 844, .. }));
@@ -219,4 +224,98 @@ fn only_a_crossbow_can_load_the_offhand_rocket_and_the_bolt_survives_a_save() {
         }
     ));
     assert_eq!(l.throwers[&shot.id], a.owner);
+}
+
+#[test]
+fn a_tipped_bolt_separates_direct_hits_from_instant_magic() {
+    use crate::{
+        alchemy::{Grade, Kind},
+        progress::Goal,
+    };
+    use rustcraft_voxel::player::Player;
+
+    for (kind, tip) in [
+        (Creature::Pillager, Kind::Harming),
+        (Creature::Skeleton, Kind::Healing),
+    ] {
+        // The bolt deals 7–11, then the tip tops up to 12. If recovery
+        // refuses the bolt, the coating never reaches its target.
+        for (hp, recovering, direct_kill) in
+            [(1, false, true), (12, false, false), (1, true, false)]
+        {
+            let (mut w, mut l) = range();
+            w.set(2, 113, 0, Block::Air);
+            let mut a = Explorer {
+                owner: 75,
+                ..Default::default()
+            };
+            let mut avatar = Player::new(77);
+            avatar.feet = [52.5, 112., 0.5];
+            l.entity([2.5, 112., 0.5], Body::Creature(kind), hp);
+            if recovering {
+                l.creature_recovery.insert(l.next_id, (l.time, 11));
+            }
+            let arrow = Formula::find(tip, Grade::Strong)
+                .unwrap()
+                .stack(Delivery::Tipped);
+            let mut tool = Stack::one(532);
+            tool.load_arrow(arrow);
+            a.pack.items.belt[0] = Some(tool);
+            input(&mut l, &mut a, 0, Command::Use);
+            let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+            l.tick_players(&mut w, [(&a, &avatar)]);
+            l.record_progress(&mut a, avatar.feet);
+            assert_eq!(a.journal.has(Goal::Enemy), !recovering, "{kind:?} {hp}");
+            if recovering {
+                assert!(
+                    l.entities
+                        .iter()
+                        .any(|e| matches!(e.body, Body::Creature(k) if k == kind) && e.health == 1)
+                );
+            }
+            assert_eq!(a.journal.has(Goal::ShootArrow), !recovering);
+            assert_eq!(
+                a.journal.has(Goal::PillagerShot),
+                direct_kill && kind == Creature::Pillager
+            );
+            assert_eq!(
+                a.journal.has(Goal::Snipe),
+                direct_kill && kind == Creature::Skeleton
+            );
+        }
+    }
+}
+
+#[test]
+fn a_pillager_requires_a_crossbow_kill_even_after_a_shaft_is_saved() {
+    use crate::progress::Goal;
+    for (charged, kind) in [
+        (false, Creature::Pillager),
+        (true, Creature::Pillager),
+        (true, Creature::Skeleton),
+    ] {
+        let (mut w, mut l) = range();
+        let mut a = Explorer {
+            owner: 75,
+            ..Default::default()
+        };
+        w.set(2, 113, 0, Block::Air);
+        l.entity([2.5, 112., 0.5], Body::Creature(kind), 1);
+        if charged {
+            a.pack.items.belt[0] = Some(Stack::charged_crossbow());
+            input(&mut l, &mut a, 0, Command::Use);
+        } else {
+            l.launch_projectile(START, SPEED, 262, Some(75));
+        }
+        let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+        assert!(!a.journal.has(Goal::PillagerShot));
+        l.tick(&mut w, &[FEET]);
+        l.record_progress(&mut a, FEET);
+        assert!(a.journal.has(Goal::ShootArrow));
+        assert!(a.journal.has(Goal::Enemy));
+        assert_eq!(
+            a.journal.has(Goal::PillagerShot),
+            charged && kind == Creature::Pillager
+        );
+    }
 }

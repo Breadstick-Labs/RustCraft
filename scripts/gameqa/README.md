@@ -61,7 +61,8 @@ Exit 0 with `ok: true` means every selected check passed. On failure, use the er
 | --- | --- |
 | `catalog` | Live item, recipe, fuel and state registry |
 | `world` | Seeded Rust journeys with checkpoints. Farm potatoes, breed cattle, cure poison, regrow wild berries, craft pies, eat the last cake slice and drink honey with a full pack, test stew against golden apple effects, automate cooking, recapture a fish, sprint during recovery, swap worn rods and reject malformed ones, reel in salmon, grow gourds with a copper hoe and reload a completed trial before its meal drops. Sell rotten flesh after the cleric runs out of redstone. Check Fortune III harvests, bamboo and berry planting surfaces, and the fuel cost of smoking a potato with bowls or a wooden hoe. |
-| `client` | Seed 64 in Chromium. Check rendered terrain, selected hotbar slot and inventory pixels, then verify the slot through save, reload, wheel input and a second save. At 320×240 verify the Drink hint, absorption timer and extra hearts. Finish a bottle, switch to the next and check both omen timers, the achievement and exactly one saved use. |
+| `client` | Seed 64 in Chromium. Check terrain, hotbar and inventory pixels. Open the journal with L and from Pause. Check the pack and log icons, turn on Paths, then hide the completed pack and check that the log moves to the root. Verify the selected slot through save, reload, wheel input and a second save. At 320×240 finish a bottle and check that the first drink stays quiet. Open the pack and verify its banner, both omen timers, absorption hearts, the next Drink hint and exactly one saved use. |
+| `achievements` | Mute achievement chat, grant a challenge and restore chat. Move a diamond between slots to earn its revoked goal. Check the single announcement and saved XP. |
 | `craft`, `hopper`, `retry` | Drag crafting, hopper transfer or recovery after a failed save |
 | `meal`, `cancel`, `farm`, `flock` | Eating during starvation, interrupted eating, crop growth or breeding chickens |
 | `recipes`, `furnace` | Search twice at the same caret or start a cooking batch |
@@ -71,6 +72,8 @@ Exit 0 with `ok: true` means every selected check passed. On failure, use the er
 | `ledge`, `wall` | Refusing an unsupported bed or placing a crafted wall across restarts |
 
 For example, `python3 scripts/gameqa/integration.py --only farm` runs one browser case. Use `--only world` for the Rust tests. A focused pass covers only the selected work. Rerun the suite on the corrected combined revision before handoff.
+
+To check achievement timing, `--only world` includes [both routes from an empty pack to a diamond](journal/opening.rs). One player collects the first log before opening the pack. The other opens the pack first. Both runs check the journal on every tick, including saves just before pickups, during smelting and with recipe results on the cursor. The other [journal journeys](journal.rs) cover simultaneous pickups, habitat visits, falls, levitation, hunting and breeding.
 
 ### Extend coverage
 

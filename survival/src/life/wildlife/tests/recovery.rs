@@ -80,15 +80,30 @@ fn a_tag_cannot_start_or_block_a_weakened_patients_apple_cure() {
     let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
     let initial = snapshot(&l, id).remaining;
     assert!((3600..=6000).contains(&initial));
+    l.record_progress(&mut a, point(0, 1));
+    assert!(!a.journal.has(crate::progress::Goal::CureVillager));
     let mut resident = mob(&l, id).collision_body().unwrap();
     resident.id = id;
-    for _ in 0..initial {
+    for _ in 1..initial {
         l.time += 1;
-        l.tend_patients(&w, &[(0, resident)]);
+        l.tend_patients(&w, &[(0, resident)], &[]);
     }
+    assert_eq!(snapshot(&l, id).remaining, 1);
+    let (mut neighbour, near) = player(67, 1);
+    let (_, far) = player(a.owner, 150);
+    let mut absent = l.clone();
+    absent.tick_players(&mut w, [(&neighbour, &near)]);
+    assert!(mob(&absent, id).villager().is_some());
+    absent.record_progress(&mut neighbour, near.feet);
+    absent.record_progress(&mut a, far.feet);
+    assert!(!a.journal.has(crate::progress::Goal::CureVillager));
+    assert!(!neighbour.journal.has(crate::progress::Goal::CureVillager));
+    l.tick_players(&mut w, [(&neighbour, &near), (&a, &far)]);
     assert!(mob(&l, id).villager().is_some());
     let view = l.village_view(point(0, 1), a.owner, &l.resident_views());
     assert_eq!(view.name_for(id), Some("Ari"));
+    l.record_progress(&mut a, point(0, 1));
+    assert!(a.journal.has(crate::progress::Goal::CureVillager));
     assert_eq!(view.grateful, [id]);
 }
 
@@ -375,7 +390,7 @@ fn reinfection(generator: rustcraft_voxel::Generator, currency: u16) {
         body.id = id;
         for _ in 0..snapshot(&l, id).remaining {
             l.time += 1;
-            l.tend_patients(&w, &[(0, body)]);
+            l.tend_patients(&w, &[(0, body)], &[]);
         }
         assert_eq!(mob(&l, id).villager(), Some(stationed));
         assert!(mob(&l, id).sold_out());
@@ -475,7 +490,7 @@ mod validation {
                 resident.id = id;
                 for _ in 0..initial {
                     l.time += 1;
-                    l.tend_patients(&w, &[(0, resident)]);
+                    l.tend_patients(&w, &[(0, resident)], &[]);
                 }
                 let e = mob(&l, id);
                 assert_eq!(e.villager(), Some(outfit));

@@ -63,6 +63,27 @@ fn swatch(d: Dose) -> Option<Stack> {
 }
 
 impl Alchemy {
+    pub(in crate::life) fn assign_solo_owner(&mut self, owner: u64) {
+        for cloud in &mut self.clouds {
+            for (target, _) in &mut cloud.next {
+                if *target == Target::Avatar(0) {
+                    *target = Target::Avatar(owner);
+                }
+            }
+        }
+        for id in self
+            .clouds
+            .iter_mut()
+            .map(|cloud| &mut cloud.owner)
+            .chain(self.sprays.iter_mut().map(|spray| &mut spray.owner))
+            .chain(self.burst.iter_mut().map(|burst| &mut burst.2))
+        {
+            if *id == Some(0) {
+                *id = Some(owner);
+            }
+        }
+    }
+
     pub(in crate::life) fn detonation(&mut self, e: &Entity) {
         let Some(doses) = self.affected.get(&e.id) else {
             return;

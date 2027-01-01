@@ -202,6 +202,7 @@ impl Entity {
         actor: &mut Explorer,
         now: u64,
         difficulty: Difficulty,
+        source: Combatant,
     ) {
         let Body::ShulkerBullet { velocity } = self.body else {
             return;
@@ -216,11 +217,13 @@ impl Entity {
             Difficulty::Normal => 4,
             Difficulty::Hard => 6,
         };
-        if !actor.guard_hit(now, velocity, damage)
-            && actor.apply_hit(damage, 4, true)
-            && actor.vitals.health > 0
-        {
-            actor.levitate(200);
+        if actor.guard_hit(now, velocity, damage) {
+            actor.record_block(Some(source), true);
+        } else if actor.apply_hit(damage, 4, true) {
+            actor.attacked_by(source);
+            if actor.vitals.health > 0 {
+                actor.levitate(200);
+            }
         }
         actor
             .vitals
@@ -273,7 +276,7 @@ impl Life {
         if self.sentries.targets.is_empty() && self.sentries.falling.is_empty() {
             return;
         }
-        use arrows::flight::{BodyHit, Flight, Sweep};
+        use arrows::flight::{BodyHit, Sweep};
         let bodies: Vec<_> = self
             .entities
             .iter()
@@ -364,14 +367,9 @@ impl Life {
             e.body = Body::ShulkerBullet { velocity };
             match sweep.hit {
                 Some(BodyHit::Player(id)) => {
-                    self.arrow_flights.insert(
-                        e.id,
-                        Flight {
-                            pending: Some((self.time, id)),
-                            ready: true,
-                            ..Default::default()
-                        },
-                    );
+                    let flight = self.arrow_flights.entry(e.id).or_default();
+                    flight.pending = Some((self.time, id));
+                    flight.ready = true;
                 }
                 Some(BodyHit::Creature(id)) => {
                     hits.push((id, e.id));
@@ -402,10 +400,20 @@ impl Life {
                     Brain::dodge(&mut self.brains, e, self.time);
                     continue;
                 }
-                let (raw, _) =
-                    combat::creature_impact(&mut self.creature_recovery, id, self.time, 4);
+                let raw = self
+                    .alchemy
+                    .creature_hit(&mut self.creature_recovery, e, self.time, 4);
                 let (damage, landed) = self.alchemy.physical_hit(e, raw, &mut self.recovery);
                 rescue::hands!(self).injure(e, damage, &mut self.alchemy);
+                if landed {
+                    self.recent_hits.mob_hit(id);
+                    if e.health == 0
+                        && kind == Creature::Skeleton
+                        && let Some(owner) = self.recent_hits.credited_player(id, self.time)
+                    {
+                        self.achievements.skeleton_shot(owner, players, e.at, None);
+                    }
+                }
                 if landed && e.health > 0 {
                     if kind == Creature::Shulker {
                         self.shell_hit(w, players, index, shot);

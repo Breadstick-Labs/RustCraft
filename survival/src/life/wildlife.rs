@@ -65,6 +65,7 @@ pub mod recovery;
 mod relic;
 pub mod schools;
 pub(super) mod sentries;
+mod spyglass;
 pub use relic::OminousLoad;
 pub(super) use relic::{CarriedOmens, Relics};
 mod silverfish;
@@ -1030,7 +1031,8 @@ impl Life {
                 } else {
                     h.drive(me.kind, w, &mut e.at, now, roll, speed)
                 };
-                if wild && h.tamer.is_some() {
+                if wild && let Some(owner) = h.tamer {
+                    self.achievements.award(owner, crate::progress::Goal::Tame);
                     self.affection.insert(me.id, now + 24);
                     self.wild_since.remove(&me.id);
                 }
@@ -1314,7 +1316,7 @@ impl Life {
         self.waves(players);
         self.advance_pairs(w, &partners);
         self.admit_bees(w, arrivals);
-        self.tend_patients(w, &mobs);
+        self.tend_patients(w, &mobs, players);
         self.guest_steps(w, &mobs);
         // Defer all world-step loot until the resident is removed. Several
         // causes can reach the same ID in one step. Newly dropped items and
@@ -1689,7 +1691,10 @@ impl Life {
                             && !matches!(mob.kind, Creature::Wither | Creature::WitherSkeleton),
                     ) && !combat::storm_protected(&self.creature_recovery, e, now)
                         && (!self.flowers.skull_mobs.active(e.id, now)
-                            || combat::creature_hit(&mut self.creature_recovery, e.id, now, 1) > 0)
+                            || self
+                                .alchemy
+                                .creature_hit(&mut self.creature_recovery, e, now, 1)
+                                > 0)
                     {
                         rescue::hands!(self).injure(
                             e,
@@ -1870,9 +1875,9 @@ impl Life {
                     {
                         contact_burn = true;
                         let damage = if direct {
-                            combat::creature_hit(
+                            self.alchemy.creature_hit(
                                 &mut self.creature_recovery,
-                                e.id,
+                                e,
                                 now,
                                 heat.damage,
                             )
@@ -1925,7 +1930,8 @@ impl Life {
                         // Leaving a flame just before a periodic burn pulse
                         // must not bypass the direct hit's recovery window.
                         let damage =
-                            combat::creature_hit(&mut self.creature_recovery, e.id, now, 1);
+                            self.alchemy
+                                .creature_hit(&mut self.creature_recovery, e, now, 1);
                         rescue::hands!(self).burn(
                             e,
                             self.alchemy.damage(e, damage),

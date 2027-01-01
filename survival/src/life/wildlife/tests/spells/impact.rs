@@ -376,6 +376,34 @@ fn void_losses_and_replaced_bodies_cannot_keep_a_cast_alive() {
 }
 
 #[test]
+fn only_fangs_with_a_caster_replace_the_last_attacker() {
+    use crate::progress::Goal;
+    for present in [false, true] {
+        let (mut l, _, caster, at) = cast();
+        if !present {
+            l.entities.retain(|e| e.id != caster);
+        }
+        l.entity(at, Body::Creature(Cow), 6);
+        let cow = l.next_id;
+        l.recent_hits.credit(cow, l.time, 19, true, false);
+        let (mut actor, mut p) = player(72, 0);
+        p.feet = at;
+        actor.vitals.health = 1;
+        for _ in 0..8 {
+            advance(&mut l, &[Observer::new(&actor, &p)]);
+        }
+        assert_eq!(mob(&l, cow).health, 0);
+        let credit = l.recent_hits.claim(cow, l.time).unwrap();
+        assert_eq!(credit.owner(), Some(19));
+        assert_eq!(credit.direct(), (!present).then_some(19));
+        l.waves.touch(&mut actor, at, l.time, l.rules.difficulty);
+        assert_eq!(actor.vitals.health, 0);
+        l.drop_on_death(&mut actor, at);
+        assert_eq!(actor.journal.has(Goal::Adventure), present);
+    }
+}
+
+#[test]
 fn simultaneous_spells_keep_separate_allegiances_and_one_hurt_interval() {
     for (difficulty, damage) in [(Difficulty::Easy, 6), (Difficulty::Hard, 9)] {
         for reverse in [false, true] {

@@ -415,6 +415,112 @@ fn gust_cannot_override_a_powered_leaf_or_open_a_door_from_its_upper_half() {
 }
 
 #[test]
+fn the_first_falling_step_after_a_portable_vertical_gust_earns_the_jump() {
+    use crate::progress::{Goal, Mode};
+    for (mode, portable, flying) in [
+        (Mode::Survival, true, false),
+        (Mode::Survival, false, false),
+        (Mode::Creative, true, false),
+        (Mode::Creative, true, true),
+        (Mode::Creative, false, false),
+    ] {
+        let (mut l, mut w) = arena();
+        let (mut a, mut p) = player(7, 7.5);
+        a.mode = mode;
+        let start = p.feet[1];
+        l.gust(
+            &mut w,
+            pulse([8.5, 116.25, 7.5], portable, 0),
+            &[wildlife::Observer::new(&a, &p)],
+        );
+        l.tick_avatar(&mut w, &mut a, &mut p, false);
+        // Starting flight after the impulse cancels the challenge even
+        // if the body still reaches the same height.
+        a.flying = flying;
+        let mut descending = false;
+        for _ in 0..60 {
+            assert!(!a.journal.has(Goal::WindJump));
+            let previous = p.feet[1];
+            p.step(&mut w, Default::default(), false, 0.05);
+            l.tick_avatar(&mut w, &mut a, &mut p, true);
+            if p.feet[1] < previous - 0.001 {
+                descending = true;
+                break;
+            }
+        }
+        assert!(descending && p.feet[1] - start >= 7.);
+        assert_eq!(a.falling, mode == Mode::Survival);
+        assert_eq!(a.journal.has(Goal::WindJump), portable && !flying);
+    }
+}
+
+#[test]
+fn saving_at_the_apex_keeps_the_only_qualifying_downward_sample() {
+    use crate::progress::Goal;
+    for save in [false, true] {
+        let (mut l, mut w) = arena();
+        let (mut a, mut p) = player(7, 7.5);
+        let start = p.feet[1];
+        // This off-center burst leaves the first downward sample just
+        // above seven blocks and the next one just below the threshold.
+        l.gust(
+            &mut w,
+            pulse([8.5, 116.25, 7.919], true, 0),
+            &[wildlife::Observer::new(&a, &p)],
+        );
+        l.tick_avatar(&mut w, &mut a, &mut p, false);
+        for tick in 1..=17 {
+            let previous = p.feet[1];
+            for _ in 0..3 {
+                p.step(&mut w, Default::default(), false, 1. / 60.);
+            }
+            l.tick_avatar(&mut w, &mut a, &mut p, true);
+            if tick == 15 && save {
+                a = reload(&a);
+                p = reload(&p);
+            }
+            if tick >= 16 {
+                assert!(p.feet[1] < previous);
+                assert_eq!(p.feet[1] - start >= 7., tick == 16);
+            }
+            assert_eq!(a.journal.has(Goal::WindJump), tick >= 16, "{save} {tick}");
+        }
+    }
+}
+
+#[test]
+fn only_the_latest_gust_can_earn_a_jump_but_both_keep_the_charge_damage_cap() {
+    use crate::progress::Goal;
+    let (mut life, mut w) = arena();
+    for portable in [false, true] {
+        let (mut a, mut p) = player(7, 7.5);
+        a.launched(Some(116.));
+        a.last_height = Some(119.);
+        p.feet[1] = 118.;
+        // A short first attempt has already crossed its peak. A fresh
+        // portable launch must be able to start a new attempt in midair.
+        if portable {
+            life.tick_survival(&mut w, &mut a, p.feet, Descent::default(), true);
+        }
+        life.gust(
+            &mut w,
+            pulse([8.5, 118.25, 7.5], portable, 0),
+            &[wildlife::Observer::new(&a, &p)],
+        );
+        life.take_wind(&w, &mut a, &mut p);
+        assert!(p.launch_velocity().is_some());
+        a = reload(&a);
+        for (y, down) in [(126., false), (125., true)] {
+            life.tick_survival(&mut w, &mut a, [8.5, y, 7.5], Descent::default(), down);
+        }
+        assert_eq!(a.journal.has(Goal::WindJump), portable);
+        life.tick_survival(&mut w, &mut a, [8.5, 116., 7.5], Descent::default(), true);
+        assert_eq!(a.vitals.health, 20);
+        assert_eq!(a.wind_height, None);
+    }
+}
+
+#[test]
 fn gust_scales_with_distance_takes_cover_and_distinguishes_packaged_charges() {
     for (portable, d, lateral, vertical) in [
         (true, 0., 0., 1.092917),

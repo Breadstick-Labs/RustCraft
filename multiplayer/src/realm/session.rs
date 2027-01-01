@@ -126,6 +126,7 @@ pub struct RuleOptions {
     pub lava_source_conversion: Option<bool>,
     pub pvp: Option<bool>,
     pub natural_regeneration: Option<bool>,
+    pub show_advancement_messages: Option<bool>,
     pub advance_time: Option<bool>,
     pub sleep_percentage: Option<u8>,
 }
@@ -142,6 +143,9 @@ impl RuleOptions {
         }
         if let Some(v) = self.natural_regeneration {
             rules.natural_regeneration = v;
+        }
+        if let Some(v) = self.show_advancement_messages {
+            rules.show_advancement_messages = v;
         }
         if let Some(v) = self.advance_time {
             rules.advance_time = v;

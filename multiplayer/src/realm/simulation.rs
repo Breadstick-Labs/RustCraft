@@ -103,24 +103,11 @@ impl<S> Simulation<S> {
     // The local terrain streamer owns eviction for its visible layer.
     pub(super) fn advance_with_stream(&mut self, streamed: Option<Dimension>) -> Tick {
         let mut tick = Tick::default();
-        let unassigned = self
-            .explorers
-            .get(&session::OWNER)
-            .is_some_and(|a| a.owner == 0);
         self.drive(
             streamed.map(|dim| (dim, &mut tick.effects)),
             |change| tick.changes.push(change),
             |action| tick.actions.push(action),
         );
-        // The first tame updated the active layer in bond_to. Drafts
-        // and vault claims can be in any other dimension.
-        if unassigned
-            && let Some(actor) = self.explorers.get(&session::OWNER).filter(|a| a.owner != 0)
-        {
-            for layer in self.layers.values_mut() {
-                layer.life.restore_local_records(actor.owner);
-            }
-        }
         tick.tick = self.tick;
         if streamed.is_some()
             && let Some(owner) = self.online.get(&session::OWNER)
@@ -145,6 +132,15 @@ impl<S> Simulation<S> {
         tick
     }
 
+    fn bind_local_owner(&mut self, owner: u64) {
+        for layer in self.layers.values_mut() {
+            layer.life.assign_solo_owner(owner);
+        }
+        for actor in self.explorers.values_mut() {
+            actor.assign_solo_attacker(owner);
+        }
+    }
+
     fn drive(
         &mut self,
         mut local: Option<(Dimension, &mut LocalEffects)>,
@@ -152,6 +148,24 @@ impl<S> Simulation<S> {
         mut action: impl FnMut(ActionResult),
     ) {
         let streamed = local.as_ref().map(|(dim, _)| *dim);
+        let solo = self
+            .explorers
+            .get(&session::OWNER)
+            .is_some_and(|a| a.owner == 0);
+        // A private world's first tame normally derives an ID from the pet
+        // and clock. In a shared save that ID could already belong to a
+        // guest. Reserve a free number, including offline players in the
+        // search, without dismounting the host or interrupting a cast.
+        if solo
+            && self.explorers.len() > 1
+            && self.explorers[&session::OWNER].reserved_owner.is_none()
+        {
+            let reserved = self.available_owner(1);
+            self.explorers
+                .get_mut(&session::OWNER)
+                .unwrap()
+                .reserved_owner = Some(reserved);
+        }
         self.locations.take();
         self.tick = self.tick.wrapping_add(1);
         let mut transfers = Vec::new();
@@ -159,7 +173,11 @@ impl<S> Simulation<S> {
         let mut charges = Vec::new();
         let mut promotions = BTreeSet::new();
         let mut members = BTreeMap::<Dimension, std::collections::BTreeSet<Id>>::new();
+        // A first tame can bind owner zero on the first layer's turn.
+        // Later layers still use the original IDs until bind_local_owner.
+        let mut roster = Vec::with_capacity(self.online.len());
         for id in self.online.keys() {
+            roster.push(self.explorers[id].owner);
             members
                 .entry(self.explorers[id].journey.dimension)
                 .or_default()
@@ -169,6 +187,7 @@ impl<S> Simulation<S> {
             let Some(ids) = members.get(&dim) else {
                 continue;
             };
+            layer.life.set_combat_roster(roster.iter().copied());
             let mut terrain = layer.world.prepare_columns(
                 ids.iter()
                     .filter(|id| Input::can_stride(&self.explorers[*id]))
@@ -716,6 +735,28 @@ impl<S> Simulation<S> {
         for shot in charges {
             let layer = self.layers.get_mut(&shot.destination()).unwrap();
             shot.arrive_loaded(&mut layer.life, &layer.world);
+        }
+        // The first tame in a local slot also reaches parked dimensions.
+        if solo && self.explorers[&session::OWNER].owner != 0 {
+            self.bind_local_owner(self.explorers[&session::OWNER].owner);
+        }
+        // Finish the tick for every connected player before publishing any
+        // frames, even when the event occurred on another dimension's turn.
+        for layer in self.layers.values_mut() {
+            if layer.life.has_pending_progress() {
+                for id in self.online.keys() {
+                    layer
+                        .life
+                        .deliver_progress(self.explorers.get_mut(id).unwrap());
+                }
+                layer.life.discard_offline_awards();
+            }
+        }
+        for id in self.online.keys() {
+            self.explorers
+                .get_mut(id)
+                .unwrap()
+                .finish_inventory_changes();
         }
     }
 }

@@ -88,9 +88,7 @@ impl Pack {
         journal: &mut crate::progress::Progress,
     ) {
         if matches!(slot, Slot::CraftResult) {
-            if let Some(output) = self.grid.collect(table, &mut self.items) {
-                journal.crafted(output.id, output.count);
-            }
+            self.craft_to(table, crate::stonecutting::Target::Inventory, journal);
         } else {
             self.click(slot, right, table, None);
         }

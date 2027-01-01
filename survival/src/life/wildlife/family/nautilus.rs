@@ -40,6 +40,7 @@ impl Life {
             if let Some(brain) = self.brains.get_mut(&id) {
                 brain.nautilus = None;
             }
+            actor.achieve(crate::progress::Goal::Tame);
             return Some(Feedback::Tamed);
         }
         let max = Creature::Nautilus.max_hp();

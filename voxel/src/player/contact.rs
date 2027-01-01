@@ -1,12 +1,18 @@
 //! Shared footprint for the controller and Survival. A partial floor may
 //! be in the feet cell, and a fence may extend above its own cell.
-use super::{Block, HALF, IVec3, Vec3, World, block_shape, bounds};
+use super::{Block, HALF, IVec3, Vec3, World, bounds, occupied_block, shape_from};
 use serde::{Deserialize, Serialize};
 
 const EPS: f32 = 0.0001;
 
 pub(super) fn floor_below(world: &mut World, p: Vec3, reach: f32) -> Option<(f32, Block)> {
-    find_floor(world, p, reach, false).map(|(top, b, _)| (top, b))
+    find_floor(
+        |x, y, z| occupied_block(world, x, y, z),
+        p,
+        reach,
+        Floor::First,
+    )
+    .map(|(top, b, _)| (top, b))
 }
 
 /// Keep the supporting cell even when only the edge of a foot overlaps it.
@@ -17,7 +23,12 @@ pub(super) fn landing_support(
     feet: [f32; 3],
 ) -> (Option<Block>, Option<[i32; 2]>) {
     let p = Vec3::from(feet);
-    let Some((_, block, cell)) = find_floor(world, p, 0., true) else {
+    let Some((_, block, cell)) = find_floor(
+        |x, y, z| occupied_block(world, x, y, z),
+        p,
+        0.,
+        Floor::Nearest,
+    ) else {
         return (None, None);
     };
     (
@@ -26,11 +37,33 @@ pub(super) fn landing_support(
     )
 }
 
+/// With leather boots, a powder surface competes with solid supports
+/// under the rest of the footprint. Sampling must not generate terrain.
+pub fn powder_support(world: &World, feet: [f32; 3]) -> bool {
+    let read = |x, y, z| {
+        let p = [x, y, z];
+        let b = world.loaded_block(p).unwrap_or(Block::Air);
+        (b, world.filled_frame(p, b))
+    };
+    feet[1].fract() == 0.
+        && matches!(
+            find_floor(read, feet.into(), 0., Floor::Boots),
+            Some((_, Block::PowderSnow, _))
+        )
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Floor {
+    First,
+    Nearest,
+    Boots,
+}
+
 fn find_floor(
-    world: &mut World,
+    mut read: impl FnMut(i32, i32, i32) -> (Block, bool),
     p: Vec3,
     reach: f32,
-    nearest: bool,
+    selection: Floor,
 ) -> Option<(f32, Block, IVec3)> {
     let (lo, hi) = bounds(p);
     let low = p - Vec3::new(HALF - EPS, reach + EPS, HALF - EPS);
@@ -38,7 +71,8 @@ fn find_floor(
     let mut best = None;
     let mut consider = |top: f32, block: Block, cell: IVec3| {
         if best.is_none_or(|(previous, _, other)| {
-            top > previous || (nearest && top == previous && closer(p, cell, other))
+            top > previous
+                || (selection != Floor::First && top == previous && closer(p, cell, other))
         }) {
             best = Some((top, block, cell));
         }
@@ -46,11 +80,17 @@ fn find_floor(
     for x in lo.x..=hi.x {
         for z in lo.z..=hi.z {
             for y in (low.y - 1.5).ceil() as i32..=high.y.floor() as i32 {
-                let b = world.get(x, y, z);
+                let (b, filled) = read(x, y, z);
                 if b == Block::Air {
                     continue;
                 }
                 let cell = IVec3::new(x, y, z);
+                if selection == Floor::Boots && b == Block::PowderSnow {
+                    if y as f32 + 1. == p.y {
+                        consider(p.y, b, cell);
+                    }
+                    continue;
+                }
                 if let Some((_, bottom, _)) = b.scaffolding() {
                     for top in [Some(y as f32 + 1.), bottom.then_some(y as f32 + 0.125)]
                         .into_iter()
@@ -63,7 +103,12 @@ fn find_floor(
                     continue;
                 }
                 let origin = cell.as_vec3();
-                for part in block_shape(world, cell, b, true).parts() {
+                let shape = if filled {
+                    crate::shape::filled_frame()
+                } else {
+                    shape_from(|x, y, z| read(x, y, z).0, cell, b, true)
+                };
+                for part in shape.parts() {
                     let top = y as f32 + f32::from(part.max[1]) / 16.;
                     if top <= high.y && part.overlaps(low - origin, high - origin) {
                         consider(top, b, cell);
@@ -342,6 +387,11 @@ pub struct Descent {
     pub field_landing: Option<[i32; 2]>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub honey_landing: bool,
+    /// Sticky wall contact that actually slowed a descent, even between ticks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub honey_slide: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gateway: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hay_landing: bool,
     pub wet: bool,

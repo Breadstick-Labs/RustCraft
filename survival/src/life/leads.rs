@@ -69,6 +69,27 @@ impl Link {
     }
 }
 
+#[test]
+fn the_first_tame_changes_only_the_local_players_lead_anchor() {
+    let mut life = Life::default();
+    let anchors = [
+        Anchor::Player(0),
+        Anchor::Player(3),
+        Anchor::Other(Subject::Mob(0)),
+    ];
+    for (i, holder) in anchors.into_iter().enumerate() {
+        life.leads.push(Link {
+            subject: Subject::Mob(i as u64 + 1),
+            holder,
+            last: [0.; 3],
+            paid: true,
+        });
+    }
+    life.assign_solo_owner(7);
+    let holders: Vec<_> = life.leads.iter().map(|l| l.holder).collect();
+    assert_eq!(holders, [Anchor::Player(7), anchors[1], anchors[2]]);
+}
+
 /// Endpoints only. Neither account identifiers nor ownership travel with the rope.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LeadView {
@@ -257,6 +278,10 @@ impl Life {
         self.release_at(Anchor::Fence(post), true);
     }
 
+    pub(super) fn assign_solo_leads(&mut self, owner: u64) {
+        self.hand_off(Anchor::Player(0), Anchor::Player(owner));
+    }
+
     fn hand_off(&mut self, from: Anchor, to: Anchor) {
         for link in &mut self.leads {
             if link.holder == from {
@@ -441,6 +466,14 @@ impl Life {
             }
             if !creative {
                 consume(hand);
+            }
+            if let Some(index) = animal
+                && matches!(self.entities[index].body, Body::Creature(Creature::Frog))
+            {
+                actor.criterion(
+                    crate::progress::Goal::LeashFrogs,
+                    self.entities[index].form.coat(),
+                );
             }
             actor.journal.use_item(LEAD);
             return true;

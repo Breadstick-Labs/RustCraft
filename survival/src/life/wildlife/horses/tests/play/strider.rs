@@ -1,6 +1,102 @@
 use super::*;
 use Creature::Strider;
 
+// Overworld encounters with these Nether species currently require a
+// setup such as a Creative egg. Exercise the palette and the actual use.
+fn overworld_egg(meta: u64, kind: Creature) -> (Life, World, Explorer) {
+    let (mut l, mut w, mut a) = yard();
+    l.rules.spawn_animals = true;
+    l.rules.spawn_monsters = true;
+    a.mode = Mode::Creative;
+    let (slot, _, _) = crate::creative::search("383")
+        .find(|(_, stack, _)| stack.meta == meta)
+        .unwrap();
+    let target = Aim {
+        hit: Some(([0, 108, -1], [0, 109, -1])),
+        can_place: true,
+        ..aim(FEET, PLACE)
+    };
+    for cmd in [
+        Command::Inventory,
+        Command::CreativeSlot(slot),
+        Command::Close,
+        Command::Use,
+    ] {
+        l.act(&mut w, &mut a, target, false, Some(cmd));
+    }
+    assert!(matches!(l.entities[0].body, Body::Creature(k) if k == kind));
+    assert_eq!(a.journal.used[&383], 1);
+    (l, w, a)
+}
+
+#[test]
+fn an_overworld_ghast_from_the_palette_must_die_before_the_award() {
+    use crate::progress::Goal;
+    let (mut l, mut w, mut a) = overworld_egg(56, Creature::Ghast);
+    a.pack.items.belt[0] = Some(Stack::one(276));
+    // Selecting a weapon restarts the swing clock. Let both attacks charge.
+    l.act(&mut w, &mut a, aim(FEET, PLACE), false, None);
+    for fatal in [false, true] {
+        l.time += 20;
+        l.act(
+            &mut w,
+            &mut a,
+            aim(FEET, PLACE),
+            false,
+            Some(Command::Attack),
+        );
+        assert_eq!(a.journal.kills, u32::from(fatal));
+        assert_eq!(a.journal.has(Goal::UneasyAlliance), fatal);
+        assert!(!a.journal.has(Goal::ReturnFire));
+    }
+}
+
+#[test]
+fn a_saddled_overworld_strider_can_earn_the_long_ride_by_steering_on_lava() {
+    use crate::progress::Goal;
+    let (mut l, mut w, mut a) = overworld_egg(147, Strider);
+    l.rules.spawn_animals = false;
+    l.rules.spawn_monsters = false;
+    for x in -1..=0 {
+        for z in -5..=-3 {
+            w.install(
+                rustcraft_voxel::ChunkPos { x, z },
+                rustcraft_voxel::Column::empty_for(w.generator()),
+            );
+        }
+    }
+    for z in -68..=0 {
+        w.set(0, 108, z, Block::Lava);
+    }
+    let id = l.entities[0].id;
+    for item in [329, 707] {
+        a.pack.items.belt[0] = Some(Stack::one(item));
+        l.act(&mut w, &mut a, aim(FEET, PLACE), false, Some(Command::Use));
+    }
+    assert_eq!(a.mount, Some(Ride::Horse(id)));
+    let mut player = Player::new(25);
+    player.yaw = 0.;
+    let start = l.follow_horse(id, a.owner).unwrap();
+    player.relocate(start);
+    l.tick_avatar(&mut w, &mut a, &mut player, false);
+    for _ in 0..260 {
+        l.control_horse(&a, &player, Some(([0., -1.], true)));
+        l.tick_players(&mut w, [(&a, &player)]);
+        player.relocate(l.follow_horse(id, a.owner).unwrap());
+        l.tick_avatar(&mut w, &mut a, &mut player, true);
+        let distance = (player.feet[2] - start[2]).abs();
+        assert_eq!(
+            a.journal.has(Goal::StriderLava),
+            distance >= 50.,
+            "{distance}"
+        );
+        if distance >= 50. {
+            return;
+        }
+    }
+    panic!("the strider stopped short at {:?}", player.feet);
+}
+
 fn ride(l: &mut Life, w: &mut World, a: &mut Explorer) -> u64 {
     l.entity(PLACE, Body::Creature(Strider), 20);
     let id = l.entities[0].id;
@@ -95,6 +191,7 @@ fn rider_only_boost_wears_once_and_replaces_the_last_use_after_reload() {
             })
         );
         let end = l.brains[&id].boost_until;
+        assert!(a.journal.has(crate::progress::Goal::BoostStrider));
         assert!((140..=700).contains(&end));
         l.time = end / 2;
         let p = step(&mut l, &mut w, &a, id);
@@ -268,5 +365,26 @@ fn the_first_hand_with_a_use_gets_the_press() {
         assert_eq!(a.pack.items.belt[0].unwrap().meta, u64::from(item == 707));
         assert_eq!(a.gear.offhand.unwrap().meta, u64::from(item == 1));
         assert_eq!(a.mount, Some(Ride::Horse(id)));
+    }
+}
+
+#[test]
+fn a_lava_ride_starts_at_the_surface_and_breaks_on_dry_land() {
+    use crate::progress::Goal;
+    let (mut l, mut w, mut a) = yard();
+    let id = ride(&mut l, &mut w, &mut a);
+    for (z, lava, done) in [
+        (-1, true, false),
+        (-40, false, false),
+        (-51, true, false),
+        (-100, true, false),
+        (-101, true, true),
+    ] {
+        w.set(0, 108, z, if lava { Block::Lava } else { Block::Stone });
+        l.entities[0].at[2] = z as f32 + 0.5;
+        let feet = l.follow_horse(id, a.owner).unwrap();
+        l.explore(&w, &mut a, feet, Default::default(), None);
+        assert_eq!(a.journal.has(Goal::StriderLava), done);
+        (l, a) = checkpoint(&l, &a);
     }
 }

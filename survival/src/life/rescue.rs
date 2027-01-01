@@ -147,9 +147,9 @@ impl Explorer {
     }
 
     // Sonic booms bypass armor, guarding and enchantments, but not Resistance.
-    pub(super) fn sonic_hit(&mut self, damage: u8) {
+    pub(super) fn sonic_hit(&mut self, damage: u8) -> bool {
         if self.mode == Mode::Creative {
-            return;
+            return false;
         }
         let accepted = self.vitals.accept_hit(f32::from(damage));
         let reduced = self.gear.resistance(accepted);
@@ -158,6 +158,7 @@ impl Explorer {
             damage: cost,
             physical: false,
         });
+        accepted > 0.
     }
 
     pub(super) fn take_damage(&mut self, damage: crate::vitals::Impact) {
@@ -181,6 +182,7 @@ impl Explorer {
         // to zero. Preserve the hit recovery window and existing inventory.
         self.vitals.health = 1;
         self.journal.use_item(TOTEM);
+        self.achieve(crate::progress::Goal::Totem);
         self.pending_rescue = Some(PendingRescue::ClearEffects);
         self.poison = 0;
         self.gear.clear_effects();
@@ -222,7 +224,10 @@ mod tests {
         let mut l = Life::default();
         let mut a = Explorer::default();
         a.gear.offhand = CHARM;
+        assert!(!a.journal.has(crate::progress::Goal::Totem));
         assert!(l.hit_player(&mut a, [0.; 3], 30, false));
+        assert!(a.journal.has(crate::progress::Goal::Totem));
+        assert!(!a.journal.has(crate::progress::Goal::Adventure));
         l.time += 1;
         l.afflictions.blind(a.owner, l.time);
         l.finish_rescue(&mut a);

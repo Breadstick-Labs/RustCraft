@@ -376,6 +376,17 @@ impl Realm {
 }
 impl<S> Simulation<S> {
     #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn announce_achievements(&self, chat: &mut crate::operators::Operators) {
+        let announce = self.layers[&Dimension::Overworld]
+            .life
+            .rules
+            .show_advancement_messages;
+        for id in self.online.keys() {
+            chat.observe_achievements(id, self.explorers[id].public_achievements(), announce);
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn refresh_logic_access(&mut self, authorized: impl Fn(&Id) -> bool) {
         for (id, connection) in &mut self.online {
             connection.logic_access = authorized(id);
@@ -404,6 +415,35 @@ impl<S> Simulation<S> {
             .map_err(anyhow::Error::msg)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn edit_achievements(
+        &mut self,
+        targets: &[Id],
+        change: rustcraft_survival::life::AchievementEdit,
+    ) -> Result<String> {
+        ensure!(!targets.is_empty(), "No online players");
+        for id in targets {
+            ensure!(self.online.contains_key(id), "Player is offline");
+            change
+                .validate(self.explorers.get(id).context("Unknown explorer")?)
+                .map_err(anyhow::Error::msg)?;
+        }
+        let mut affected = 0;
+        let mut count = 0;
+        for id in targets {
+            let changed = change
+                .apply(self.explorers.get_mut(id).expect("validated player"))
+                .map_err(anyhow::Error::msg)?;
+            affected += usize::from(changed > 0);
+            count += changed;
+        }
+        ensure!(count != 0, "No achievement progress changed");
+        let players = if affected == 1 { "player" } else { "players" };
+        Ok(format!(
+            "Achievement changes · {count} across {affected} {players}"
+        ))
+    }
+
     pub(crate) fn give(&mut self, id: Id, item: rustcraft_survival::Stack) -> Result<String> {
         ensure!(self.online.contains_key(&id), "Player is offline");
         ensure!(
@@ -416,6 +456,12 @@ impl<S> Simulation<S> {
         let actor = self.explorers.get_mut(&id).context("Unknown explorer")?;
         let remaining = actor.pack.items.insert_bulk(item);
         let given = item.count - remaining.map_or(0, |s| s.count);
+        if given != 0 {
+            actor.received_item(rustcraft_survival::Stack {
+                count: given,
+                ..item
+            });
+        }
         let key = if item.is_ominous_banner() {
             "4257:ominous".to_owned()
         } else if item.id == 383 {
@@ -521,6 +567,20 @@ impl<S> Simulation<S> {
         self.join_with_owner(id, name, capacity, preferred)
     }
 
+    fn available_owner(&self, preferred: u64) -> u64 {
+        let numbers = self
+            .explorers
+            .values()
+            .flat_map(|actor| std::iter::once(actor.owner).chain(actor.reserved_owner));
+        if !numbers.clone().any(|n| n == preferred) {
+            return preferred;
+        }
+        let used: BTreeSet<_> = numbers.collect();
+        (1..=used.len() as u64 + 1)
+            .find(|n| !used.contains(n))
+            .expect("more candidates than saved owners")
+    }
+
     fn join_with_owner(
         &mut self,
         id: Id,
@@ -537,13 +597,8 @@ impl<S> Simulation<S> {
         let current = self.explorers.get(&id).map_or(0, |actor| actor.owner);
         let owner = if current != 0 {
             current
-        } else if self.explorers.values().any(|p| p.owner == preferred) {
-            let used: BTreeSet<_> = self.explorers.values().map(|p| p.owner).collect();
-            (1..=used.len() as u64 + 1)
-                .find(|n| !used.contains(n))
-                .expect("more candidates than saved owners")
         } else {
-            preferred
+            self.available_owner(preferred)
         };
         #[cfg(all(feature = "interaction-trace", not(target_arch = "wasm32")))]
         let trace_bridge = std::env::var_os("RUSTCRAFT_TRACE_BRIDGE").is_some()
@@ -559,6 +614,9 @@ impl<S> Simulation<S> {
         let dim = actor.journey.dimension;
         let layer = self.layers.get_mut(&dim).expect("loaded dimension");
         let mut player = if let Some(player) = self.offline.remove(&id) {
+            // Recovery belongs to the saved history. Seed both the private
+            // journal and shared announcements before any live receipts.
+            actor.recover_inventory_progress();
             actor.rejoin_combat();
             player
         } else {
@@ -647,6 +705,8 @@ impl<S> Simulation<S> {
                 player,
                 tick: self.tick,
                 dimension: dim,
+                completed: actor.journal.completed(),
+                learned_recipes: actor.journal.learned_recipes(),
             },
             Baseline::default(),
         ))

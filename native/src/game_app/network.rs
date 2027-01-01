@@ -724,6 +724,8 @@ impl Desktop {
         self.chat.clear();
         self.life = Life::default();
         self.explorer = Explorer::default();
+        self.journal = super::journal::Journal::start(arrival.completed);
+        self.journal.seen_recipes = arrival.learned_recipes;
         self.input.reset_commands();
         self.world = World::with_generator(arrival.seed, arrival.generator);
         self.player = arrival.player;
@@ -797,6 +799,7 @@ impl Desktop {
             self.audio
                 .cutter_result(order, &frame.explorer, self.prefs.sound);
         }
+        self.journal.observe(&frame.explorer.journal);
         self.explorer = frame.explorer;
         let previous = self.life.time;
         self.life.time = frame.simulation_clock;

@@ -87,7 +87,7 @@ export function checkFrame(rgb, expected) {
 
 // A golden apple adds a row of hearts and a timer above the belt. On
 // short touch screens the two-line Drink hint must move above the sight.
-export function checkDrink(rgb, after = false) {
+export function checkDrink(rgb, stage = 'absorption') {
   if (rgb.length !== 320 * 240 * 3) throw Error('Expected a 320×240 RGB frame')
   const count = (x, y, w, h, match) => {
     let hits = 0
@@ -100,40 +100,89 @@ export function checkDrink(rgb, after = false) {
   }
   const ink = (r, g, b) => r > 170 && g > 160 && b > 132 && r > b && r - b < 60
   const dark = (r, g, b) => Math.max(r, g, b) < 95
-  const gold = (r, g, b) => r > 220 && g > 150 && g < 230 && b < 100
+  // Classic splits the same gold fill between a bright face and an amber
+  // shadow. A half heart can fill 25 pixels on the left alone.
+  const gold = (r, g, b) => (r > 220 && g > 150 && g < 230 && b < 100) ||
+    (r > 205 && r < 225 && g > 125 && g < 145 && b < 36)
   for (const x of [6, 18]) {
-    if (count(x, 164, 11, 12, gold) < 25) throw Error('Missing absorption heart')
+    if (count(x, 164, 11, 12, gold) < 25 || count(x + 7, 164, 4, 12, gold) < 6) {
+      throw Error('Missing absorption heart')
+    }
   }
   for (const x of [128, 160]) {
     if (count(x, 148, 32, 14, ink) < 15 || count(x, 148, 32, 14, dark) < 210) {
       throw Error('Obscured absorption timer')
     }
   }
-  if (after) {
-    // The timer strip, achievement and renewed action hint must be
-    // independently legible. A single visible label cannot satisfy all three.
+  const award = stage === 'pack'
+  if (stage !== 'absorption') {
+    // The omen strip, a real pack award and the renewed action hint have
+    // separate rows. The first drink itself must leave the award row clear.
     const light = (r, g, b) => r > 136 && g > 145 && b > 150 && Math.abs(r - b) < 45
     for (const x of [8, 104]) {
       if (count(x, 49, 52, 12, light) < 20 || count(x, 49, 52, 12, dark) < 180) {
         throw Error('Missing omen timer')
       }
     }
-    for (const x of [118, 160]) {
-      if (count(x, 63, 42, 13, light) < 14 || count(x, 63, 42, 13, dark) < 190) {
-        throw Error('Hidden first drink achievement')
-      }
-    }
+    const halves = [132, 160].map(x =>
+      count(x, 63, 28, 13, light) >= 14 && count(x, 63, 28, 13, dark) >= 145)
+    if (award && !halves.every(Boolean)) throw Error('Hidden pack achievement')
+    if (!award && halves.every(Boolean)) throw Error('Unexpected first drink banner')
   }
   // The renewed hint uses a narrower panel while sharing space with the award.
-  const [left, width, height] = after ? [114, 90, 12] : [108, 100, 13]
-  for (const y of after ? [88, 100] : [82, 95]) {
+  const [left, width, height] = award ? [114, 90, 12] : [108, 100, 13]
+  for (const y of award ? [88, 100] : [82, 95]) {
     if (count(left, y, width, height, ink) < 18 || count(left, y, width, height, dark) < 650) {
       throw Error('Missing Drink hint above sight')
     }
   }
-  return after ? 'first drink' : 'absorption'
+  return stage
 }
 
+
+// The saved bit alone cannot prove the player saw a completed row, or
+// that the filter left the remaining goals and controls within reach.
+export function checkJournal(rgb, hidden, paths = false) {
+  if (rgb.length !== viewport.width * viewport.height * 3) throw Error('Expected a 1280x720 journal')
+  const pixels = (x, y, width, height, match) => {
+    let hits = 0
+    for (let row = y; row < y + height; row++) {
+      for (let i = (row * viewport.width + x) * 3, end = i + 3 * width; i < end; i += 3) {
+        if (match(rgb[i], rgb[i + 1], rgb[i + 2])) hits++
+      }
+    }
+    return hits
+  }
+  // The stone menu uses white and light gray for controls. The goal
+  // captions retain the warmer paper color, or green after completion.
+  const control = (r, g, b) => Math.min(r, g, b) > 192 && Math.max(r, g, b) - Math.min(r, g, b) <= 7
+  const paper = (r, g, b) => r > 198 && g > 186 && b > 153 && r > b
+  const green = (r, g, b) => r > 80 && g > 165 && b > 80 && Math.abs(r - b) < 25 && g > r + 48
+  if (pixels(402, 27, 200, 38, control) < 650 || pixels(645, 72, 68, 40, control) < 70 ||
+      pixels(401, 116, 158, 35, control) < 210 || pixels(584, 116, 140, 35, control) < 260) {
+    throw Error('Missing journal heading, controls or completion count')
+  }
+  // Keep the text samples clear of the artwork, the next row and the scrollbar.
+  const completed = pixels(455, 176, 248, 26, green)
+  const child = paths && !hidden
+  const x = child ? 443 : 423, y = hidden ? 178 : 205
+  const next = pixels(x + 32, y - 2, 125, 26, paper)
+  if (hidden ? completed > 5 : completed < 400) throw Error('Unexpected completed pack row')
+  if (next < 135) throw Error('Missing next journal goal')
+  // Both the bundle and oak log have brown pixels inside their 24px
+  // frames. A bare frame or a sprite without its backing must fail.
+  const gray = level => (r, g, b) => Math.max(Math.abs(r - level), Math.abs(g - level), Math.abs(b - level)) <= 4
+  const done = (r, g, b) => Math.abs(r - 54) <= 4 && Math.abs(g - 85) <= 4 && Math.abs(b - 42) <= 4
+  const brown = (r, g, b) => r > 70 && r > g + 9 && g > b + 8
+  const badge = (x, y, fill) => pixels(x, y, 24, 24, gray(139)) >= 50 &&
+    pixels(x + 2, y + 2, 20, 20, fill) >= 110 && pixels(x + 4, y + 4, 16, 16, brown) >= 40
+  if (!hidden && !badge(423, 178, done)) throw Error('Missing completed pack badge')
+  if (!badge(x, y, gray(55))) throw Error('Missing log badge')
+  if (child && (pixels(433, 202, 4, 15, gray(110)) < 18 || pixels(436, 215, 7, 4, gray(110)) < 8)) {
+    throw Error('Missing journal path')
+  }
+  return hidden ? 'unfinished' : 'completed'
+}
 
 async function savedSlot(page, afterDrink) {
   const { terrain, mode, slot } = await page.evaluate(async checkBottle => {
@@ -146,6 +195,10 @@ async function savedSlot(page, afterDrink) {
       const rows = await request(db.transaction('worlds').objectStore('worlds').getAll())
       if (rows.length !== 1) throw Error('Expected exactly one saved world')
       const { terrain, info } = JSON.parse(rows[0].data)
+      const { earned } = info.explorer.journal
+      if (!(earned & 1) || Boolean(earned & (1 << 28)) !== checkBottle) {
+        throw Error('Unexpected pack or first drink achievement in the save')
+      }
       if (checkBottle) {
         const belt = info.explorer.pack.items.belt
         if (belt[1] !== null || belt[2]?.id !== 677 || belt[2].count !== 1 || belt[2].meta?.material !== 4 ||
@@ -164,7 +217,7 @@ async function savedSlot(page, afterDrink) {
   return slot + 1
 }
 
-async function exercise(page, url, sharp) {
+async function exercise(page, url, sharp, linux) {
   const settle = () => page.evaluate(() => new Promise(resolve => {
     let remaining = 8
     const frame = () => --remaining ? requestAnimationFrame(frame) : resolve()
@@ -184,9 +237,27 @@ async function exercise(page, url, sharp) {
       throw Error(stage + ': ' + error.message)
     }
   }
+  const journal = []
   async function save(expected, afterDrink = false) {
     await page.keyboard.press('Escape')
     await screen('paused')
+    if (expected === 5) {
+      await page.mouse.click(548, 370)
+      async function rows(hidden, paths) {
+        await page.mouse.move(935, 250)
+        await settle()
+        const rgb = await sharp(await page.screenshot()).removeAlpha().raw().toBuffer()
+        return checkJournal(rgb, hidden, paths)
+      }
+      journal.push(await rows(false, false))
+      await page.mouse.click(750, 132)
+      await rows(false, true)
+      // Hide the completed parent and keep its unfinished child at the root.
+      await page.mouse.click(575, 132)
+      journal.push(await rows(true, true))
+      await page.keyboard.press('Escape')
+      await screen('paused')
+    }
     await page.mouse.click(640, 450)
     await screen('title')
     const slot = await savedSlot(page, afterDrink)
@@ -210,6 +281,13 @@ async function exercise(page, url, sharp) {
   const overlay = await rendered('overlay', 'inventory')
   await page.keyboard.press('e')
   const closed = await rendered('closed', 5)
+  // Opening directly returns to the world. Opening from Pause below
+  // should instead return to that menu, with the pointer still free.
+  await page.keyboard.press('l')
+  await screen('paused')
+  checkJournal(await sharp(await page.screenshot()).removeAlpha().raw().toBuffer(), false)
+  await page.keyboard.press('l')
+  await rendered('journal closed', 5)
   const saved = await save(5)
 
   await page.reload()
@@ -239,8 +317,10 @@ async function exercise(page, url, sharp) {
           ? JSON.rawJSON(context.source) : v)
       const { explorer, player } = world.info
       player.pitch = 0.9
-      // Separate slots stop repeat-use after the first drink. Keep a second
-      // action prompt visible while the first achievement is on screen.
+      // The two desktop saves already proved the pack award persisted.
+      // Leave it unearned for the touch player to trigger on demand.
+      explorer.journal.earned &= ~1
+      // Separate slots stop repeat-use and provide a second action prompt.
       explorer.pack.items.belt[1] = { id: 677, count: 1, meta: { material: 4 } }
       explorer.pack.items.belt[2] = { id: 677, count: 1, meta: { material: 4 } }
       explorer.gear.absorption = { points: 4, ticks: 0, regular_ticks: 2000 }
@@ -276,6 +356,21 @@ async function exercise(page, url, sharp) {
   const timer = checkDrink(compact)
   const session = await page.context().newCDPSession(page)
   const box = await use.boundingBox()
+  // SwiftShader can take several seconds to present one frame. Bound the
+  // WebAssembly clock for this timed notice only. Keep the real input,
+  // browser animation frames, pixels, and wall-clock timeouts.
+  if (linux) await page.evaluate(() => {
+    let elapsed = performance.now()
+    let last = elapsed
+    performance.now = () => elapsed
+    const tick = time => {
+      if (!Object.hasOwn(performance, 'now')) return
+      elapsed += Math.min(100, Math.max(0, time - last))
+      last = time
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  })
   await session.send('Input.dispatchTouchEvent', {
     type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
   })
@@ -286,12 +381,19 @@ async function exercise(page, url, sharp) {
   await settle()
   if (!await use.isVisible() || await use.textContent() !== 'Drink') throw Error('Missing second Drink action')
   const after = await sharp(await page.screenshot({ scale: 'css' })).removeAlpha().raw().toBuffer()
-  const award = checkDrink(after, true)
+  const intro = checkDrink(after, 'quiet')
+  await page.getByRole('button', { name: 'Inventory' }).tap()
+  await screen('inventory')
+  await page.keyboard.press('Escape')
+  await screen('solo')
+  const notice = await sharp(await page.screenshot({ scale: 'css' })).removeAlpha().raw().toBuffer()
+  if (linux) await page.evaluate(() => { delete performance.now })
+  const award = checkDrink(notice, 'pack')
   await page.setViewportSize(viewport)
   await settle()
   const drink = await save(3, true)
 
-  return { timer, award, drink, seed, initial, selected, overlay, closed, saved, restored, scrolled, resaved }
+  return { timer, intro, award, drink, seed, initial, selected, overlay, closed, journal, saved, restored, scrolled, resaved }
 }
 
 async function run(args) {
@@ -318,9 +420,9 @@ async function run(args) {
   let timer
   try {
     const page = await browser.newPage({ viewport, deviceScaleFactor: 1, hasTouch: true })
-    page.setDefaultTimeout(30000)
+    page.setDefaultTimeout(linux ? 120000 : 30000)
     const failure = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(Error('Client timed out')), linux ? 300000 : 120000)
+      timer = setTimeout(() => reject(Error('Client timed out')), linux ? 900000 : 120000)
       page.on('pageerror', reject)
       page.on('console', message => {
         if (message.type() !== 'error') return
@@ -331,7 +433,7 @@ async function run(args) {
         reject(Error(message.text() + ' ' + source))
       })
     })
-    return await Promise.race([failure, exercise(page, url, sharp)])
+    return await Promise.race([failure, exercise(page, url, sharp, linux)])
   } finally {
     clearTimeout(timer)
     await browser.close()

@@ -4,6 +4,7 @@ mod attachments;
 mod candle_cakes;
 mod candles;
 mod cart_focus;
+mod combat_goals;
 mod completion;
 mod drinks;
 mod exit;

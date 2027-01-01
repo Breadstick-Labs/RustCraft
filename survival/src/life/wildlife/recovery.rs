@@ -299,7 +299,9 @@ impl Life {
         else {
             return;
         };
-        let hit = combat::creature_hit(&mut self.creature_recovery, attacker, self.time, 2);
+        let hit = self
+            .alchemy
+            .creature_hit(&mut self.creature_recovery, source, self.time, 2);
         if hit > 0 {
             let (damage, _) = self.alchemy.physical_hit(source, hit, &mut self.recovery);
             rescue::hands!(self).injure(source, damage, &mut self.alchemy);
@@ -447,9 +449,17 @@ impl Life {
             self.horde
                 .bitten(e, self.brains.get(&e.id), source, self.rules);
         }
-        if landed && source.kind == Creature::Wolf && source.owner.is_some() {
-            self.recent_hits.struck(e, self.time);
+        if landed {
+            self.recent_hits.mob_hit(id);
+        }
+        if landed
+            && source.kind == Creature::Wolf
+            && let Some(owner) = source.owner
+        {
+            self.recent_hits
+                .credit(id, self.time, owner, false, e.health == 0);
             if e.health == 0 {
+                self.achievements.defeated(owner, w, e);
                 self.recovery.reward(&mut self.encounter, e, self.time);
                 let drops = crate::life::loot::rewards(
                     e,
@@ -550,7 +560,7 @@ impl Life {
             return;
         }
         if e.health > 0 && e.armadillo() {
-            self.startle_shell(id, brain::Focus::Creature(source.id));
+            self.startle_shell(Some(w), id, brain::Focus::Creature(source.id));
             return;
         }
         if source.kind == Creature::Axolotl
@@ -761,7 +771,7 @@ impl Life {
         true
     }
 
-    pub(super) fn tend_patients(&mut self, w: &World, mobs: &[(usize, Mob)]) {
+    pub(super) fn tend_patients(&mut self, w: &World, mobs: &[(usize, Mob)], players: &[Observer]) {
         // Indices can shift when a creeper explodes. Match by persistent ID.
         for &(_, m) in mobs {
             if !m.infected {
@@ -813,6 +823,12 @@ impl Life {
                 && self.careers.entry(id).or_default().exhausted();
             e.form = Form::Villager { outfit, exhausted };
             self.recovery.thank(id, owner, self.time);
+            // The starter must still be in this dimension when the patient
+            // recovers. Another player's presence can keep the patient ticking.
+            if players.iter().any(|o| !o.position_only && o.owner == owner) {
+                self.achievements
+                    .award(owner, crate::progress::Goal::CureVillager);
+            }
             self.brains.remove(&id);
             self.creature_recovery.remove(&id);
             self.recent_hits.forget(id);

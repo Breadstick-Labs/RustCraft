@@ -501,6 +501,11 @@ impl Life {
         } else {
             *actor.held_mut(slot) = Some(bucket);
         }
+        actor.achieve(if matches!(occupant.body, Body::Young(Frog)) {
+            crate::progress::Goal::TadpoleBucket
+        } else {
+            crate::progress::Goal::AxolotlBucket
+        });
         actor.journal.use_item(326);
         actor.interaction.tell(Feedback::DrewWater, self.time);
         true

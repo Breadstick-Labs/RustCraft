@@ -151,6 +151,7 @@ impl Life {
         feet[1] = origin[1] as f32 + 0.05;
         self.spawn_creature(feet, kind);
         self.entities.last_mut().unwrap().form = form;
+        self.constructed(kind, feet);
         true
     }
 }

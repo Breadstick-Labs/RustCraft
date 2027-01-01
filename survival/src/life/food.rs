@@ -60,17 +60,23 @@ impl Life {
         a.poison = 0;
         if a.mode != Mode::Creative {
             self.exchange_bottle(a, aim, Stack::one(374));
-            a.record_meal(620);
         }
+        a.record_meal(620);
     }
 }
 
 impl Explorer {
     pub(super) fn record_meal(&mut self, id: u16) -> u32 {
         if self.journal.consumed(id) {
-            self.gear.gain(100);
+            self.gear.gain(crate::progress::Goal::Diet.xp());
         }
-        self.journal.use_item(id)
+        // Finishing a serving is the trigger. Infinite supplies still
+        // leave the stack and the survival use counter untouched.
+        if self.mode == Mode::Creative {
+            0
+        } else {
+            self.journal.use_item(id)
+        }
     }
 
     /// Keep the belt and automation clients on the same whole-second readout.
@@ -166,8 +172,8 @@ impl Explorer {
             }
             if self.mode != Mode::Creative {
                 *self.held_mut(slot) = Some(Stack::one(374));
-                self.record_meal(id);
             }
+            self.record_meal(id);
             return;
         }
         if id == 335 {
@@ -175,8 +181,8 @@ impl Explorer {
             self.poison = 0;
             if self.mode != Mode::Creative {
                 *self.held_mut(slot) = Some(Stack::one(325));
-                self.record_meal(id);
             }
+            self.record_meal(id);
             return;
         }
         let Some((points, modifier)) = nutrition(id) else {
@@ -190,17 +196,14 @@ impl Explorer {
         if let Some(dose) = self.held(slot).and_then(Stack::stew_effect) {
             self.apply(dose);
         }
-        // Retain Creative servings and apply effects without recording a Survival use.
-        let count = if self.mode == Mode::Creative {
-            0
-        } else {
+        if self.mode != Mode::Creative {
             if matches!(id, 282 | 413 | 682 | crate::orchard::BEETROOT_SOUP) {
                 *self.held_mut(slot) = Some(Stack::one(281));
             } else {
                 consume(self.held_mut(slot));
             }
-            self.record_meal(id)
-        };
+        }
+        let count = self.record_meal(id);
         let risk = || {
             mix(seed
                 ^ self.owner.rotate_left(19)

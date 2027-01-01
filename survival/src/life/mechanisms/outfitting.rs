@@ -96,7 +96,9 @@ impl Life {
             } else if let Some(Slot::Armor(slot)) = slot
                 && actor.gear.armor[usize::from(slot)].is_none()
             {
+                let before = actor.holdings();
                 actor.gear.armor[usize::from(slot)] = Some(piece);
+                before.changed(actor, None);
                 self.entities.remove(i);
             }
             false

@@ -138,6 +138,7 @@ fn bow_guard_turns_aside_both_heat_and_punch() {
     l.tick_players(&mut w, [(&actor, &p)]);
     l.tick_avatar(&mut w, &mut actor, &mut p, false);
     assert_eq!(actor.pack.items.belt[0].unwrap().damage(), 4);
+    assert!(actor.journal.has(crate::progress::Goal::DeflectArrow));
     assert_eq!((actor.vitals.health, actor.vitals.fire_ticks), (20, 0));
     assert_eq!(p.launch_velocity(), None);
 }

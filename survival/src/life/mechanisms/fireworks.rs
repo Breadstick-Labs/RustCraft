@@ -181,6 +181,24 @@ impl Life {
                     owner,
                     false,
                 ) {
+                    if let Some((block, at)) = c.support
+                        && w.loaded_block(block).is_some_and(|b| b.launch_id() == 4287)
+                    {
+                        TargetHit {
+                            block,
+                            at,
+                            arrow: false,
+                            owner,
+                            origin: self.arrow_starts.get(&e.id).copied(),
+                        }
+                        .apply(
+                            w,
+                            self.time,
+                            &mut self.machines,
+                            observers,
+                            &mut self.achievements,
+                        );
+                    }
                     e.at = c.at;
                     hit = true;
                 } else {
@@ -202,6 +220,7 @@ impl Life {
                 continue;
             }
             self.throwers.remove(&e.id);
+            self.arrow_starts.remove(&e.id);
             let Some(rocket) = Rocket::read(meta).filter(|r| r.stars > 0) else {
                 e.health = 0;
                 continue;
@@ -248,8 +267,9 @@ impl Life {
                     .map_or(damage, |h| h.physical_damage(damage));
                 let (damage, landed) = self.alchemy.physical_hit(e, damage, &mut self.recovery);
                 rescue::hands!(self).injure(e, damage, &mut self.alchemy);
-                if landed && let Some(owner) = blast.owner {
-                    self.recent_hits.struck(e, self.time);
+                if landed && let Some(owner) = self.combat_roster.resolve(blast.owner) {
+                    self.recent_hits
+                        .credit(e.id, self.time, owner, true, e.health == 0);
                     self.flowers.rose_mobs.remove(&e.id);
                     if e.health == 0 {
                         killed.push((e.clone(), owner));
@@ -258,12 +278,12 @@ impl Life {
             }
         }
         for (victim, owner) in killed {
-            self.ranged_loss(&victim, owner, observers);
+            self.ranged_loss(w, &victim, owner, observers, true);
         }
     }
 
     pub(in crate::life) fn rocket_hit(&self, w: &mut World, a: &mut Explorer, feet: Point) -> bool {
-        let damage = self
+        let hit = self
             .impacts
             .iter()
             .filter_map(|hit| {
@@ -284,13 +304,22 @@ impl Life {
                 };
                 let stars = Rocket::read(meta)?.stars;
                 if path == RocketPath::Attached && hit.owner == Some(a.owner) {
-                    return Some(5 + 2 * stars);
+                    return Some((5 + 2 * stars, hit.owner));
                 }
-                Some(rocket_damage(w, hit.at, feet, stars))
+                Some((rocket_damage(w, hit.at, feet, stars), hit.owner))
             })
-            .max()
-            .unwrap_or(0);
-        damage > 0 && a.apply_hit(damage, 3, true)
+            .max_by_key(|&(damage, _)| damage);
+        if let Some((damage, owner)) = hit
+            && damage > 0
+            && a.apply_hit(damage, 3, true)
+        {
+            if let Some(owner) = self.combat_roster.resolve(owner) {
+                a.attacked_by(Combatant::Player(owner));
+            }
+            true
+        } else {
+            false
+        }
     }
 }
 

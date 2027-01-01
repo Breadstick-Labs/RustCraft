@@ -271,12 +271,46 @@ fn only_the_killing_blow_can_collect_support_and_clear_fatigue_once_after_reload
     assert!(l.mining_fatigue(guest.owner) > 0);
     l.tick_effects(&mut a, p.feet);
     assert_eq!(l.mining_fatigue(a.owner), 0);
+    assert!(a.journal.has(crate::progress::Goal::AxolotlAssist));
+    assert!(!guest.journal.has(crate::progress::Goal::AxolotlAssist));
     assert!(l.blindness(a.owner) > 0);
     assert_eq!(regen(&a), [(0, 99)]);
     l.tick_effects(&mut a, p.feet);
     assert_eq!(regen(&a), [(0, 98)]);
     assert!(!serde_json::to_string(&l).unwrap().contains("\"assists\""));
     assert!(reload(&l).families.assists.is_empty());
+}
+
+#[test]
+fn a_blast_must_kill_the_current_prey_to_earn_axolotl_support() {
+    for (owner, health, earned) in [(None, 1, false), (Some(8), 100, false), (Some(8), 1, true)] {
+        let (mut l, mut w, id, target) = focused_hunt(false);
+        let prey = l.entities.iter_mut().find(|e| e.id == target).unwrap();
+        prey.health = health;
+        let center = prey.at;
+        l.recent_hits.credit(target, l.time, 7, true, false);
+        let (mut prior, p) = player(7, -2);
+        let (mut hitter, q) = player(8, -1);
+        l.apply_blast(
+            &mut w,
+            rustcraft_voxel::machines::Blast {
+                center,
+                at: cell(center),
+                player: owner,
+                power: 1.,
+                ..Default::default()
+            },
+        );
+        assert_eq!(mob(&l, target).health == 0, health == 1);
+        assert!(mob(&l, id).health > 0);
+        l.tick_effects(&mut prior, p.feet);
+        l.tick_effects(&mut hitter, q.feet);
+        assert!(!prior.journal.has(crate::progress::Goal::AxolotlAssist));
+        assert_eq!(
+            hitter.journal.has(crate::progress::Goal::AxolotlAssist),
+            earned
+        );
+    }
 }
 
 #[test]
@@ -348,6 +382,7 @@ fn multiple_hunters_extend_only_until_the_cap_and_preserve_stronger_effects() {
         });
         copy.tick_effects(&mut a, p.feet);
         assert_eq!(regen(&a), expected);
+        assert!(a.journal.has(crate::progress::Goal::AxolotlAssist));
     }
 }
 

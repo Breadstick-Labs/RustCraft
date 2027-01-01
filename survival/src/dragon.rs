@@ -13,6 +13,13 @@ pub enum Phase {
     Finished,
 }
 
+/// The exact contact determines both the damage criterion and which
+/// delayed crystal explosion, if any, belongs to the attacker.
+pub(crate) enum Contact {
+    Dragon,
+    Crystal([f32; 3]),
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Dragon {
     pub health: u16,
@@ -39,6 +46,7 @@ pub struct Outcome {
     /// Indices into the same ordered player slice supplied to tick.
     pub struck: Vec<usize>,
     pub(crate) bursts: Vec<Burst>,
+    pub(crate) respawned: bool,
 }
 
 fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -161,28 +169,34 @@ impl Dragon {
         self.age as f32 * 0.24
     }
     pub fn hit_at(&mut self, seed: u64, point: [f32; 3], damage: u16) -> bool {
-        if self.phase == Phase::Finished && self.break_summoner(point) {
-            return true;
+        self.strike(seed, point, damage).is_some()
+    }
+
+    pub(crate) fn strike(&mut self, seed: u64, point: [f32; 3], damage: u16) -> Option<Contact> {
+        if self.phase == Phase::Finished
+            && let Some(at) = self.break_summoner(point)
+        {
+            return Some(Contact::Crystal(at));
         }
         if matches!(self.phase, Phase::Dying(_))
             || self.phase == Phase::Finished && self.crystals == 0
         {
-            return false;
+            return None;
         }
         for (i, p) in Self::crystal_positions(seed).into_iter().enumerate() {
             if self.crystals & (1 << i) != 0 && dist(p, point) < 1.2 {
-                return self.shatter(i);
+                return self.shatter(i).then_some(Contact::Crystal(p));
             }
         }
         if self.phase != Phase::Flying {
-            return false;
+            return None;
         }
         let head = dist(point, self.head()) < 2.5;
         if head || dist(point, self.position) < 9. {
             self.hit(damage, head);
-            return true;
+            return Some(Contact::Dragon);
         }
-        false
+        None
     }
     fn draw(&mut self) -> u32 {
         self.rng = self

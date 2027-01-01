@@ -147,7 +147,7 @@ fn roar_reaches_the_inflated_body_even_across_a_wall_but_not_beyond_it() {
         let (mut a, mut p) = player(42, 0);
         p.feet = [x + 0.5, Y as f32 + y, z + 0.5];
         let at = p.feet;
-        l.waves.roar(point(0, 0));
+        l.waves.roar(point(0, 0), 99);
         l.waves(&[Observer::new(&a, &p)]);
         l.tick_avatar(&mut w, &mut a, &mut p, false);
         assert_eq!(a.vitals.health, if hit { 14 } else { 20 }, "{x} {y} {z}");
@@ -176,9 +176,13 @@ fn ravagers_ignore_a_roar_illagers_only_move_and_other_living_bodies_also_take_d
     ] {
         let (mut l, _) = arena();
         let id = add(&mut l, kind, 4, 0);
-        l.waves.roar(point(0, 0));
+        l.recent_hits.credit(id, l.time, 19, true, false);
+        l.waves.roar(point(0, 0), 99);
         l.waves(&[]);
         assert_eq!(mob(&l, id).health, 20 - damage, "{kind:?}");
+        let credit = l.recent_hits.claim(id, l.time).unwrap();
+        assert_eq!(credit.owner(), Some(19));
+        assert_eq!(credit.direct(), (damage == 0).then_some(19), "{kind:?}");
         reload(&mut l);
         let motion = l.brains.get(&id).and_then(|b| b.navigation.recoil);
         assert_eq!(motion, x.map(|vx| [vx, 0.2, 0.]), "{kind:?}");
@@ -195,7 +199,7 @@ fn roar_impulse_decays_with_horizontal_range_and_a_guard_only_stops_the_damage()
         p.feet = [x + 0.5, Y as f32, z + 0.5];
         shield(&mut l, &mut w, &mut a, &p);
         l.time += 6;
-        l.waves.roar(point(0, 0));
+        l.waves.roar(point(0, 0), 99);
         l.waves(&[Observer::new(&a, &p)]);
         l.tick_avatar(&mut w, &mut a, &mut p, false);
         assert_eq!(a.vitals.health, 20);
@@ -217,7 +221,7 @@ fn peaceful_and_creative_defenders_take_neither_a_roar_hit_nor_an_impulse() {
             a.mode = crate::progress::Mode::Creative;
         }
         let id = add(&mut l, Cow, 4, 0);
-        l.waves.roar(point(0, 0));
+        l.waves.roar(point(0, 0), 99);
         l.waves(&[Observer::new(&a, &p)]);
         l.tick_avatar(&mut w, &mut a, &mut p, false);
         assert_eq!(a.vitals.health, 20);

@@ -527,9 +527,15 @@ fn dry_blocked_and_missing_cells_never_lose_a_packed_amphibian() {
         let hp = l.entities[0].health;
         l.entities[0].health = 0;
         assert!(l.capture_pond(&w, &mut a, 0, 0));
+        use crate::progress::Goal as Award;
+        assert!(!a.journal.has(Award::AxolotlBucket));
+        assert!(!a.journal.has(Award::TadpoleBucket));
         assert_eq!(a.pack.items.belt[0], Some(Stack::one(326)));
         l.entities[0].health = hp;
         assert!(l.capture_pond(&w, &mut a, 0, 0));
+        assert_eq!(a.journal.has(Award::AxolotlBucket), s.id == 524);
+        assert_eq!(a.journal.has(Award::TadpoleBucket), s.id == 525);
+        assert!(!a.journal.has(Award::FishBucket));
         assert_eq!(a.pack.items.belt[0], Some(s));
         assert!(!l.flowers.locked(old));
         assert!(l.entities.is_empty());
@@ -831,3 +837,21 @@ fn beached_amphibians_reach_a_pool_and_recover_full_air_before_the_damage_bounda
 }
 
 mod hunting;
+
+#[test]
+fn leads_count_each_adult_frog_coat_once_even_when_the_leader_rejoins() {
+    use crate::progress::Goal as Award;
+    let (mut a, mut p) = farmer(Survival);
+    p.pitch = -0.6;
+    for (coat, count) in [(2, 1), (0, 2), (2, 2), (1, 3)] {
+        let (mut l, mut w) = arena();
+        l.entity(point(0, -2), Body::Creature(Frog), 5);
+        l.entities[0].paint(coat);
+        a.pack.items.belt[0] = Some(Stack::one(420));
+        press(&mut l, &mut w, &mut a, &p, Use);
+        assert_eq!(l.leads.len(), 1);
+        a = saved(&a);
+        assert_eq!(a.journal.count(Award::LeashFrogs), count);
+        assert_eq!(a.journal.has(Award::LeashFrogs), count == 3);
+    }
+}

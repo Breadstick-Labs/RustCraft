@@ -138,6 +138,10 @@ fn dried_ghast_crafting_bucket_drying_rehydration_and_mining() {
     a.pack.items.belt[0] = Some(Stack::one(326));
     l.act(&mut w, &mut a, HIT, false, Some(Command::Use));
     assert_eq!(at(&mut w, SITE), WetDriedGhastSouth);
+    assert!(
+        !a.journal.has(crate::progress::Goal::DriedGhast),
+        "water bucket after placement"
+    );
     assert_eq!(a.pack.items.belt[0], Some(Stack::one(325)));
     let first = (1..50000)
         .find(|&t| crate::environment::incubation_roll(w.seed(), t, SITE) % 4096 < 3)
@@ -501,6 +505,7 @@ fn using_torchflower_seeds_feeds_the_targeted_sniffer() {
     l.act(&mut w, &mut a, aim, false, Some(Command::Use));
     assert_eq!(a.pack.items.belt[0], None);
     assert_eq!(l.environment.love.len(), 1);
+    assert!(!a.journal.has(crate::progress::Goal::FeedSnifflet));
 }
 
 #[test]
@@ -527,6 +532,10 @@ fn young_feed_reduces_remaining_growth_and_each_adult_survives_reload() {
         assert!(l.pet_use(&mut a, 0, 0, food));
         assert_eq!(a.pack.items.belt[0], None);
         assert_eq!(l.entities[0].age, duration / 10);
+        assert_eq!(
+            a.journal.has(crate::progress::Goal::FeedSnifflet),
+            k == Creature::Sniffer
+        );
         l.entities[0].age = duration - 1;
         l.tick(&mut w, &[OBSERVER]);
         reload(&mut w, &mut l);
@@ -791,4 +800,19 @@ fn sniffer_egg_samples_support_at_each_crack_and_honors_legacy_save_clocks() {
     reload(&mut w, &mut l);
     advance(&mut w, &mut l, 1);
     assert!((7999..8299).contains(&l.environment.incubation[&SITE].remaining));
+}
+
+#[test]
+fn dried_ghast_only_counts_when_placed_directly_into_water() {
+    for wet in [false, true] {
+        let (mut w, mut l) = arena();
+        let mut a = Explorer::default();
+        if wet {
+            l.change(&mut w, SITE, Water);
+        }
+        a.pack.items.belt[0] = Some(Stack::one(4373));
+        l.act(&mut w, &mut a, AIM, false, Some(Command::Use));
+        assert_eq!(at(&mut w, SITE).dried_ghast_state().map(|s| s.2), Some(wet));
+        assert_eq!(a.journal.has(crate::progress::Goal::DriedGhast), wet);
+    }
 }

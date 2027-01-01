@@ -32,6 +32,47 @@ fn reload(life: &mut Life, w: &mut World) {
 }
 
 #[test]
+fn only_the_opener_who_generates_bastion_loot_earns_the_achievement() {
+    use crate::progress::Goal;
+    let mut life = Life::default();
+    let mut w = World::with_generator(1, Generator::NetherOres);
+    let mut finder = Explorer::default();
+    let mut visitor = Explorer {
+        owner: 5,
+        ..Default::default()
+    };
+    let p = [-410, 33, 248];
+    let [x, y, z] = p;
+    w.set(x, y + 1, z, Block::Stone);
+    command(&mut life, &mut w, &mut visitor, p, Command::Use);
+    assert_eq!(visitor.station, Station::Closed);
+    assert!(!visitor.journal.has(Goal::BastionLoot));
+    assert!(life.chest(p).is_none());
+    // The nonconducting egg leaves the lid accessible. Seeing it above
+    // the chest is separate from obtaining the egg in an inventory.
+    w.set(x, y + 1, z, Block::DragonEgg);
+    command(&mut life, &mut w, &mut finder, p, Command::Use);
+    assert_eq!(finder.station, Station::Chest(p));
+    assert!(finder.journal.has(Goal::BastionLoot));
+    assert!(!finder.journal.has(Goal::DragonEgg));
+    let rolled = *life.chest(p).unwrap();
+    w.set(x, y + 1, z, Block::Air);
+    reload(&mut life, &mut w);
+    command(&mut life, &mut w, &mut visitor, p, Command::Use);
+    assert_eq!(visitor.station, Station::Chest(p));
+    assert!(!visitor.journal.has(Goal::BastionLoot));
+    assert_eq!(life.chest(p), Some(&rolled));
+
+    // A machine can materialize the loot before any player sees it.
+    let auto = [231, 33, 7];
+    life.prepare_storage(&mut w, auto);
+    let mut late = Explorer::default();
+    command(&mut life, &mut w, &mut late, auto, Command::Use);
+    assert_eq!(late.station, Station::Chest(auto));
+    assert!(!late.journal.has(Goal::BastionLoot));
+}
+
+#[test]
 fn playlist_swaps_in_slot_order_with_a_single_cursor_across_reload() {
     let (mut l, mut w, mut actor) = (Life::default(), World::new(77), Explorer::default());
     let chest = [15, 116, 4];
