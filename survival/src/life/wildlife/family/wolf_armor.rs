@@ -25,7 +25,7 @@ impl Life {
                 let Some(piece) = armor.get_mut(&id).filter(|s| s.damage() > 0) else {
                     return false;
                 };
-                piece.meta -= u64::from(piece.damage().min(8));
+                piece.repair(8);
                 consume(&mut a.pack.items.belt[slot]);
             }
             359 => {

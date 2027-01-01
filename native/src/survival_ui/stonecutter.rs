@@ -28,8 +28,7 @@ impl Selection {
         let (cell, source, output) = self.selected?;
         let live = actor.pack.grid.slots[0]?;
         (actor.station == Station::Stonecutter(cell)
-            && source.id == live.id
-            && source.meta == live.meta
+            && source.matches(live)
             && choices(live).any(|choice| choice == output))
         .then_some(output)
     }

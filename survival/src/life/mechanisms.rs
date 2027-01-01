@@ -2060,6 +2060,15 @@ impl Life {
         let mut out = Outcome::default();
         let hand = &mut a.pack.items.belt[aim.slot];
         let free = a.mode == crate::progress::Mode::Creative;
+        if hand.is_some_and(|s| !s.valid())
+            && !matches!(
+                v.kind,
+                VehicleKind::ChestCart | VehicleKind::HopperCart { .. }
+            )
+            && !(matches!(v.kind, VehicleKind::ChestBoat(_)) && player.is_some_and(|p| p.sneaking))
+        {
+            return Some(out);
+        }
         match v.kind {
             VehicleKind::ChestBoat(_) if player.is_some_and(|p| p.sneaking) => {
                 a.station = Station::HopperCart(v.id);

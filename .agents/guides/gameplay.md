@@ -16,17 +16,38 @@ Edit the checked-in tables. Keep launch history intact.
 
 - Add an ID in [content.csv](../../survival/content.csv). Use [current.csv](../../survival/current.csv) for a launch item's revised name, stack limit or fuel ticks.
   Match its original name. Every item with nonzero wear needs a matching [equipment profile](../../survival/equipment.csv) and a stack limit of one.
+  Plain items inherit their stable key from their metadata-zero variant. For a family or an exception, set the key, component codec and Creative category in [item-profiles.csv](../../survival/item-profiles.csv).
+  Check `item_by_key` when handling text. The historical aliases in launch data can collide. The key `diamond` resolves to 264 and `emerald` to 388.
+  `ItemDef::fresh` returns one usable example. Eggs start at the declared default species. An explicit egg code of zero is invalid.
 - In [recipes.csv](../../survival/recipes.csv), a new `reference_row` appends a recipe. Reusing a launch key replaces it in place.
   For example, `C137` narrows the [original planks recipe](../../docs/v1/reference/recipes.csv) from any log to oak.
-  Trace ingredient matching and guide examples in [crafting.rs](../../survival/src/crafting.rs).
+  Use letters, digits and underscores in recipe keys. Each occupied grid cell consumes one piece. Write a count of one even when a recipe repeats an ingredient.
+  Find `recipe_by_key("CAMP002")` in [the crafting code](../../survival/src/crafting.rs). Its middle cell uses `soul_fuel` in [ingredients.csv](../../survival/ingredients.csv).
+  The first variant is the example and matches the recipe's source ID. List each accepted key once. A suffix of `:*` includes every registered variant of that item.
+  The index, matching, labels and ingredient counts use that same group. `IngredientGroup::variants` expands each member to a stack, including reserved menu codes such as the ominous banner.
+  Keep conditions that depend on several cells, such as mixed boards, in the matcher.
 - [catalog.rs](../../survival/catalog.rs) binds [variant keys](../../survival/variants.csv) to exact item IDs and metadata.
   Keep occupied Creative slots in order because the slot number crosses the wire. Blank slots describe nonselectable variants.
   Check keys in [stonecutting.csv](../../survival/stonecutting.csv) and [formulas.csv](../../survival/formulas.csv) before renaming one.
-- A [`Stack`](../../survival/src/inventory.rs) contains `id`, `meta` and `count`. Preserve metadata through merges, transfers and reloads.
-  Some JSON saves tag metadata by item family. Exercise both legacy reads and new writes when changing validation.
+- Use [`Stack::checked` and `components`](../../survival/src/inventory/components.rs) to create and inspect one physical stack. The compact encoding stays in the family codec.
+  Check `stack_limit`, `can_merge`, `split` and `fuel_ticks` at item boundaries. Use `Inventory::insert` for physical transfers, `insert_bulk` for issuing batches and `covers` for one-slot payments.
+  `item` translates stable numeric codes into dense local positions. Only the codes and keys cross storage or network boundaries.
+  `Payload` identifies the issuing library, apiary or shulker inventory and a dimension-qualified number. Check every physical owner with `Life::check_custody`, including offline players and carried boxes.
+  Exercise old JSON tags, current writes, vehicle cargo and the positional reader in [legacy.rs](../../survival/src/life/legacy.rs). Keep full-width integers in Rust on web.
+  For enchanted gear, check [the offer tables and rank limits](../../survival/src/enchant/mod.rs). The anvil and inventory share the maximum for each rank. Loot and books can supply extra ranks on compatible pieces.
+  Keep the saved spell positions fixed. Try an item one use from breaking, a spell above its limit and a legal spell on the wrong item. Verify that the last two leave both slots untouched.
 
-For a block, check [placement and picking](../../survival/src/placement.rs), [harvest](../../survival/src/mining.rs) and the [voxel registry](world.md).
-A portable item can map to many placed states. A wrong drop can survive a successful placement test.
+For a block, check [placement and picking](../../survival/src/placement/material.rs), [harvest](../../survival/src/mining.rs) and the [voxel registry](world.md).
+A direct block item has a block key. Register a different portable item and fresh state together in `PORTABLE`. Exercise `material` on every pose, including wet and powered states.
+Check what the player gets back. Picking partly eaten cake yields an intact cake. A filled cauldron yields an empty cauldron. Saving and loading keeps the exact placed state in both cases.
+
+Run `cargo test --locked --profile desktop -p rustcraft-survival --lib -- inventory::contracts placement::material registry:: pond::`.
+Diff `cargo run --locked -p rustcraft-survival --example registry` against the previous release before updating the mapping test.
+Review each saved spelling as well as the default. For example, both 373/8261 and 373/8197 must still resolve to the same drinkable Healing formula. The manifest records the actual decoder, including historical aliases, and the item-specific encodings of ranks and mixed books.
+When adding a selector or a choice sent as an index, include its resolved target in the manifest. Try swapping two values without changing the row count. An incompatible remap must fail the pinned revision test and change the handshake.
+For values outside the palette, update [saved component mappings](../../survival/src/registry/values.rs). Exercise the production encoder and decoder. For example, link each trim to the template, ingredient, saved stack and peer armor word. Keep translated names and rendering colors out of those rows.
+For [packed counters](../../survival/src/registry/values/layout.rs), keep a word from a known older reader with different values in neighboring fields. Check each decoded field, the word written on capture and the projection a player sees. Swapping two fields in both directions can pass a round trip while changing what an older save means.
+For a change to the meaning of a saved number, follow [the world upgrade guide](../../docs/world-upgrades.md#add-a-save-change).
 
 ## Follow the command through the tick
 

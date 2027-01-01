@@ -161,7 +161,7 @@ pub fn wear_tool(slot: &mut Option<Stack>, amount: u16) {
         if amount >= points.remaining {
             *slot = None;
         } else {
-            stack.meta += u64::from(amount);
+            stack.set_damage(points.total - points.remaining + amount);
         }
     }
 }

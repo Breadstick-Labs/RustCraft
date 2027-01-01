@@ -66,18 +66,21 @@ pub(crate) fn material_stack(block: rustcraft_voxel::Block) -> Stack {
     {
         return Stack::one(id);
     }
-    if (rustcraft_survival::item(id).is_none()
+    let sample = Stack {
+        id,
+        meta: u64::from(block.variant()),
+        count: 1,
+    };
+    // A state family can also name an older item that has no variants.
+    // Use the pickable material for the nonportable states of that family.
+    if (!sample.valid()
         || block.is_sign() && block.is_inscription_addition()
         || id == 75 && block.support().is_some())
         && let Some(held) = rustcraft_survival::placement::pick(block)
     {
         return held;
     }
-    Stack {
-        id,
-        meta: u64::from(block.variant()),
-        count: 1,
-    }
+    sample
 }
 
 pub(crate) fn sprite_uv(x: f32, y: f32) -> egui::Pos2 {

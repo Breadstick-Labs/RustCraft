@@ -8,7 +8,202 @@ use std::{
 
 type Pair = (u16, u16);
 
-pub(super) fn compile(out: &Path, limits: &BTreeMap<u16, u8>) {
+/// A single-form item inherits its variant's stable key. Anything with no
+/// menu form, a family of variants or richer data declares its own profile.
+pub(super) struct Profiles {
+    primary: BTreeMap<u16, String>,
+    special: BTreeMap<u16, (String, String, String)>,
+    bound: BTreeMap<String, u16>,
+}
+
+impl Profiles {
+    pub(super) fn load() -> Self {
+        println!("cargo:rerun-if-changed=item-profiles.csv");
+        let mut primary = BTreeMap::new();
+        let mut special = BTreeMap::new();
+        let text = fs::read_to_string("item-profiles.csv").unwrap();
+        let mut lines = text.lines();
+        assert_eq!(lines.next(), Some("id,key,components,category"));
+        for row in lines {
+            let [id, key, schema, category]: [&str; 4] =
+                row.split(',').collect::<Vec<_>>().try_into().unwrap();
+            assert!(
+                [schema, category]
+                    .iter()
+                    .all(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_alphabetic()))
+            );
+            let old = special.insert(
+                id.parse().unwrap(),
+                (key.into(), schema.into(), category.into()),
+            );
+            assert!(old.is_none(), "Duplicate profile for {id}");
+        }
+        let variants = fs::read_to_string("variants.csv").unwrap();
+        for row in variants.lines().skip(1) {
+            let [_, id, meta, key, _]: [&str; 5] =
+                row.split(',').collect::<Vec<_>>().try_into().unwrap();
+            let id = id.parse().unwrap();
+            if meta == "0" {
+                primary.insert(id, key.to_owned());
+            } else {
+                assert!(
+                    special.contains_key(&id),
+                    "Declare components for item {id} before adding {key}"
+                );
+            }
+        }
+        Self {
+            primary,
+            special,
+            bound: BTreeMap::new(),
+        }
+    }
+
+    pub(super) fn take(&mut self, id: u16, durable: bool) -> String {
+        let (key, schema, category) = self.special.remove(&id).unwrap_or_else(|| {
+            let key = self
+                .primary
+                .remove(&id)
+                .unwrap_or_else(|| panic!("Missing item key for {id}"));
+            if durable {
+                (key, "Equipment".into(), "Gear".into())
+            } else {
+                (key, "Plain".into(), "Auto".into())
+            }
+        });
+        assert!(
+            !key.is_empty()
+                && key
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'),
+            "Invalid item key for {id}"
+        );
+        assert_eq!(
+            durable,
+            schema == "Equipment",
+            "Wrong wear schema for {key}"
+        );
+        assert!(
+            !durable || category == "Gear",
+            "Equipment category missing for {key}"
+        );
+        assert!(
+            self.bound.insert(key.clone(), id).is_none(),
+            "Duplicate item key {key}"
+        );
+        format!(
+            "key: ItemKey({key:?}), components: ComponentKind::{schema}, category: creative::Category::{category}"
+        )
+    }
+
+    pub(super) fn finish(self, generated: &mut String) {
+        assert!(
+            self.special.is_empty(),
+            "Unknown item profiles {:?}",
+            self.special.keys()
+        );
+        generated.push_str("static ITEM_KEYS: &[(&str,u16)] = &[\n");
+        for (key, id) in self.bound {
+            writeln!(generated, "({key:?},{id}),").unwrap();
+        }
+        generated.push_str("];\n");
+    }
+}
+
+/// A recipe keeps its historical ingredient for the guide. That same pair
+/// must be the first member of exactly one group bound to this input.
+#[derive(Default)]
+pub(super) struct Groups {
+    bindings: BTreeMap<String, BTreeMap<u16, (u16, usize)>>,
+}
+
+impl Groups {
+    fn compile(out: &Path, variants: &BTreeMap<&str, Pair>) -> Self {
+        println!("cargo:rerun-if-changed=ingredients.csv");
+        let text = fs::read_to_string("ingredients.csv").unwrap();
+        let mut rows = text.lines();
+        assert_eq!(rows.next(), Some("key,recipes,variants,label"));
+        let mut keys = BTreeSet::new();
+        let mut groups = Self::default();
+        let mut generated = String::from("pub static INGREDIENT_GROUPS: &[IngredientGroup] = &[\n");
+        for (index, row) in rows.enumerate() {
+            let [key, recipes, names, label]: [&str; 4] =
+                row.split(',').collect::<Vec<_>>().try_into().unwrap();
+            assert!(
+                keys.insert(key)
+                    && !key.is_empty()
+                    && key
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'),
+                "Duplicate or invalid ingredient group {key}"
+            );
+            let mut members = Vec::new();
+            for name in names.split_whitespace() {
+                let family = name.strip_suffix(":*");
+                let &pair = variants
+                    .get(family.unwrap_or(name))
+                    .unwrap_or_else(|| panic!("Unrecognized variant {name} in {key}"));
+                members.push(pair);
+                if family.is_some() {
+                    members.extend(
+                        variants
+                            .values()
+                            .copied()
+                            .filter(|&p| p.0 == pair.0 && p != pair),
+                    );
+                }
+            }
+            assert!(
+                members.len() >= 2 && !recipes.trim().is_empty(),
+                "Incomplete ingredient group {key}"
+            );
+            assert_eq!(
+                members.iter().collect::<BTreeSet<_>>().len(),
+                members.len(),
+                "Duplicate variant in {key}"
+            );
+            let (id, meta) = members[0];
+            for recipe in recipes.split_whitespace() {
+                let inputs = groups.bindings.entry(recipe.into()).or_default();
+                assert!(
+                    inputs.insert(id, (meta, index)).is_none(),
+                    "Ambiguous inputs in {recipe}"
+                );
+            }
+            writeln!(
+                generated,
+                "IngredientGroup {{ key: {key:?}, label: {label:?}, members: &{members:?} }},"
+            )
+            .unwrap();
+        }
+        generated.push_str("];\n");
+        fs::write(out.join("groups.rs"), generated).unwrap();
+        groups
+    }
+
+    pub(super) fn take(&mut self, key: &str, inputs: &[(u16, i16)]) -> Vec<usize> {
+        let mut groups = Vec::new();
+        for (id, (meta, index)) in self.bindings.remove(key).unwrap_or_default() {
+            let matching: BTreeSet<_> = inputs.iter().filter(|p| p.0 == id).map(|p| p.1).collect();
+            assert!(
+                matching.len() == 1 && matching.iter().all(|&m| m == -1 || m as u16 == meta),
+                "Group {index} needs a matching example for item {id} in recipe {key}"
+            );
+            groups.push(index);
+        }
+        groups
+    }
+
+    pub(super) fn finish(self) {
+        assert!(
+            self.bindings.is_empty(),
+            "Unbound recipe groups {:?}",
+            self.bindings.keys()
+        );
+    }
+}
+
+pub(super) fn compile(out: &Path, limits: &BTreeMap<u16, u8>) -> Groups {
     println!("cargo:rerun-if-changed=variants.csv");
     println!("cargo:rerun-if-changed=stonecutting.csv");
     let source = fs::read_to_string("variants.csv").unwrap();
@@ -106,6 +301,7 @@ pub(super) fn compile(out: &Path, limits: &BTreeMap<u16, u8>) {
     }
     table.push_str("_ => &[] } }\n");
     fs::write(out.join("cuts.rs"), table).unwrap();
+    Groups::compile(out, &stacks)
 }
 
 // Each bottle has one primary Creative slot. A saved stack may also use
@@ -214,9 +410,11 @@ fn formulas(out: &Path, stacks: &BTreeMap<&str, Pair>) {
         !ids.is_empty() && total == ids.len() * 4,
         "Formula coverage of bottle and arrow variants"
     );
+    let codes: Vec<_> = codes.into_iter().collect();
     let gen_table = format!(
         "const TABLE: &[(Kind, Grade, u16, u8)] = &[\n{table}];\n\
          const BOTTLES: &[[u16; 2]] = &{ids:?};\n\
+         pub(crate) const BOTTLE_CODES: &[u16] = &{codes:?};\n\
          fn bottle(meta: u16) -> Option<(Formula, Delivery)> {{\n\
          match meta {{\n{reader}_ => None }}\n}}\n"
     );

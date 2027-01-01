@@ -113,7 +113,6 @@ impl LocalSession {
     }
 
     pub fn give(&mut self, item: rustcraft_survival::Stack) -> Result<String> {
-        ensure!(item.valid(), "Invalid item");
         self.simulation.give(OWNER, item)
     }
 }

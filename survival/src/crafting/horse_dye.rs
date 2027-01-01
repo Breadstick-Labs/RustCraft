@@ -27,21 +27,5 @@ pub(super) fn mix(slots: &[Option<Stack>; 9]) -> Option<Stack> {
             count += 1;
         }
     }
-    let mut piece = leather?;
-    if piece.id != 703 {
-        return Armor::dye(piece, &colors[..count]);
-    }
-    if !piece.valid() {
-        return None;
-    }
-    // Reuse the common RGB + 1 pigment representation without including
-    // anvil work or wear in the color mix.
-    let color = piece.wolf_color_bits();
-    let swatch = Stack {
-        meta: color >> 13,
-        ..Stack::one(Armor::Leather as u16)
-    };
-    let dyed = Armor::dye(swatch, &colors[..count])?;
-    piece.meta = (piece.meta ^ color) | (dyed.meta << 13);
-    Some(piece)
+    Armor::dye(leather?, &colors[..count])
 }

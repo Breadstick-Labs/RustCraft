@@ -220,11 +220,16 @@ async function savedRecords(page, store) {
   }), store)
 }
 
-test('a portable v1 world imports and downloads with an exact large owner and no extra copies', async ({ page }) => {
+test('a portable v1 world keeps exact owner and banner values through import and download', async ({ page }) => {
   test.skip(!process.env.RUSTCRAFT_TEST_PORTAL, 'Generate the browser_portal_fixture first')
+  // The eight-layer outpost banner written by 1.5.5 exceeds Number precision.
+  // Patch the empty slot as text to avoid rounding other fields in the fixture.
+  const banner = 7250917969934442969n
   const source = readFileSync(process.env.RUSTCRAFT_TEST_PORTAL, 'utf8')
     .replace('"owner":827', '"owner":18446744073709551599')
+    .replace('"belt":[null,', `"belt":[{"id":4257,"meta":{"material":${banner}},"count":1},`)
   expect(source).toContain('"owner":18446744073709551599')
+  expect(source).toContain(`"material":${banner}`)
   const body = Buffer.from('RCWORLD\x01' + source)
   const buffer = Buffer.concat([body, createHash('sha256').update(body).digest()])
   await page.goto('/play/')
@@ -240,6 +245,8 @@ test('a portable v1 world imports and downloads with an exact large owner and no
   ])
   await picker.setFiles({ name: 'portal.rcworld', mimeType: 'application/octet-stream', buffer })
   await expect.poll(async () => (await savedRecords(page, 'worlds')).length).toBe(1)
+  const imported = await savedWorld(page, true)
+  expect(imported.info.explorer.pack.items.belt[0]).toEqual({ id: 4257, meta: { material: banner }, count: 1 })
   await frames(page, 6)
   const [download] = await Promise.all([
     page.waitForEvent('download', { timeout: 5000 }),
@@ -250,6 +257,7 @@ test('a portable v1 world imports and downloads with an exact large owner and no
   expect(createHash('sha256').update(bytes.subarray(0, -32)).digest()).toEqual(bytes.subarray(-32))
   const saved = bytes.subarray(8, -32).toString()
   expect(saved).toContain('"owner":18446744073709551599')
+  expect(saved).toContain(`"material":${banner}`)
   expect(JSON.parse(saved).terrain).toBe(JSON.parse(source).terrain)
   expect(await savedRecords(page, 'recovery')).toEqual([])
   await download.saveAs(test.info().outputPath('portal-v2.rcworld'))
@@ -338,6 +346,11 @@ test('an aborted upgrade cannot enter play or advance the portal before retry', 
 test('offline browser travels from a native portal checkpoint and restores both layers', async ({ page, context }) => {
   test.skip(!process.env.RUSTCRAFT_TEST_PORTAL, 'Generate the browser_portal_fixture first')
   const data = readFileSync(process.env.RUSTCRAFT_TEST_PORTAL, 'utf8')
+  // Older private worlds can have a full-width owner. Compare with the
+  // desktop source, including after the second trip through IndexedDB.
+  const originalOwner = JSON.parse(data, (key, value, context) =>
+    key === 'owner' && typeof value === 'number' ? BigInt(context.source) : value).info.explorer.owner
+  expect(originalOwner).toBeGreaterThan(0n)
   await page.goto('/play/')
   await screen(page, 'title')
   await insertWorld(page, data, 'Portal')
@@ -356,10 +369,10 @@ test('offline browser travels from a native portal checkpoint and restores both 
     await screen(page, 'paused')
     await page.mouse.click(640, 450)
     await screen(page, 'title')
-    const record = await savedWorld(page)
+    const record = await savedWorld(page, true)
     expect(record.info.player.slot).toBe(Number(key) - 1)
     expect(record.info.explorer.journey.dimension).toBe('End')
-    expect(record.info.explorer.owner).toBe(827)
+    expect(BigInt(record.info.explorer.owner)).toBe(originalOwner)
     expect(record.info.explorer.pack.items.belt[5].id).toBe(264)
     expect(record.others.Overworld).toBe(JSON.parse(data).terrain)
     const copies = await savedRecords(page, 'recovery')

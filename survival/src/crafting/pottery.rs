@@ -4,10 +4,28 @@
 use crate::Stack;
 
 // Append only. The first six entries already have saved three-bit patterns.
-const MATERIALS: [u16; 10] = [336, 680, 681, 693, 694, 695, 696, 697, 698, 699];
+pub(super) const MATERIALS: [u16; 10] = [336, 680, 681, 693, 694, 695, 696, 697, 698, 699];
 const ORIGINAL: usize = 6;
 const PATTERN: u64 = 1 << 12;
 const EXTENDED: u64 = 1 << 20;
+
+/// Exercise each side in both saved layouts. One newer neighbour forces
+/// the wide layout even when the side being varied is an old sherd.
+pub(crate) fn pot_designs() -> impl Iterator<Item = Stack> {
+    [MATERIALS[0], MATERIALS[ORIGINAL]]
+        .into_iter()
+        .flat_map(|fill| {
+            [1, 3, 5, 7].into_iter().flat_map(move |side| {
+                MATERIALS.into_iter().map(move |id| {
+                    let mut grid = [None; 9];
+                    for i in [1, 3, 5, 7] {
+                        grid[i] = Some(Stack::one(if side == i { id } else { fill }));
+                    }
+                    craft(&grid).expect("pot design")
+                })
+            })
+        })
+}
 
 pub(super) fn accepts(stack: Stack) -> bool {
     stack.meta == 0 && MATERIALS.contains(&stack.id) && stack.valid()

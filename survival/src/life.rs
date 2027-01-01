@@ -2754,7 +2754,7 @@ impl Life {
             if !self.pickups.can_collect(e, feet) {
                 return true;
             }
-            let left = a.pack.items.insert(stack);
+            let left = a.pack.items.reclaim(stack);
             if left != Some(stack) {
                 a.journal.picked_up(stack.id);
                 self.receipts.record(
@@ -3292,7 +3292,9 @@ impl Life {
             a.reset_mining();
             return Outcome::default();
         }
-        if let Some(out) = self.horse_action(w, a, aim, player, cmd) {
+        let invalid_use = matches!(cmd, Some(Command::Use | Command::RepeatUse))
+            && a.pack.items.belt[aim.slot].is_some_and(|s| !s.valid());
+        if !invalid_use && let Some(out) = self.horse_action(w, a, aim, player, cmd) {
             return out;
         }
         // Active paddles occupy the driver's hands. Coasting and a rear
@@ -3320,6 +3322,16 @@ impl Life {
         let pressed = matches!(cmd, Some(Command::Attack));
         let active = matches!(a.station, Station::Closed)
             && a.journey.ending != crate::encounter::Ending::Reading;
+        // Opening foreground freight is independent of the hand. A bad
+        // stack can never feed a mob, place a block or open a block behind it.
+        if invalid_use {
+            a.placing = None;
+            if active && matches!(cmd, Some(Command::Use)) && !self.arrivals.contains_key(&a.owner)
+            {
+                return self.vehicle_use(w, a, aim, player).unwrap_or_default();
+            }
+            return Outcome::default();
+        }
         if let Some(
             command @ (Command::WriteBook { .. }
             | Command::TurnPage { .. }

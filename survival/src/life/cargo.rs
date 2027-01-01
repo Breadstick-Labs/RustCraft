@@ -8,79 +8,93 @@ use serde::{
 };
 use std::fmt;
 
-fn guarded(m: &Machines) -> impl Iterator<Item = Stack> + '_ {
-    m.stored_stacks()
-        .map(|(id, meta, count)| Stack { id, meta, count })
-        .filter(|s| s.guarded_item())
-}
-
-fn identities(m: &Machines) -> Vec<(u16, u64)> {
-    // A material can be in several magazines and also awaiting a spill.
-    let mut ids: Vec<_> = guarded(m).map(|s| (s.id, s.meta)).collect();
-    ids.sort_unstable();
-    ids.dedup();
-    ids
-}
-
 const TAG: &str = "guarded_cargo";
+const EQUIPMENT: &str = "equipment_cargo";
+
+// A material can occur in several magazines, carts or pending spills.
+// Check the same manifest on write and read, before repairing historic wear.
+struct Manifest {
+    identities: Vec<(u16, u64)>,
+    tools: bool,
+}
+
+impl Manifest {
+    fn collect(stacks: impl Iterator<Item = (u16, u64, u8)>, guarded: fn(Stack) -> bool) -> Self {
+        let mut identities = Vec::new();
+        let mut tools = false;
+        for (id, meta, count) in stacks {
+            tools |= crate::item(id).is_some_and(|def| def.wear != 0);
+            if guarded(Stack { id, meta, count }) {
+                identities.push((id, meta));
+            }
+        }
+        identities.sort_unstable();
+        identities.dedup();
+        Self { identities, tools }
+    }
+
+    fn machines(m: &Machines) -> Self {
+        Self::collect(m.stored_stacks(), Stack::guarded_item)
+    }
+
+    fn vehicles(fleet: &Fleet) -> Self {
+        Self::collect(fleet.stored_stacks(), Stack::guarded_cart_item)
+    }
+
+    // Older guarded containers could still have inclusive tool wear.
+    fn tag(&self, current_wear: bool) -> Option<&'static str> {
+        if current_wear && self.tools {
+            Some(EQUIPMENT)
+        } else {
+            (!self.identities.is_empty()).then_some(TAG)
+        }
+    }
+}
+
+fn write_cargo<T: Serialize, S: Serializer>(
+    store: &T,
+    serializer: S,
+    manifest: fn(&T) -> Manifest,
+) -> Result<S::Ok, S::Error> {
+    if serializer.is_human_readable() {
+        let cargo = manifest(store);
+        if let Some(tag) = cargo.tag(true) {
+            return (tag, store, cargo.identities).serialize(serializer);
+        }
+    }
+    store.serialize(serializer)
+}
 
 pub(super) fn serialize<S: Serializer>(m: &Machines, serializer: S) -> Result<S::Ok, S::Error> {
-    if serializer.is_human_readable() {
-        let ids = identities(m);
-        if !ids.is_empty() {
-            return (TAG, m, ids).serialize(serializer);
-        }
-    }
-    m.serialize(serializer)
-}
-
-fn restore_cargo(tagged: bool) -> impl Fn(u16, u64, u8) -> Result<u64, &'static str> {
-    move |id, meta, count| {
-        let meta = Stack::restore_wear(id, meta, count);
-        let stack = Stack { id, meta, count };
-        // A new stack can tag every magazine or cart in an older save.
-        // Preserve opaque single bottles while still checking guarded elixirs.
-        let check = tagged && !(id == 373 && count == 1)
-            || stack.guarded_item()
-            || crate::item(id).is_some_and(|d| d.wear > 0);
-        if check && !stack.valid() {
-            return Err("invalid cargo stack");
-        }
-        Ok(meta)
-    }
-}
-
-// Chest carts also store raw voxel tuples. Preserve the map for ordinary
-// legacy cargo, including all pre-joinery carts.
-fn new_cargo(fleet: &Fleet) -> Vec<(u16, u64)> {
-    let mut ids: Vec<_> = fleet
-        .stored_stacks()
-        .map(|(id, meta, count)| Stack { id, meta, count })
-        .filter(|s| s.guarded_cart_item())
-        .map(|s| (s.id, s.meta))
-        .collect();
-    ids.sort_unstable();
-    ids.dedup();
-    ids
+    write_cargo(m, serializer, Manifest::machines)
 }
 
 pub(super) fn serialize_fleet<S: Serializer>(
     fleet: &Fleet,
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
-    if serializer.is_human_readable() {
-        let ids = new_cargo(fleet);
-        if !ids.is_empty() {
-            return (TAG, fleet, ids).serialize(serializer);
+    write_cargo(fleet, serializer, Manifest::vehicles)
+}
+
+fn restore_cargo(legacy_wear: bool) -> impl Fn(u16, u64, u8) -> Result<u64, &'static str> {
+    move |id, meta, count| {
+        let meta = if legacy_wear {
+            Stack::restore_wear(id, meta, count)
+        } else {
+            meta
+        };
+        let stack = Stack { id, meta, count };
+        if !stack.valid() && !stack.opaque_legacy_bottle() {
+            return Err("invalid cargo stack");
         }
+        Ok(meta)
     }
-    fleet.serialize(serializer)
 }
 
 pub(super) fn deserialize_fleet<'de, D: Deserializer<'de>>(de: D) -> Result<Fleet, D::Error> {
-    let (mut fleet, tagged) = read_cargo(de, new_cargo)?;
+    let (mut fleet, legacy_wear) = read_cargo(de, Manifest::vehicles)?;
     fleet
-        .try_migrate_item_metadata(restore_cargo(tagged))
+        .try_migrate_item_metadata(restore_cargo(legacy_wear))
         .map_err(D::Error::custom)?;
     // Legacy carts may contain opaque metadata. The new kind has no
     // historical payloads, so every occupied slot must be fully valid.
@@ -95,48 +109,49 @@ pub(super) fn deserialize_fleet<'de, D: Deserializer<'de>>(de: D) -> Result<Flee
 // integer map keys into strings (including the circuit due queue).
 fn read_cargo<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
     de: D,
-    identities: fn(&T) -> Vec<(u16, u64)>,
+    manifest: fn(&T) -> Manifest,
 ) -> Result<(T, bool), D::Error> {
-    struct Read<T>(fn(&T) -> Vec<(u16, u64)>);
+    struct Read<T>(fn(&T) -> Manifest);
     impl<'de, T: Deserialize<'de>> Visitor<'de> for Read<T> {
         type Value = (T, bool);
         fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
             f.write_str("a plain store or tagged cargo with material identities")
         }
         fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
-            Ok((T::deserialize(MapAccessDeserializer::new(map))?, false))
+            Ok((T::deserialize(MapAccessDeserializer::new(map))?, true))
         }
         fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-            if seq.next_element::<String>()?.as_deref() != Some(TAG) {
-                return Err(A::Error::custom("unknown cargo tag"));
-            }
+            let tag = seq
+                .next_element::<String>()?
+                .ok_or_else(|| A::Error::custom("missing cargo tag"))?;
             let store = seq
                 .next_element()?
                 .ok_or_else(|| A::Error::custom("missing cargo store"))?;
             let ids = seq
                 .next_element::<Vec<(u16, u64)>>()?
                 .ok_or_else(|| A::Error::custom("missing cargo identities"))?;
+            let manifest = (self.0)(&store);
             if seq.next_element::<serde::de::IgnoredAny>()?.is_some()
-                || ids.is_empty()
-                || ids != (self.0)(&store)
+                || manifest.tag(tag == EQUIPMENT) != Some(tag.as_str())
+                || ids != manifest.identities
             {
                 return Err(A::Error::custom("invalid tagged cargo identities"));
             }
-            Ok((store, true))
+            Ok((store, tag == TAG))
         }
     }
     if de.is_human_readable() {
-        de.deserialize_any(Read(identities))
+        de.deserialize_any(Read(manifest))
     } else {
         Ok((T::deserialize(de)?, false))
     }
 }
 
 pub(super) fn deserialize<'de, D: Deserializer<'de>>(de: D) -> Result<Machines, D::Error> {
-    let (mut m, tagged) = read_cargo(de, identities)?;
+    let (mut m, legacy_wear) = read_cargo(de, Manifest::machines)?;
     // Verify tag identities against the original cargo, but check wear
     // against the migrated values in both magazines and pending spills.
-    m.try_migrate_item_metadata(restore_cargo(tagged))
+    m.try_migrate_item_metadata(restore_cargo(legacy_wear))
         .map_err(D::Error::custom)?;
     Ok(m)
 }
@@ -471,8 +486,15 @@ mod tests {
                 if spilling {
                     life.machines.reconcile_storage(AT, Block::Air);
                 }
-                let saved = to_value(&life).unwrap();
-                assert_eq!(saved["machines"].is_array(), tagged);
+                let mut saved = to_value(&life).unwrap();
+                assert_eq!(saved["machines"][0], EQUIPMENT);
+                assert!(from_value::<Life>(saved.clone()).is_err());
+                // Reconstruct the two earlier shapes without modern wear.
+                if tagged {
+                    saved["machines"][0] = TAG.into();
+                } else {
+                    saved["machines"] = saved["machines"][1].take();
+                }
                 let mut loaded = from_value::<Life>(saved).unwrap();
                 let expected = (257, spells | 249, 1);
                 assert_eq!(loaded.machines.stored_stacks().next(), Some(expected));
@@ -504,7 +526,11 @@ mod tests {
         for damage in [248, 249, 250] {
             assert!(life.fleet.store(cart, 257, spells | damage, 1));
         }
-        let mut loaded = from_value::<Life>(to_value(&life).unwrap()).unwrap();
+        let mut saved = to_value(&life).unwrap();
+        assert_eq!(saved["fleet"][0], EQUIPMENT);
+        assert!(from_value::<Life>(saved.clone()).is_err());
+        saved["fleet"] = saved["fleet"][1].take();
+        let mut loaded = from_value::<Life>(saved).unwrap();
         assert_eq!(loaded.fleet.unload(cart), Some((257, spells | 249, 1)));
         let cargo = loaded.fleet.break_vehicle(cart);
         assert_eq!(cargo.len(), 3);
@@ -513,22 +539,70 @@ mod tests {
     }
 
     #[test]
+    fn dormant_bottles_spilled_from_a_dispenser_and_full_cart_stay_individual() {
+        use crate::life::{Explorer, mechanisms::cart_ignition::Hit};
+        use rustcraft_voxel::vehicles::VehicleKind;
+
+        let mut w = World::new(222);
+        let mut life = loaded(373, u64::MAX);
+        life.machines.reconcile_storage(AT, Block::Air);
+        let [x, y, z] = AT;
+        w.set(x, y - 1, z, Block::Stone);
+        w.set(x, y, z, Block::Rail);
+        let cart = life
+            .fleet
+            .launch(&mut w, VehicleKind::ChestCart, AT, [1., 0., 0.])
+            .unwrap();
+        for _ in 0..27 {
+            assert!(life.fleet.store(cart, 373, 65535, 1));
+        }
+        let mut life: Life = from_value(to_value(life).unwrap()).unwrap();
+        life.drop_machine_contents();
+        Hit::Damage(cart, 5).apply(&mut life, &mut w);
+        let mut life: Life = from_value(to_value(life).unwrap()).unwrap();
+        for e in &mut life.entities {
+            e.age = 40;
+        }
+        let mut player = Explorer::default();
+        for _ in 0..2 {
+            life.collect_drops(&mut player, AT.map(|v| v as f32 + 0.5));
+        }
+        let items = &player.pack.items;
+        let mut bottles: Vec<_> = items
+            .belt
+            .iter()
+            .chain(&items.bag)
+            .flatten()
+            .filter(|s| s.id == 373)
+            .map(|s| (s.meta, s.count))
+            .collect();
+        bottles.sort_unstable();
+        let mut expected = vec![(65535, 1); 27];
+        expected.push((u64::MAX, 1));
+        assert_eq!(bottles, expected);
+        assert!(life.entities.is_empty());
+    }
+
+    #[test]
     fn raw_stores_reject_exhausted_and_unknown_tagged_variants_even_after_a_spill() {
         use rustcraft_voxel::vehicles::VehicleKind;
-        let spells = 1_u64 << 52;
+        let efficiency = 1_u64 << 52;
+        let respiration = 1_u64 << 28;
         for (id, meta, expected) in [
             (35, 8, Some(8)),
             (358, 65535, Some(65535)),
             (373, 8205, Some(8205)),
             (373, 4101, Some(4101)),
             (373, 65535, Some(65535)),
-            (257, spells | 249, Some(spells | 249)),
-            (257, spells | 250, Some(spells | 249)),
+            (257, efficiency | 249, Some(efficiency | 249)),
+            (257, efficiency | 250, None),
             (257, 251, None),
-            (257, spells | 251, None),
-            (588, spells | 274, Some(spells | 274)),
+            (257, efficiency | 251, None),
+            (257, respiration | 249, None),
+            (588, respiration | 274, Some(respiration | 274)),
+            (588, efficiency | 274, None),
             (588, 275, None),
-            (588, spells | 276, None),
+            (588, respiration | 276, None),
             (150, 255, None),
             (580, 49, None),
             (581, 65535, None),

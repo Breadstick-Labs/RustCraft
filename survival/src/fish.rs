@@ -136,6 +136,14 @@ impl Fish {
         })
     }
 
+    /// All twelve-bit assignments at full health. Zero means that the
+    /// inhabitant will be chosen on release.
+    pub(crate) fn assigned_buckets(base: Stack) -> impl Iterator<Item = Stack> {
+        (1..=4095)
+            .map(move |meta| Stack { meta, ..base })
+            .filter(|stack| Self::release(*stack, 0).is_some())
+    }
+
     pub fn release(bucket: Stack, roll: u64) -> Option<(Self, u8)> {
         if bucket.count != 1 || bucket.meta >> 12 > 2 {
             return None;

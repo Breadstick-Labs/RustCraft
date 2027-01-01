@@ -6,6 +6,11 @@ use super::{Enchantments, FROST_WALKER, LUCK_OF_THE_SEA, LURE, SOUL_SPEED};
 const TAGGED_BOOK: u64 = 1 << 8;
 
 impl Enchantments {
+    /// Every supported legacy or tagged book, without anvil history.
+    pub(crate) fn books() -> impl Iterator<Item = (u64, Self)> {
+        (0..TAGGED_BOOK * 2).filter_map(|code| Some((code, Self::from_book(code)?)))
+    }
+
     pub(crate) fn from_book(data: u64) -> Option<Self> {
         let mut spells = Self::default();
         if data <= 1 {

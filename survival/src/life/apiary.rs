@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod carried;
 pub use carried::MovingHomes;
-pub(super) use carried::{origin, possessions};
+pub(super) use carried::possessions;
 mod harvest;
 mod residents;
 #[cfg(test)]
@@ -17,7 +17,7 @@ mod tests;
 pub(super) const REST: u16 = 602;
 pub(super) const WORK: u16 = 2402;
 pub(super) const CAPACITY: usize = 3;
-const MAX_ISSUED: u64 = (1 << 46) - 1;
+const MAX_ISSUED: u64 = crate::PayloadId::MAX_HIVE_SERIAL;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Resident {

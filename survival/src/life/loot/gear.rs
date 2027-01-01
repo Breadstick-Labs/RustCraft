@@ -14,9 +14,33 @@ pub(in crate::life) fn worn(mut item: Stack, draw: u64) -> Stack {
         let total = u64::from(points.total);
         let limit = mix(draw ^ 0x64a3) % total.saturating_sub(3).max(1);
         let remaining = (mix(draw ^ 0x145b) % (1 + limit)).max(1);
-        item.meta = (item.meta & !8191) | (total - remaining);
+        item.set_damage((total - remaining) as u16);
     }
     item
+}
+
+#[test]
+fn worn_drops_keep_boot_and_rod_enchantments_inside_the_old_wear_field() {
+    use crate::enchant::{Enchantments, FROST_WALKER, LURE, SOUL_SPEED};
+    for (id, ranks) in [
+        (313, &[(SOUL_SPEED, 3), (FROST_WALKER, 2)][..]),
+        (346, &[(LURE, 3)][..]),
+    ] {
+        let mut item = Stack::one(id);
+        let mut spells = Enchantments::default();
+        for &(rank, level) in ranks {
+            spells.add(rank, level);
+        }
+        item.enchant(spells);
+        assert!(item.valid());
+        for draw in 0..32 {
+            let mut drop = worn(item, draw);
+            assert!(drop.valid());
+            assert_eq!(drop.spells(), spells);
+            drop.repair(u16::MAX);
+            assert_eq!(drop, item);
+        }
+    }
 }
 
 pub(in crate::life) fn hand(e: &Entity) -> Option<u16> {

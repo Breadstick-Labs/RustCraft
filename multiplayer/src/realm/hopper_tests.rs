@@ -179,7 +179,7 @@ fn selected_vehicle_references_are_verified_on_the_receiving_peer() -> Result<()
         meta: 0,
         count: 2,
     }));
-    assert!(decode(&f)?.is_none());
+    assert!(f.decode_scene().is_err());
     f.chest.as_mut().unwrap()[4] = None;
     assert!(decode(&f)?.is_some());
 

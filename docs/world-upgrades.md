@@ -34,6 +34,10 @@ A player who last visited before inventories existed keeps their position and st
 
 If the server reports a missing or damaged host identity, recover `host.key` from the same world's verified backup. Without the original key, stop and keep the folder intact. A new key would change the identity trusted by returning players. Keep `join-code`, `operators.rcnet` and `cheats.rcnet` private and with the matching checkpoint when present.
 
+### If the check finds a damaged item
+
+RustCraft checks the count and components of saved stacks, including gear carried in vehicles. For example, a pickaxe can carry Efficiency, while a turtle helmet can carry Respiration. Gear with an impossible combination or a rank above the maximum stops the upgrade. The error identifies the item when available. Keep the original and check another backup with **Dry run**. Avoid editing the item or moving files between checkpoints.
+
 ### Desktop commands
 
 Use the actual slot directory containing `player.json`, even when the displayed world name differs. The folder for an import must already exist.

@@ -2,26 +2,21 @@
 //! palette index or placed twice. Empty hives carry just their honey level.
 use super::*;
 
-pub(in crate::life) fn origin(ticket: u64) -> Option<Dimension> {
-    match ticket & 3 {
-        0 => Some(Dimension::Overworld),
-        1 => Some(Dimension::Nether),
-        2 => Some(Dimension::End),
-        _ => None,
-    }
-}
+use crate::PayloadId;
 
-fn stack(id: u16, level: u8, count: usize, ticket: u64) -> Stack {
-    Stack {
-        id,
-        meta: u64::from(level) | (count as u64) << 3 | ticket << 5,
-        count: 1,
+impl Stack {
+    pub(crate) fn carried_hive(id: u16, level: u8, count: usize, ticket: u64) -> Self {
+        Self {
+            id,
+            meta: u64::from(level) | (count as u64) << 3 | ticket << 5,
+            count: 1,
+        }
     }
 }
 
 impl Parcel {
     fn item(&self, ticket: u64) -> Stack {
-        stack(self.home.id, self.level, self.home.residents.len(), ticket)
+        Stack::carried_hive(self.home.id, self.level, self.home.residents.len(), ticket)
     }
 }
 
@@ -30,16 +25,12 @@ impl Apiary {
     // return crossings preserve identity even if both layers issued #1.
     pub(super) fn seal(&mut self, dim: Dimension, home: Home, level: u8) -> Stack {
         if home.residents.is_empty() {
-            return stack(home.id, level, 0, 0);
+            return Stack::carried_hive(home.id, level, 0, 0);
         }
         debug_assert!(self.issued < MAX_ISSUED);
-        self.issued += 1;
-        let ticket = self.issued << 2
-            | match dim {
-                Dimension::Overworld => 0,
-                Dimension::Nether => 1,
-                Dimension::End => 2,
-            };
+        let ticket = PayloadId::issue(&mut self.issued, dim)
+            .expect("checked the smaller apiary limit before harvest")
+            .raw();
         let parcel = Parcel { home, level };
         let item = parcel.item(ticket);
         self.packed.insert(ticket, parcel);
@@ -48,7 +39,11 @@ impl Apiary {
 }
 
 fn ticket(s: Stack) -> Option<u64> {
-    s.hive_bees().filter(|&n| n > 0).map(|_| s.meta >> 5)
+    s.hive_bees()?;
+    let crate::Components::Hive { ticket, .. } = s.components()? else {
+        return None;
+    };
+    ticket.map(crate::PayloadId::raw)
 }
 
 pub(in crate::life) fn possessions(actor: &Explorer) -> impl Iterator<Item = Stack> + '_ {
@@ -279,6 +274,19 @@ impl Life {
         mut layers: impl Iterator<Item = (Dimension, &'a Self)> + Clone,
         players: impl Iterator<Item = &'a Explorer> + Clone,
     ) -> std::io::Result<()> {
+        // Check before writing a new checkpoint, including the raw tuples
+        // held in vehicles and magazines. A legacy bottle remains inert.
+        let inventory = players.clone().flat_map(possessions);
+        let world = layers.clone().flat_map(|(_, life)| life.physical_stacks());
+        if let Some(bad) = inventory
+            .chain(world)
+            .find(|s| !s.valid() && !s.opaque_legacy_bottle())
+        {
+            return Err(std::io::Error::other(format!(
+                "Invalid stack for item {}. Check its variant and quantity before saving.",
+                bad.id
+            )));
+        }
         if !layers
             .clone()
             .all(|(dimension, life)| life.distinct_seats(dimension, players.clone()))
@@ -366,9 +374,7 @@ impl Life {
                 return false;
             }
             for (&id, parcel) in &apiary.packed {
-                if id >> 2 == 0
-                    || id >> 2 > MAX_ISSUED
-                    || origin(id).is_none()
+                if PayloadId::read(id).is_none_or(|ticket| ticket.serial() > MAX_ISSUED)
                     || !parcel.home.valid()
                     || parcel.home.residents.is_empty()
                     || parcel.level > 5
@@ -384,9 +390,11 @@ impl Life {
             }
         }
         if expected.keys().any(|&id| {
-            issued
-                .get(&origin(id).unwrap())
-                .is_none_or(|serial| *serial < id >> 2)
+            PayloadId::read(id).is_none_or(|ticket| {
+                issued
+                    .get(&ticket.origin())
+                    .is_none_or(|&serial| serial < ticket.serial())
+            })
         }) {
             return false;
         }

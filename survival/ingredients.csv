@@ -1,0 +1,12 @@
+key,recipes,variants,label
+soul_fuel,CAMP002,soul_sand soul_soil,
+coal,CAMP001 IGNITE001,coal charcoal,
+logs,CAMP001 CAMP002 KILN002,oak_log:* stripped_oak_log:* oak_wood:* stripped_oak_wood:*,Any log or wood including stems and stripped forms
+sand,C028,sand red_sand,
+cobble,C002 C014 C052 C053 C081 C097 C102,cobblestone cobbled_deepslate blackstone,
+purpur,PRP004 PRP005,purpur_block purpur_pillar,
+quartz,QR027 QR028,quartz_block chiseled_quartz_block quartz_pillar,
+sandstone,C112,sandstone chiseled_sandstone,
+sandstone_steps,ST04,sandstone cut_sandstone chiseled_sandstone,
+red_sandstone,QR037,red_sandstone chiseled_red_sandstone,
+red_sandstone_steps,QR038,red_sandstone cut_red_sandstone chiseled_red_sandstone,

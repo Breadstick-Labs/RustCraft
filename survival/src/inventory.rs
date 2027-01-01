@@ -1,10 +1,15 @@
 use crate::{
     enchant::{FROST_WALKER, LUCK_OF_THE_SEA, LUNGE, LURE, SOUL_SPEED},
     item,
-    life::horses::{Armor, TackSlot},
+    life::horses::Armor,
     placement::FIRST_EXTENDED_BLOCK,
 };
 use serde::{Deserialize, Serialize};
+
+mod components;
+#[cfg(test)]
+mod contracts;
+pub use components::{ComponentKind, Components, Equipped, Payload, PayloadId, VariantKey};
 
 pub(crate) const WHITE_DYE: u16 = 721;
 
@@ -49,6 +54,12 @@ struct ElixirData {
     elixir_item: u64,
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GearData {
+    equipment: u64,
+}
+
 impl Serialize for Stack {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let Self { id, meta, count } = *self;
@@ -80,6 +91,15 @@ impl Serialize for Stack {
                 count,
             }
             .serialize(serializer)
+        } else if serializer.is_human_readable() && meta != 0 && self.durability().is_some() {
+            // A numeric historical tool can have inclusive wear. Mark the
+            // current representation so a spent tool never recovers twice.
+            StoredStack {
+                id,
+                meta: GearData { equipment: meta },
+                count,
+            }
+            .serialize(serializer)
         } else {
             StoredStack { id, meta, count }.serialize(serializer)
         }
@@ -97,6 +117,7 @@ impl<'de> Deserialize<'de> for Stack {
             Material(MaterialData),
             Fish(FishData),
             Elixir(ElixirData),
+            Gear(GearData),
         }
         let human = de.is_human_readable();
         let StoredStack { id, meta, count } = if human {
@@ -112,37 +133,31 @@ impl<'de> Deserialize<'de> for Stack {
         let stack = Self {
             id,
             meta: match &meta {
-                Data::Value(n) => Self::restore_wear(id, *n, count),
+                Data::Value(n) if human => Self::restore_wear(id, *n, count),
+                Data::Value(n) => *n,
                 Data::Horse(d) => d.horse_item,
                 Data::Material(d) => d.material,
                 Data::Fish(d) => d.aquatic_item,
                 Data::Elixir(d) => d.elixir_item,
+                Data::Gear(d) => d.equipment,
             },
             count,
         };
-        if (matches!(meta, Data::Horse(_)) && !stack.horse_item())
-            || ((stack.horse_item() || stack.id == 329) && !stack.valid())
-        {
-            return Err(D::Error::custom("Invalid horse item"));
-        }
-        if (matches!(meta, Data::Material(_)) && !stack.guarded_material())
-            || ((human && stack.guarded_material() || stack.current_material() || stack.id == 261)
-                && !stack.valid())
-        {
-            return Err(D::Error::custom("Invalid material stack"));
-        }
-        if (matches!(meta, Data::Fish(_)) && !stack.fish_item())
-            || (stack.fish_item() && !stack.valid())
-        {
-            return Err(D::Error::custom("Invalid aquatic item"));
-        }
-        if (matches!(meta, Data::Elixir(_)) && !stack.elixir_item())
-            || (stack.elixir_item() && !stack.valid())
-        {
-            return Err(D::Error::custom("Invalid elixir item"));
-        }
-        if stack.id == 346 && !stack.valid() {
-            return Err(D::Error::custom("Invalid fishing rod"));
+        let tag_matches = match meta {
+            Data::Value(_) => true,
+            Data::Gear(_) => stack.durability().is_some(),
+            Data::Horse(_) => stack.horse_item(),
+            Data::Material(_) => stack.guarded_material(),
+            Data::Fish(_) => stack.fish_item(),
+            Data::Elixir(_) => stack.elixir_item(),
+        };
+        // A guarded click can echo a dormant bottle from the host. It is
+        // preserved on both transports, but cannot be minted or brewed.
+        let opaque = matches!(meta, Data::Value(_)) && stack.opaque_legacy_bottle();
+        if !tag_matches || !(stack.valid() || opaque) {
+            return Err(D::Error::custom(format!(
+                "Invalid stack {id}. Check its components and count."
+            )));
         }
         Ok(stack)
     }
@@ -156,6 +171,16 @@ const POND_DISPLAY_MASK: u64 = (1 << POND_DISPLAY_BITS) - 1;
 pub(crate) const POND_TICKET_LIMIT: u64 = POND_TICKET_FLAG >> POND_DISPLAY_BITS;
 
 impl Stack {
+    /// Some historical potion numbers have no active formula. Keep the
+    /// original contents intact without making them a usable ingredient.
+    pub(crate) fn opaque_legacy_bottle(self) -> bool {
+        self.id == 373
+            && self.count == 1
+            && !self.elixir_item()
+            && !self.fish_item()
+            && crate::alchemy::Formula::read(self).is_none()
+    }
+
     pub(crate) fn is_named_pond(self) -> bool {
         matches!(
             self.id,
@@ -185,20 +210,81 @@ impl Stack {
         }
     }
 
-    /// Check metadata on compound items before moving them between slots.
-    /// Basic materials may arrive in bulk and split across several stacks.
+    /// Cursors, storage and the network always represent one physical slot.
     pub fn valid_for_transfer(self) -> bool {
-        // Check the wear and packed ranks even on an unworked rod.
-        // Inventory insertion can split a bulk grant into individual tools.
-        if self.id == 346 && self.work_tag() == 0 {
-            return Self { count: 1, ..self }.valid();
+        self.valid()
+    }
+
+    /// A unique resident or inscription can reduce the item's default limit.
+    pub fn stack_limit(self) -> Option<u8> {
+        let def = item(self.id)?;
+        let one = Self { count: 1, ..self };
+        let data = one.decode(def)?;
+        Some(if data.payload().is_some() {
+            1
+        } else {
+            def.limit
+        })
+    }
+
+    /// Inventory insertion can also receive a bulk harvest or a grant. Split
+    /// only reproducible items, never a populated container or modified tool.
+    fn grant_limit(self) -> Option<u8> {
+        if self.count == 0 {
+            return None;
         }
-        (self.id != 329 || self.meta == 0)
-            && (!(self.current_material()
-                || self.work_tag() != 0
-                || self.is_named_pond()
-                || self.id == 261)
-                || self.valid())
+        let def = item(self.id)?;
+        let one = Self { count: 1, ..self };
+        let data = one.decode(def)?;
+        if data.payload().is_some() {
+            return None;
+        }
+        let reproducible = one == def.fresh()
+            || matches!(
+                data,
+                Components::Plain
+                    | Components::Variant(_)
+                    | Components::Wool(_)
+                    | Components::BoneMeal
+                    | Components::Dye(_)
+            );
+        if self.count > def.limit && !reproducible {
+            return None;
+        }
+        Some(def.limit)
+    }
+
+    /// Commands count pieces. A grant may span several slots but may never
+    /// mint a reference into the world's private storage.
+    pub fn grantable(self) -> bool {
+        (1..=64).contains(&self.count) && self.grant_limit().is_some()
+    }
+
+    /// Position, display name and count are irrelevant. Different component
+    /// payloads, including legacy encodings, must not overwrite one another.
+    pub fn can_merge(self, incoming: Self) -> bool {
+        self.matches(incoming)
+            && self.valid()
+            && incoming.valid()
+            && self.stack_limit().is_some_and(|limit| self.count < limit)
+    }
+
+    pub fn split(self, count: u8) -> Option<(Self, Option<Self>)> {
+        if !self.valid() || count == 0 || count > self.count {
+            return None;
+        }
+        Some(self.portion(count))
+    }
+
+    fn portion(self, count: u8) -> (Self, Option<Self>) {
+        let remainder = self.count - count;
+        (
+            Self { count, ..self },
+            (remainder != 0).then_some(Self {
+                count: remainder,
+                ..self
+            }),
+        )
     }
 
     // Only the launch tools and armor ever had a usable point at maximum
@@ -258,7 +344,7 @@ impl Stack {
     }
 
     /// The sparse block bank follows all historical tools, ingredients and discs.
-    pub const fn extended_block(self) -> bool {
+    pub fn extended_block(self) -> bool {
         self.id >= FIRST_EXTENDED_BLOCK && crate::placement::is_block_id(self.id)
     }
 
@@ -288,13 +374,12 @@ impl Stack {
 
     /// A Creative template may never mint a second copy of private contents.
     pub fn has_payload(self) -> bool {
-        (self.is_shulker_box() || self.id == 421) && self.meta != 0
-            || self.hive_bees().is_some_and(|n| n > 0)
-            || self.is_named_pond()
+        self.payload().is_some()
     }
 
     pub(crate) fn creative_copyable(self) -> bool {
-        !self.has_payload()
+        self.valid()
+            && !self.has_payload()
             && !rustcraft_voxel::Block::is_operator_item(self.id)
             && !(self.id == 383 && crate::eggs::command_only(self.meta))
     }
@@ -367,16 +452,15 @@ impl Stack {
         self.id == 383 && self.meta == 100 || Armor::of(self.id).is_some()
     }
     pub const fn one(id: u16) -> Self {
-        Self {
-            id,
-            // Default stacks used by registries and inspectors need a real
-            // species. Metadata zero does not identify an egg.
-            meta: if id == 383 {
-                crate::eggs::EGGS[0].meta as u64
-            } else {
-                0
+        match item(id) {
+            Some(def) => def.fresh(),
+            // Empty cells in a recipe use id zero. An unknown id stays
+            // invalid so callers can reject it without losing the code.
+            None => Self {
+                id,
+                meta: 0,
+                count: 1,
             },
-            count: 1,
         }
     }
 
@@ -394,30 +478,32 @@ impl Stack {
     }
 
     pub fn dye_color(self) -> Option<u8> {
-        match (self.id, self.meta) {
-            (351, 0..=14) if self.valid() => Some(self.meta as u8),
-            (WHITE_DYE, 0) if self.valid() => Some(15),
+        match self.components()? {
+            Components::Dye(color) => Some(color),
             _ => None,
         }
     }
 
-    fn data_item(self) -> bool {
-        matches!(
-            self.id,
-            344 | 373 | 386 | 421 | 523
-                ..=525
-                    | 677
-                    | 682
-                    | 692
-                    | 704
-                    | 4328
-                    | crate::alchemy::LINGERING
-                    | crate::alchemy::TIPPED
-        ) || self.fish_item()
-            || self.is_banner()
-            || self.is_shulker_box()
-            || self.hive_bees().is_some()
-            || Armor::of(self.id).is_some()
+    pub fn bed_color(self) -> Option<u8> {
+        if self.id != 355 || !self.valid() {
+            return None;
+        }
+        u8::try_from(self.meta).ok()
+    }
+
+    pub fn is_variant(self, key: &str) -> bool {
+        self.variant_key()
+            .is_some_and(|variant| variant.as_str() == key)
+    }
+
+    fn holds_spells(self) -> bool {
+        self.id != 703
+            && item(self.id).is_some_and(|def| {
+                matches!(
+                    def.components,
+                    ComponentKind::Equipment | ComponentKind::EnchantedBook
+                )
+            })
     }
 
     // Every pair of boots has fewer than 512 uses. Keep all nine wear
@@ -461,6 +547,30 @@ impl Stack {
         if self.id != 703 || !self.valid() {
             return None;
         }
+        self.wolf_color()
+    }
+
+    /// Replace the colour without changing wear or anvil history. Studio
+    /// chooses a colour directly while the table blends pigments first.
+    pub fn with_armor_tint(mut self, [r, g, b]: [u8; 3]) -> Option<Self> {
+        if !self.valid() {
+            return None;
+        }
+        let color = 1 + u64::from(u32::from_be_bytes([0, r, g, b]));
+        match self.id {
+            703 => self.meta = self.without_wolf_tint().meta | (color << 13),
+            id if id == Armor::Leather as u16 => self.meta = color,
+            _ => return None,
+        }
+        Some(self)
+    }
+
+    pub(crate) fn without_wolf_tint(mut self) -> Self {
+        self.meta ^= self.wolf_color_bits();
+        self
+    }
+
+    fn wolf_color(self) -> Option<[u8; 3]> {
         let rgb = (self.wolf_color_bits() >> 13).checked_sub(1)?;
         let [_, r, g, b] = (rgb as u32).to_be_bytes();
         Some([r, g, b])
@@ -477,7 +587,8 @@ impl Stack {
     }
 
     pub fn spells(self) -> crate::enchant::Enchantments {
-        if matches!(self.id, 358 | 703) || self.data_item() {
+        // The original Frost Walker I book uses zero as its spell code.
+        if (self.meta == 0 && self.id != 403) || !self.holds_spells() {
             return Default::default();
         }
         let mut spells = crate::enchant::Enchantments::default();
@@ -507,7 +618,7 @@ impl Stack {
         spells
     }
     pub fn damage(self) -> u16 {
-        if self.id == 403 || self.data_item() {
+        if self.meta == 0 || !item(self.id).is_some_and(|def| def.wear > 0) {
             return 0;
         }
         let mask = match self.boot_tag() {
@@ -517,8 +628,25 @@ impl Stack {
         };
         (self.meta & mask) as u16
     }
+
+    /// Only replace the wear field. Rods and boots use some of the remaining
+    /// low bits for ranks, so clearing the full tool mask would erase them.
+    pub(crate) fn set_damage(&mut self, damage: u16) {
+        debug_assert!(item(self.id).is_some_and(|def| damage < def.wear));
+        self.meta ^= u64::from(self.damage() ^ damage);
+    }
+
+    pub(crate) fn repair(&mut self, amount: u16) {
+        self.set_damage(self.damage().saturating_sub(amount));
+    }
+
+    pub(crate) fn reset_enchantments(&mut self, damage: u16) {
+        self.meta =
+            u64::from(damage) | self.wolf_color_bits() | self.bolt_bits() | self.trim_bits();
+    }
+
     pub fn enchant(&mut self, spells: crate::enchant::Enchantments) {
-        if self.id == 703 || self.data_item() {
+        if !self.holds_spells() {
             return;
         }
         if self.id == 403 {
@@ -554,15 +682,24 @@ impl Stack {
         }
     }
 
-    pub(crate) fn matches(self, other: Self) -> bool {
+    /// A single physical slot must cover the entire quoted payment.
+    pub fn covers(self, payment: Self) -> bool {
+        self.matches(payment) && self.count >= payment.count && payment.count > 0 && self.valid()
+    }
+
+    /// Exact identity and components regardless of quantity. For transfers,
+    /// check can_merge, split or covers as appropriate.
+    pub fn matches(self, other: Self) -> bool {
         self.id == other.id && self.meta == other.meta
     }
 
     /// Historical wood shares its item ID with stone slabs.
     pub fn fuel_ticks(self) -> u16 {
+        if !self.valid() {
+            return 0;
+        }
         match (self.id, self.meta) {
             (44, 2) => 150,
-            (FIRST_EXTENDED_BLOCK.., _) if !self.valid() => 0,
             // Species can disallow burning. Each item definition supplies the duration.
             (
                 5 | 17 | 72 | 85 | 96 | 107 | 138 | 141 | 151..=153 | 203..=206 | 323 | 324 | 600,
@@ -573,96 +710,12 @@ impl Stack {
             {
                 0
             }
-            (35 | 147 | 148 | 171, 16..) | (64, 1..) => 0,
             _ => item(self.id).map_or(0, |i| i.fuel),
         }
     }
 
     pub fn valid(self) -> bool {
-        (self.trim_bits() == 0 || self.trim().is_some())
-            && item(self.id).is_some_and(|d| {
-                self.count > 0 && self.count <= d.limit && (d.wear == 0 || self.damage() < d.wear)
-            })
-            && (Armor::of(self.id).is_none() || TackSlot::accepts(self) == Some(TackSlot::Armor))
-            && match self.id {
-                373 | crate::alchemy::LINGERING | crate::alchemy::TIPPED => {
-                    crate::alchemy::Formula::read(self).is_some()
-                }
-                329 => self == Self::one(329),
-                344 => self.meta <= 2,
-                crate::trim::TIDE | 385 | 723 | 724 | 2267..=2269 => self.meta == 0,
-                677 => self.omen_amplifier().is_some(),
-                704 => self.meta < 8,
-                708 => self.meta < 16,
-                703 => (self.meta ^ self.work_tag()) >> 13 <= 0x100_0000,
-                403 => {
-                    crate::enchant::Enchantments::from_book(self.meta ^ self.work_tag()).is_some()
-                }
-                523 => self.sulfur_cube().is_some(),
-                532 => self.valid_crossbow(),
-                261 => self.spells().valid_bow(),
-                533..=539 => self.spells().valid_spear(),
-                725..=728 => self.spells().valid_armor(self.id - 725),
-                524 | 525 => self.valid_pond_bucket(),
-                692 => self.meta == 0 || self.lodestone_binding().is_some(),
-                386 | 421 => {
-                    self.meta == 0
-                        || self.count == 1
-                            && (4..(1 << 53)).contains(&self.meta)
-                            && self.meta & 3 != 3
-                }
-                181
-                | 238
-                | 54
-                | 95
-                | 239
-                | 240
-                | 242..=246
-                | 249
-                | 621..=642
-                | 644..=662
-                | 675..=676
-                | 680..=681
-                | 683..=691
-                | 693..=699
-                | 325
-                | 411..=413
-                | 415
-                | 423
-                | 424
-                | crate::orchard::PUMPKIN_PIE
-                | 701
-                | 702
-                | 705
-                | WHITE_DYE
-                | 620
-                | crate::alchemy::SPECTRAL..=crate::alchemy::MEMBRANE
-                | crate::alchemy::SCUTE..=crate::alchemy::BREEZE_ROD => self.meta == 0,
-                4257..=4272 => self.valid_layers(),
-                4328 => self.pot_sides().is_some(),
-                682 => self.meta == 0 || self.stew_effect().is_some(),
-                FIRST_EXTENDED_BLOCK.. => {
-                    self.extended_block()
-                        && rustcraft_voxel::Block::from_item(self.id, self.meta).is_some()
-                }
-                _ => true,
-            }
-            && (self.id != 383 || crate::eggs::valid(self.meta))
-            && self.hive_bees().is_none_or(|n| {
-                (n == 0 || self.count == 1)
-                    && rustcraft_voxel::Block::from_item(self.id, self.meta).is_some()
-            })
-            && (!matches!(
-                self.id,
-                63 | 64 | 68 | 210 | 211 | 388 | 407 | 408 | 452 | 560 | 601 | 602 | 603..=606 | crate::fish::REEF
-                    ..=crate::fish::PUFFER
-            ) || self.meta == 0)
-            && (!matches!(
-                self.id,
-                crate::fish::REEF_BUCKET..=crate::fish::PUFFER_BUCKET
-            ) || crate::fish::Fish::valid_bucket(self))
-            && (!matches!(self.id, 5 | 6 | 17 | 18 | 43 | 44 | 72 | 85 | 96 | 107 | 136..=138 | 140..=158 | 161..=170 | 173..=179 | 182..=201 | 203..=208 | 214..=229 | 241 | 250 | 254 | 323 | 324 | 600)
-                || rustcraft_voxel::Block::from_item(self.id, self.meta).is_some())
+        self.components().is_some()
     }
 }
 
@@ -673,20 +726,52 @@ pub struct Inventory {
 }
 
 impl Inventory {
-    /// Returns any overflow so callers can leave it as a world pickup.
-    pub fn insert(&mut self, mut incoming: Stack) -> Option<Stack> {
-        if !incoming.valid_for_transfer() {
-            return Some(incoming);
-        }
-        let Some(def) = item(incoming.id) else {
+    /// Move one physical slot. Return invalid input untouched or any overflow
+    /// that callers should leave as a world pickup.
+    pub fn insert(&mut self, incoming: Stack) -> Option<Stack> {
+        let Some(data) = incoming.components() else {
             return Some(incoming);
         };
-        if incoming.count == 0 {
-            return None;
+        let limit = if let Some(reference) = data.payload() {
+            if self
+                .belt
+                .iter()
+                .chain(&self.bag)
+                .flatten()
+                .any(|s| s.payload() == Some(reference))
+            {
+                return Some(incoming);
+            }
+            1
+        } else {
+            item(incoming.id).expect("decoded item").limit
+        };
+        self.distribute(incoming, limit)
+    }
+
+    /// Return an existing possession on close or pickup. A pre-alchemy
+    /// bottle can occupy one empty slot without becoming a usable item.
+    pub(crate) fn reclaim(&mut self, incoming: Stack) -> Option<Stack> {
+        if incoming.opaque_legacy_bottle() {
+            self.distribute(incoming, 1)
+        } else {
+            self.insert(incoming)
         }
+    }
+
+    /// Issue a batch from a trusted source. A count of three saddles means
+    /// three individual items. Physical transfers must go through insert.
+    pub fn insert_bulk(&mut self, incoming: Stack) -> Option<Stack> {
+        let Some(limit) = incoming.grant_limit() else {
+            return Some(incoming);
+        };
+        self.distribute(incoming, limit)
+    }
+
+    fn distribute(&mut self, mut incoming: Stack, limit: u8) -> Option<Stack> {
         for held in self.belt.iter_mut().chain(&mut self.bag).flatten() {
-            if held.matches(incoming) {
-                let n = incoming.count.min(def.limit.saturating_sub(held.count));
+            if held.matches(incoming) && held.valid() {
+                let n = incoming.count.min(limit.saturating_sub(held.count));
                 held.count += n;
                 incoming.count -= n;
                 if incoming.count == 0 {
@@ -700,26 +785,16 @@ impl Inventory {
             .chain(&mut self.bag)
             .filter(|s| s.is_none())
         {
-            let n = incoming.count.min(def.limit);
-            *slot = Some(Stack {
-                count: n,
-                ..incoming
-            });
-            incoming.count -= n;
-            if incoming.count == 0 {
-                return None;
-            }
+            let (portion, remainder) = incoming.portion(incoming.count.min(limit));
+            *slot = Some(portion);
+            incoming = remainder?;
         }
         Some(incoming)
     }
 }
 
 pub(crate) fn take_one(slot: &mut Option<Stack>) -> Option<Stack> {
-    let s = slot.as_mut()?;
-    let result = Stack { count: 1, ..*s };
-    s.count = s.count.checked_sub(1)?;
-    if s.count == 0 {
-        *slot = None
-    }
-    Some(result)
+    let (one, rest) = (*slot)?.split(1)?;
+    *slot = rest;
+    Some(one)
 }

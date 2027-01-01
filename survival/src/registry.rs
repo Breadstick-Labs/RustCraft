@@ -1,12 +1,14 @@
 //! Compatibility is determined by what a number means. Labels, menu sorting,
 //! model choices and the release version have no bearing on decoding a packet.
-use crate::{ITEMS, RECIPE_KEYS, RECIPES, SMELTING, SMELTING_KEYS, creative, eggs, life::Creature};
+use crate::{ITEMS, RECIPES, SMELTING, SMELTING_KEYS, creative, eggs, life::Creature};
 use rustcraft_voxel::Block;
 use sha2::{Digest, Sha256};
 use std::{
     io::{self, Write},
     sync::OnceLock,
 };
+mod components;
+mod values;
 
 /// Stream the same canonical rows to the compatibility check and the diff tool.
 /// Keys are validated identifiers. Numeric fields use decimal ASCII on all targets.
@@ -15,6 +17,12 @@ pub fn write_manifest(mut out: impl Write) -> io::Result<()> {
         out,
         "stack id:u16 components:u64 count:u8 wear:0..13 enchant:13..64 bow:19..26"
     )?;
+    for (spell, bit, cap) in crate::enchant::stored_ranks() {
+        writeln!(out, "rank {spell} {bit} {cap}")?;
+    }
+    components::write_formulas(&mut out)?;
+    components::write_ranks(&mut out)?;
+    values::write_values(&mut out)?;
     for &b in Block::ALL {
         writeln!(
             out,
@@ -24,21 +32,74 @@ pub fn write_manifest(mut out: impl Write) -> io::Result<()> {
             b.variant(),
             u8::from(Block::from_launch_id(b.launch_id()) == Some(b))
         )?;
+        if let Some(stack) = crate::placement::pick(b) {
+            writeln!(out, "pick {} {} {}", b.state_id(), stack.id, stack.meta)?;
+        }
+        if let Some((selector, ominous, phase)) = b.trial_state() {
+            writeln!(
+                out,
+                "trial {} {} {} {phase}",
+                b.state_id(),
+                selector.state_id(),
+                u8::from(ominous)
+            )?;
+        }
+        if (b.configured_spawner() || b.trial_state().is_some())
+            && let Some(egg) = eggs::configured(b)
+        {
+            writeln!(
+                out,
+                "cage {} {} {}",
+                b.state_id(),
+                egg.meta,
+                egg.kind.species().key
+            )?;
+        }
     }
     for item in ITEMS {
         writeln!(
             out,
-            "item {} {} {} {} {} {:?}",
+            "item {} {} {} {} {} {} {:?} {:?}",
             item.id,
+            item.key.as_str(),
             item.block_key.unwrap_or("-"),
             item.item_key.unwrap_or("-"),
             item.limit,
             item.wear,
-            item.equipment.kind
+            item.equipment.kind,
+            item.components,
+        )?;
+        let tool = item.equipment;
+        writeln!(
+            out,
+            "profile {} {} {} {} {} {} {} {} {}",
+            item.id,
+            item.fresh().meta,
+            item.fuel,
+            tool.tier,
+            tool.speed,
+            tool.block_cost,
+            tool.hit_cost,
+            tool.use_cost,
+            tool.armor
         )?;
     }
     for &(key, (id, meta)) in creative::VARIANTS {
         writeln!(out, "variant {key} {id} {meta}")?;
+        let stack = creative::resolve(id, meta);
+        if stack.meta != u64::from(meta) {
+            writeln!(out, "expansion {key} {}", stack.meta)?;
+        }
+        if let Some(fresh) = crate::placement::block(stack) {
+            writeln!(out, "place {key} {}", fresh.state_id())?;
+        }
+        for (index, result) in crate::stonecutting::choices(stack).enumerate() {
+            writeln!(
+                out,
+                "cut {key} {index} {} {} {}",
+                result.id, result.meta, result.count
+            )?;
+        }
     }
     for (index, &(id, meta)) in creative::PALETTE.iter().enumerate() {
         writeln!(
@@ -46,6 +107,11 @@ pub fn write_manifest(mut out: impl Write) -> io::Result<()> {
             "slot {index} {id} {meta} {}",
             u8::from(creative::stack(index).is_some())
         )?;
+    }
+    for group in crate::INGREDIENT_GROUPS {
+        for &(id, meta) in group.members {
+            writeln!(out, "member {} {id} {meta}", group.key)?;
+        }
     }
     for &kind in Creature::ALL {
         writeln!(
@@ -63,26 +129,50 @@ pub fn write_manifest(mut out: impl Write) -> io::Result<()> {
     for egg in eggs {
         writeln!(
             out,
-            "egg {} {} {} {}",
+            "egg {} {} {} {} {}",
             egg.meta,
             egg.kind.species().key,
             u8::from(egg.tadpole()),
-            u8::from(egg.infected())
+            u8::from(egg.infected()),
+            u8::from(eggs::command_only(u64::from(egg.meta)))
         )?;
     }
-    writeln!(out, "encounter {} dragon", eggs::DRAGON)?;
-    for (index, (key, r)) in RECIPE_KEYS.iter().zip(RECIPES).enumerate() {
+    writeln!(
+        out,
+        "encounter {} dragon {}",
+        eggs::DRAGON,
+        u8::from(eggs::command_only(u64::from(eggs::DRAGON)))
+    )?;
+    for (index, r) in RECIPES.iter().enumerate() {
+        let key = r.key.as_str();
         writeln!(
             out,
             "craft {index} {key} {} {} {}",
             r.output.id, r.output.meta, r.output.count
         )?;
+        writeln!(out, "shape {key} {} {}", r.width, r.height)?;
+        for (cell, &(id, meta)) in r.inputs.iter().enumerate() {
+            let input = r.example(cell);
+            let group = input.group().map_or("-", |g| g.key);
+            writeln!(
+                out,
+                "input {key} {cell} {id} {meta} {group} {}",
+                input.rule()
+            )?;
+        }
     }
-    for (index, (key, (_, result))) in SMELTING_KEYS.iter().zip(SMELTING).enumerate() {
+    for (index, (key, (source, result))) in SMELTING_KEYS.iter().zip(SMELTING).enumerate() {
         writeln!(
             out,
             "smelt {index} {key} {} {} {}",
             result.id, result.meta, result.count
+        )?;
+        writeln!(
+            out,
+            "heat {key} {} {} {}",
+            source.stack.id,
+            source.stack.meta,
+            source.rule()
         )?;
     }
     Ok(())
@@ -103,6 +193,69 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_accepted_bottle_has_a_negotiated_meaning() {
+        use crate::{Stack, alchemy::Formula};
+        let mut bytes = Vec::new();
+        write_manifest(&mut bytes).unwrap();
+        let rows = String::from_utf8(bytes).unwrap();
+        let bottles: std::collections::BTreeSet<_> = rows
+            .lines()
+            .filter(|r| r.starts_with("formula 373 "))
+            .collect();
+        let mut aliases = Vec::new();
+        for raw in 0..=u16::MAX {
+            let stack = Stack {
+                id: 373,
+                meta: u64::from(raw),
+                count: 1,
+            };
+            let Some((formula, delivery)) = Formula::read(stack) else {
+                continue;
+            };
+            let canonical = formula.stack(delivery);
+            if stack != canonical {
+                aliases.push((raw, canonical.meta));
+            }
+            let expected = format!(
+                "formula 373 {raw} {} {delivery:?} {:?} {:?} {} {}",
+                formula.index(),
+                formula.kind(),
+                formula.grade(),
+                canonical.variant_key().unwrap().as_str(),
+                canonical.meta,
+            );
+            assert!(bottles.contains(expected.as_str()), "{expected}");
+        }
+        assert_eq!(bottles.len(), 2 * Formula::all().len() + aliases.len());
+        // Independently read from historical stacks, including non-Creative codes.
+        assert_eq!(
+            aliases,
+            [
+                (8192, 64),
+                (8227, 8195),
+                (8232, 8200),
+                (8234, 8202),
+                (8261, 8197),
+                (8268, 8204),
+                (16419, 16387),
+                (16424, 16392),
+                (16426, 16394),
+                (16453, 16389),
+                (16460, 16396),
+                (24584, 16392),
+                (24586, 16394),
+                (24588, 16396),
+                (24616, 16392),
+                (24618, 16394),
+                (24620, 16428),
+                (24648, 16456),
+                (24650, 16458),
+                (24652, 16396),
+            ]
+        );
+    }
+
+    #[test]
     fn negotiated_mapping_has_an_explicit_revision() {
         // Inspect the complete example output on change. Update the protocol
         // and this expectation together for incompatible meanings.
@@ -110,7 +263,7 @@ mod tests {
         write_manifest(&mut rows).unwrap();
         assert_eq!(
             format!("{:x}", Sha256::digest(&rows)),
-            "5247ec78a720060d9a73e82ced83a401a9f5c02907dbbd68661b140a232dcb1f"
+            "0df8c2758e376bf4ba1622e939a0dc6a5e598cee3f8f0b921651e9cb3f04298e"
         );
     }
 
@@ -120,15 +273,43 @@ mod tests {
         write_manifest(&mut rows).unwrap();
         assert_eq!(wire_fingerprint(), <[u8; 32]>::from(Sha256::digest(&rows)));
         let rows = String::from_utf8(rows).unwrap();
-        let changed = rows
-            .replace("slot 73 35 0 ", "slot 73 35 1 ")
-            .replace("slot 74 35 1 ", "slot 74 35 0 ");
-        assert_eq!(rows.len(), changed.len());
-        assert_ne!(
-            wire_fingerprint(),
-            <[u8; 32]>::from(Sha256::digest(changed))
-        );
-        assert_eq!(RECIPE_KEYS.len(), RECIPES.len());
+        for (original, remapped) in [
+            ("slot 73 35 0 ", "slot 73 35 1 "),
+            ("rank 34 58 3", "rank 34 58 4"),
+            ("formula 373 8261 22", "formula 373 8261 24"),
+            ("formula 373 16453 22", "formula 373 16453 24"),
+            ("Drink Healing Base", "Drink Harming Base"),
+            ("gear 261 524288 48 1", "gear 261 524288 49 1"),
+            ("gear 533 524288 41 1", "gear 533 524288 41 2"),
+            ("mixed 313 1024 336", "mixed 313 1024 337"),
+            ("book 261 61 1", "book 261 62 1"),
+            ("gear 346 5184 61 1", "gear 346 5184 62 1"),
+            ("cut stone 1 44 0 2", "cut stone 1 44 0 1"),
+            ("cage 448 51 skeleton", "cage 448 50 skeleton"),
+            ("trial 9797 7469 1 1", "trial 9797 7469 0 1"),
+            ("egg 190 wither 0 0 1", "egg 190 wither 0 0 0"),
+            ("profile 383 90 ", "profile 383 91 "),
+            ("shape CAMP002 3 3", "shape CAMP002 2 3"),
+            ("heat F01 4 0 ", "heat F01 5 0 "),
+            (
+                "expansion ominous_banner 7250917969934442969",
+                "expansion ominous_banner 7250917969934442968",
+            ),
+        ] {
+            let changed = rows.replace(original, remapped);
+            assert_eq!(rows.len(), changed.len());
+            assert_ne!(
+                wire_fingerprint(),
+                <[u8; 32]>::from(Sha256::digest(changed)),
+                "{original}"
+            );
+        }
+        for r in RECIPES {
+            assert!(std::ptr::eq(
+                crate::recipe_by_key(r.key.as_str()).unwrap(),
+                r
+            ));
+        }
         assert_eq!(SMELTING_KEYS.len(), SMELTING.len());
     }
 }

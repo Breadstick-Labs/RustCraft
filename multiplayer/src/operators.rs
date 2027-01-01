@@ -598,7 +598,9 @@ mod tests {
             assert_eq!(piece, Stack::one(id));
             assert!(gift(&format!("{id}:64")).is_err());
             let mut bag = Inventory::default();
-            assert!(bag.insert(Stack { count: 3, ..piece }).is_none());
+            let grant = Stack { count: 3, ..piece };
+            assert_eq!(bag.insert(grant), Some(grant));
+            assert!(bag.insert_bulk(grant).is_none());
             assert_eq!(bag.belt.iter().filter(|v| **v == Some(piece)).count(), 3);
         }
         Ok(())

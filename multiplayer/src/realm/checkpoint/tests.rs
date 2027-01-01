@@ -294,9 +294,16 @@ fn only_legacy_bows_get_the_old_final_use_on_restore() -> Result<()> {
             let valid = wear == 383 || wear == 384 && [0, 1 << 58].contains(&tag);
             let expected = valid.then_some(tag | 383);
             let from_save = serde_json::from_value::<Stack>(saved).ok();
-            let from_wire = postcard::from_bytes::<Stack>(&bytes).ok();
+            let from_checkpoint = v2_with_first_slot(&bytes)
+                .ok()
+                .and_then(|saved| saved.explorers[&[4; 32]].pack.items.belt[0]);
             assert_eq!(from_save.map(|s| s.meta), expected, "{raw}");
-            assert_eq!(from_wire, from_save, "{raw}");
+            assert_eq!(from_checkpoint, from_save, "{raw}");
+            // Live packets have no inclusive-wear compatibility rule.
+            assert_eq!(
+                postcard::from_bytes::<Stack>(&bytes).ok().map(|s| s.meta),
+                (wear == 383).then_some(raw)
+            );
         }
     }
     Ok(())
@@ -305,12 +312,20 @@ fn only_legacy_bows_get_the_old_final_use_on_restore() -> Result<()> {
 #[test]
 fn loading_old_binary_gear_preserves_enchantments_on_the_final_use() -> Result<()> {
     use rustcraft_survival::{Stack, wear_tool};
-    // The original wire format was the item id, metadata and stack count.
-    let spells = 0x3333_u64 << 13;
+    // Efficiency V and Fortune III use the top part of the saved word. A historical
+    // numeric wear value can be inclusive, but it cannot grant a spell.
+    let spells = (5_u64 << 52) | (3_u64 << 61);
     for (damage, expected) in [(0, 0), (249, 249), (250, 249)] {
         let bytes = postcard::to_allocvec(&(257u16, spells | damage, 1u8))?;
-        let stack: Stack = postcard::from_bytes(&bytes)?;
+        let stack = v2_with_first_slot(&bytes)?.explorers[&[4; 32]]
+            .pack
+            .items
+            .belt[0]
+            .unwrap();
+        assert_eq!(postcard::from_bytes::<Stack>(&bytes).is_ok(), damage < 250);
         assert_eq!(stack.meta, spells | expected);
+        assert_eq!(stack.spells().level(32), 5);
+        assert_eq!(stack.spells().level(35), 3);
         assert_eq!(
             postcard::to_allocvec(&stack)?,
             postcard::to_allocvec(&(257u16, spells | expected, 1u8))?
@@ -318,6 +333,13 @@ fn loading_old_binary_gear_preserves_enchantments_on_the_final_use() -> Result<(
         let mut slot = Some(stack);
         wear_tool(&mut slot, (250 - expected) as u16);
         assert!(slot.is_none());
+    }
+    // The same wear with conflicting armor ranks on a pickaxe is invalid.
+    // Neither the worn-item adapter nor the live packet can accept it.
+    for damage in [0, 249, 250] {
+        let fields = postcard::to_allocvec(&(257u16, (0x3333_u64 << 13) | damage, 1u8))?;
+        assert!(v2_with_first_slot(&fields).is_err());
+        assert!(postcard::from_bytes::<Stack>(&fields).is_err());
     }
     Ok(())
 }
@@ -466,15 +488,21 @@ fn pot_designs_survive_reload_in_bags_and_personal_storage() -> Result<()> {
     Ok(())
 }
 
-// V1 rooms had no inventory. Keep the v2 positional fixture intact apart
-// from the three one-byte stack fields in its first occupied belt slot.
+// Replace one occupied slot in memory only. The v2 reader must consume the
+// right number of bytes even for multi-byte tool and enchantment values.
+fn v2_with_first_slot(fields: &[u8]) -> Result<Checkpoint> {
+    let mut bytes = include_bytes!("../../../tests/fixtures/inhabited-v2.rcnet").to_vec();
+    assert_eq!(&bytes[90..94], &[1, 5, 0, 3]);
+    bytes.splice(91..94, fields.iter().copied());
+    let saved = Checkpoint::decode(&bytes)?;
+    assert_eq!((saved.tick, saved.life.time), (88, 23_000));
+    Ok(saved)
+}
+
 fn v2_belt(id: u16) -> Result<Pack> {
     use rustcraft_survival::{Slot, Stack};
-    let mut bytes = *include_bytes!("../../../tests/fixtures/inhabited-v2.rcnet");
-    assert_eq!(&bytes[90..94], &[1, 5, 0, 3]);
-    bytes[91..94].copy_from_slice(&[id.try_into()?, 0, 64]);
     let owner = [4; 32];
-    let mut saved = Checkpoint::decode(&bytes)?;
+    let mut saved = v2_with_first_slot(&postcard::to_allocvec(&(id, 0u64, 64u8))?)?;
     let pack = &mut saved.explorers.get_mut(&owner).unwrap().pack;
     let stack = |count| Stack { id, meta: 0, count };
     assert_eq!(pack.items.belt[0], Some(stack(64)));

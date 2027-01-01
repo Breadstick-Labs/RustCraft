@@ -1,7 +1,7 @@
 //! Inventory gestures are atomic host actions. Only slot addresses travel
 //! from the client. Read the actual stacks after checking the live station.
 use super::*;
-use crate::{item, progress::Mode};
+use crate::progress::Mode;
 
 /// One bit per writable address. A sweep is one bounded, duplicate-free
 /// action even when the pointer crosses a whole chest between server ticks.
@@ -42,7 +42,7 @@ impl Spread {
         held.valid()
             && accepts(slot, held)
             && dest.is_none_or(|s| {
-                s.matches(held) && capacity(slot, held).is_some_and(|limit| s.count < limit)
+                s.can_merge(held) && capacity(slot, held).is_some_and(|limit| s.count < limit)
             })
     }
 
@@ -88,7 +88,7 @@ fn capacity(slot: Slot, stack: Stack) -> Option<u8> {
     Some(if slot.single_item(stack) {
         1
     } else {
-        item(stack.id)?.limit
+        stack.stack_limit()?
     })
 }
 
@@ -402,16 +402,12 @@ impl Life {
         let original = (source, target);
         if swap {
             // Number keys bypass deposit(), so validate both live stacks here.
-            if source
-                .iter()
-                .chain(target.iter())
-                .any(|s| !s.valid_for_transfer())
-            {
+            if !Pack::valid_pair(source, target) {
                 return;
             }
             std::mem::swap(&mut source, &mut target);
-        } else if source.is_some() {
-            Pack::deposit(to, &mut source, &mut target, false);
+        } else if source.is_none() || !Pack::deposit(to, &mut source, &mut target, false) {
+            return;
         }
         self.set_slot(actor, to, target);
         // Either direction can withdraw during a swap. Moving between

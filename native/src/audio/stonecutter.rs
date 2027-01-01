@@ -47,9 +47,8 @@ impl Order {
 
     fn completed(self, a: &Explorer) -> bool {
         a.station == Station::Stonecutter(self.site)
-            && a.pack.grid.slots[0].is_none_or(|s| {
-                s.id == self.input.id && s.meta == self.input.meta && s.count < self.input.count
-            })
+            && a.pack.grid.slots[0]
+                .is_none_or(|s| s.matches(self.input) && s.count < self.input.count)
             && Self::count(a, self.input) > self.made
     }
 }

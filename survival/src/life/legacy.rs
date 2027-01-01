@@ -101,7 +101,7 @@ impl TryFrom<(u16, u64, u8)> for OldStack {
             meta: Stack::restore_wear(id, meta, count),
             count,
         };
-        if !stack.valid() {
+        if !stack.valid() && !stack.opaque_legacy_bottle() {
             return Err("Invalid historical stack. Keep the original checkpoint for recovery.");
         }
         Ok(Self(stack))

@@ -234,7 +234,7 @@ impl Life {
             Store::Shelf { last, .. } => *last,
             Store::Pot(None) | Store::PatternedPot { slot: None, .. } => 0,
             Store::Pot(Some(s)) | Store::PatternedPot { slot: Some(s), .. } => {
-                1 + (14 * u16::from(s.count) / u16::from(crate::item(s.id)?.limit)) as u8
+                1 + (14 * u16::from(s.count) / u16::from(s.stack_limit()?)) as u8
             }
         })
     }
@@ -309,7 +309,7 @@ impl Life {
             let Some(dest) = self.earthen.cells.get_mut(&p).and_then(Store::pot_slot) else {
                 return false;
             };
-            if dest.is_some_and(|v| !v.matches(s) || v.count >= crate::item(s.id).unwrap().limit) {
+            if dest.is_some_and(|v| !v.can_merge(s)) {
                 return false;
             }
             dest.get_or_insert(Stack { count: 0, ..s }).count += 1;

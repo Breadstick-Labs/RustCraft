@@ -95,6 +95,7 @@ fn main() {
         "Duplicate item ID"
     );
     let mut limits = BTreeMap::new();
+    let mut profiles = catalog::Profiles::load();
     let mut revisions = catalog::revisions(&launch);
     for line in definitions {
         let cols: [&str; 7] = line.split(',').collect::<Vec<_>>().try_into().unwrap();
@@ -131,9 +132,10 @@ fn main() {
             "Missing or unexpected equipment profile for {id} ({name})"
         );
         let profile = profile.as_deref().unwrap_or("Equipment::NONE");
+        let semantics = profiles.take(numeric, wear != 0);
         writeln!(
             generated,
-            "ItemDef {{ id: {id}, name: {name:?}, block_key: {block_key:?}, item_key: {item_key:?}, limit: {limit}, wear: {wear}, equipment: {profile}, fuel: {fuel} }},"
+            "ItemDef {{ id: {id}, {semantics}, name: {name:?}, block_key: {block_key:?}, item_key: {item_key:?}, limit: {limit}, wear: {wear}, equipment: {profile}, fuel: {fuel} }},"
         )
         .unwrap();
     }
@@ -156,26 +158,30 @@ fn main() {
         for line in table.lines().skip(1) {
             let (key, _) = line.split_once(',').unwrap();
             assert!(
-                !key.is_empty() && keys.insert(key),
-                "Duplicate or empty recipe key {key}"
+                !key.is_empty()
+                    && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                    && keys.insert(key),
+                "Duplicate or invalid recipe key {key}"
             );
         }
     }
-    let mut rows: Vec<_> = launch.lines().skip(1).collect();
+    let mut rows: Vec<_> = launch.lines().skip(1).map(|line| (line, true)).collect();
     for line in extra.lines().skip(1) {
         let key = line.split_once(',').unwrap().0;
         if let Some(row) = rows
             .iter_mut()
-            .find(|row| row.split_once(',').unwrap().0 == key)
+            .find(|(row, _)| row.split_once(',').unwrap().0 == key)
         {
-            *row = line;
+            *row = (line, false);
         } else {
-            rows.push(line);
+            rows.push((line, false));
         }
     }
-    let mut recipes = Vec::new();
     let mut smelts = Vec::new();
-    for line in rows {
+    let output = env::var_os("OUT_DIR").unwrap();
+    let out = Path::new(&output);
+    let mut groups = catalog::compile(out, &limits);
+    for (line, historical) in rows {
         let [key, kind, width, height, raw_output, _, raw_inputs, _]: [&str; 8] =
             line.split(',').collect::<Vec<_>>().try_into().unwrap();
         let (id, meta, count) = token(raw_output);
@@ -198,7 +204,6 @@ fn main() {
             writeln!(furnace, "(Ingredient::smelting({id}, {meta}), {output}),").unwrap();
             continue;
         }
-        recipes.push(key);
         let (width, height) = match kind {
             "shaped" => (width.parse::<u8>().unwrap(), height.parse::<u8>().unwrap()),
             "shapeless" => (0, 0),
@@ -216,7 +221,9 @@ fn main() {
                         limits.contains_key(&id) && meta >= -1 && count > 0,
                         "Invalid ingredient {v}"
                     );
-                    // The launch matcher consumes one item from each occupied grid cell.
+                    // Four launch compression rows repeat the total quantity
+                    // in every cell. Current rows spend one piece per cell.
+                    assert!(historical || count == 1, "One ingredient per cell in {key}");
                     (id, meta)
                 }
             })
@@ -235,14 +242,14 @@ fn main() {
         } else {
             assert!(inputs.len() <= 9, "Too many ingredients for {raw_output}");
         }
+        let alternatives = groups.take(key, &inputs);
         writeln!(
             generated,
-            "Recipe {{ width:{width}, height:{height}, inputs:&{inputs:?}, output:{output} }},"
+            "Recipe {{ key:RecipeKey({key:?}), width:{width}, height:{height}, inputs:&{inputs:?}, groups:&{alternatives:?}, output:{output} }},"
         )
         .unwrap();
     }
     generated.push_str("];\n");
-    writeln!(generated, "pub static RECIPE_KEYS: &[&str] = &{recipes:?};").unwrap();
     writeln!(
         generated,
         "pub static SMELTING_KEYS: &[&str] = &{smelts:?};"
@@ -250,8 +257,7 @@ fn main() {
     .unwrap();
     generated.push_str(&furnace);
     generated.push_str("];\n");
-    let output = env::var_os("OUT_DIR").unwrap();
-    let out = Path::new(&output);
-    catalog::compile(out, &limits);
+    groups.finish();
+    profiles.finish(&mut generated);
     fs::write(out.join("launch.rs"), generated).unwrap();
 }

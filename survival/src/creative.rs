@@ -1,22 +1,53 @@
-//! Selectable stacks in the Creative inventory, in display order.
+//! Immutable selection codes are independent of presentation and filtering.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Category {
+    Auto,
+    Build,
+    Nature,
+    Colors,
+    Devices,
+    Gear,
+    Food,
+    Materials,
+    Creatures,
+}
+
+/// Most items inherit their category from the equipment, food or placement
+/// definition. Only exceptions and explicitly curated families need a row.
+pub fn category(stack: crate::Stack) -> Category {
+    use Category::*;
+    match crate::item(stack.id).map(|def| def.category) {
+        Some(Colors) if stack.matches(crate::life::BONE_MEAL) => Materials,
+        Some(Auto) if crate::life::consumable(stack.id) => Food,
+        Some(Auto) if crate::placement::is_block_id(stack.id) => Build,
+        Some(Auto) | None => Materials,
+        Some(category) => category,
+    }
+}
+
 pub fn stack(index: usize) -> Option<crate::Stack> {
     let &(id, meta) = PALETTE.get(index)?;
     // Reserved menu positions have no selectable stack.
     if rustcraft_voxel::Block::is_legacy_item(id) || rustcraft_voxel::Block::is_operator_item(id) {
         return None;
     }
-    // A menu variant is only sixteen bits. Expand this reserved token
-    // before validation, inventory insertion or transmission as a Stack.
-    let mut stack = if (id, meta) == (4257, 1) {
+    let mut stack = resolve(id, meta);
+    stack.count = crate::item(id)?.limit;
+    Some(stack)
+}
+
+/// A menu variant is only sixteen bits. Expand its reserved tokens before
+/// validation, placement, inventory insertion or transmission as a stack.
+pub(crate) fn resolve(id: u16, meta: u16) -> crate::Stack {
+    if (id, meta) == (4257, 1) {
         crate::Stack::ominous_banner()
     } else {
         crate::Stack {
+            id,
             meta: meta.into(),
-            ..crate::Stack::one(id)
+            count: 1,
         }
-    };
-    stack.count = crate::item(id)?.limit;
-    Some(stack)
+    }
 }
 
 /// Match the display name, key or numeric ID, keeping the original palette index.

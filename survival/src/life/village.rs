@@ -1,7 +1,7 @@
 //! Lecterns carry a single physical manuscript. Only the holder sees its
 //! private draft. Nearby readers share the lectern's current page.
 use super::*;
-use crate::inventory::POND_TICKET_LIMIT;
+use crate::{Payload, PayloadId, inventory::POND_TICKET_LIMIT};
 use rustcraft_voxel::machines::{Instrument, Note};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -338,11 +338,7 @@ impl Library {
             && self.pond.is_empty()
     }
     fn issue(&mut self, w: &World) -> Option<u64> {
-        if self.issued >= (1 << 51) - 1 {
-            return None;
-        }
-        self.issued += 1;
-        Some((self.issued << 2) | crate::travel::Dimension::of(w) as u64)
+        PayloadId::issue(&mut self.issued, crate::travel::Dimension::of(w)).map(PayloadId::raw)
     }
     fn pages(&self, s: Stand) -> Option<&[String]> {
         if s.book == 0 {
@@ -385,14 +381,14 @@ impl Library {
         self.stands.keys().copied()
     }
     pub(super) fn valid(&self, dim: crate::travel::Dimension) -> bool {
-        self.issued < 1 << 51
+        self.issued <= PayloadId::MAX_SERIAL
             && self.tags.iter().all(|(&meta, text)| valid_tag(meta, text))
             && self.pond.iter().all(|(&ticket, p)| {
                 let bucket = p.bucket;
-                (bucket.meta >> 48 == 0 && bucket.valid_pond_bucket()
+                (bucket.meta >> 48 == 0 && bucket.pond_component().is_some()
                     || bucket.meta != 0 && crate::fish::Fish::release(bucket, 0).is_some())
                     && (4..POND_TICKET_LIMIT).contains(&ticket)
-                    && ticket & 3 != 3
+                    && PayloadId::read(ticket).is_some()
             })
             && self.books.iter().all(|(&id, v)| {
                 id != 0
@@ -403,9 +399,9 @@ impl Library {
             })
             && self.stands.iter().all(|(&p, &s)| {
                 apiary::in_bounds(p)
-                    && s.ticket >= 4
-                    && s.ticket >> 2 <= self.issued
-                    && s.ticket & 3 == dim as u64
+                    && PayloadId::read(s.ticket).is_some_and(|ticket| {
+                        ticket.serial() <= self.issued && ticket.origin() == dim
+                    })
                     && !self.books.contains_key(&s.ticket)
                     && self
                         .pages(s)
@@ -741,17 +737,16 @@ fn valid_custody(
     expected: &BTreeMap<u64, (crate::travel::Dimension, Stack)>,
     held: &mut BTreeSet<u64>,
 ) -> bool {
-    let ticket = if s.is_named_pond() {
-        let Some(ticket) = s.pond_ticket() else {
-            return false;
-        };
-        ticket
-    } else if matches!(s.id, 386 | 421) {
-        s.meta
-    } else {
+    if !s.is_named_pond() && !matches!(s.id, 386 | 421) {
         return true;
-    };
-    s.valid() && (ticket == 0 || expected.get(&ticket) == Some(&(dim, s)) && held.insert(ticket))
+    }
+    match s.components().map(|data| data.payload()) {
+        Some(Some(Payload::Library(id))) => {
+            expected.get(&id.raw()) == Some(&(dim, s)) && held.insert(id.raw())
+        }
+        Some(None) => true,
+        _ => false,
+    }
 }
 
 impl Life {
@@ -795,9 +790,11 @@ impl Life {
         held.len() == expected.len()
             && expected.keys().all(|&id| {
                 !placements.contains(&id)
-                    && apiary::origin(id)
-                        .and_then(|d| issued.get(&d))
-                        .is_some_and(|&n| id >> 2 <= n)
+                    && PayloadId::read(id).is_some_and(|ticket| {
+                        issued
+                            .get(&ticket.origin())
+                            .is_some_and(|&n| ticket.serial() <= n)
+                    })
             })
     }
 }

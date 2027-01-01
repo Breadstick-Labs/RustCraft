@@ -1,4 +1,4 @@
-use crate::{CraftGrid, Furnace, Inventory, Stack, item, life::Command};
+use crate::{CraftGrid, Furnace, Inventory, Stack, life::Command};
 use serde::{Deserialize, Serialize};
 
 /// The host applies one click against the player's live inventory and the open station.
@@ -115,8 +115,24 @@ impl Pack {
             _ => None,
         };
         let Some(dest) = dest else { return false };
+        if matches!(slot, Slot::Belt(_) | Slot::Bag(_))
+            && Self::recover_bottle(&mut self.cursor, dest)
+        {
+            return true;
+        }
         Self::transfer(&mut self.cursor, dest, secondary)
     }
+
+    /// A pre-alchemy bottle has no modern recipe. Move the one original
+    /// between an empty hand and personal storage, or out of a stand.
+    fn recover_bottle(hand: &mut Option<Stack>, cell: &mut Option<Stack>) -> bool {
+        if hand.xor(*cell).is_some_and(Stack::opaque_legacy_bottle) {
+            std::mem::swap(hand, cell);
+            return true;
+        }
+        false
+    }
+
     /// Deposit at most one item in an equipment, bottle or furnace bucket slot.
     /// A partial hand cannot take a different stack back onto the cursor.
     pub(crate) fn deposit(
@@ -125,6 +141,12 @@ impl Pack {
         target: &mut Option<Stack>,
         secondary: bool,
     ) -> bool {
+        if source.is_none()
+            && matches!(slot, Slot::Brew(0..=2))
+            && Self::recover_bottle(source, target)
+        {
+            return true;
+        }
         if let Some(hand) = source
             && slot.single_item(*hand)
         {
@@ -138,55 +160,62 @@ impl Pack {
         Self::transfer(source, target, secondary)
     }
 
-    pub fn transfer(cursor: &mut Option<Stack>, dest: &mut Option<Stack>, secondary: bool) -> bool {
-        if cursor
-            .iter()
-            .chain(dest.iter())
-            .any(|&s| s.count == 0 || !s.valid_for_transfer())
-        {
-            return false;
-        }
-        if let Some(mut hand) = *cursor {
-            if let Some(target) = dest
-                && !hand.matches(*target)
-            {
-                // Place one may arrive after a different stack fills the
-                // destination. Only a whole-stack gesture can swap it.
-                if secondary {
-                    return false;
-                }
-                std::mem::swap(dest, cursor);
-                return true;
-            }
-            let Some(def) = item(hand.id) else {
+    /// Both slots must be physical stacks. Recolouring a box or changing
+    /// the display of a named catch does not give it another identity.
+    pub(crate) fn valid_pair(left: Option<Stack>, right: Option<Stack>) -> bool {
+        let mut seen = None;
+        for stack in left.into_iter().chain(right) {
+            let Some(data) = stack.components() else {
                 return false;
             };
-            let target_count = dest.map_or(0, |s| s.count);
-            let transfer =
-                def.limit
-                    .saturating_sub(target_count)
-                    .min(if secondary { 1 } else { hand.count });
-            if transfer == 0 {
+            if let Some(id) = data.payload()
+                && seen.replace(id) == Some(id)
+            {
                 return false;
             }
+        }
+        true
+    }
+
+    pub fn transfer(cursor: &mut Option<Stack>, dest: &mut Option<Stack>, secondary: bool) -> bool {
+        if !Self::valid_pair(*cursor, *dest) {
+            return false;
+        }
+        if let Some(hand) = *cursor {
+            if let Some(target) = *dest {
+                if !hand.matches(target) {
+                    if secondary {
+                        return false;
+                    }
+                    std::mem::swap(dest, cursor);
+                    return true;
+                }
+                if !target.can_merge(hand) {
+                    return false;
+                }
+            }
+            let target_count = dest.map_or(0, |s| s.count);
+            let room = hand.stack_limit().unwrap_or(0).saturating_sub(target_count);
+            let amount = room.min(if secondary { 1 } else { hand.count });
+            let Some((taken, rest)) = hand.split(amount) else {
+                return false;
+            };
             *dest = Some(Stack {
-                count: target_count + transfer,
-                ..hand
+                count: target_count + taken.count,
+                ..taken
             });
-            hand.count -= transfer;
-            *cursor = (hand.count > 0).then_some(hand);
-        } else if let Some(mut target) = *dest {
-            let transfer = if secondary {
+            *cursor = rest;
+        } else if let Some(target) = *dest {
+            let n = if secondary {
                 target.count.div_ceil(2)
             } else {
                 target.count
             };
-            *cursor = Some(Stack {
-                count: transfer,
-                ..target
-            });
-            target.count -= transfer;
-            *dest = (target.count > 0).then_some(target);
+            let Some((taken, rest)) = target.split(n) else {
+                return false;
+            };
+            *cursor = Some(taken);
+            *dest = rest;
         } else {
             return false;
         }
@@ -200,7 +229,7 @@ impl Pack {
             .iter_mut()
             .chain(std::iter::once(&mut self.cursor))
             .filter_map(Option::take)
-            .filter_map(|s| self.items.insert(s))
+            .filter_map(|s| self.items.reclaim(s))
             .collect()
     }
 

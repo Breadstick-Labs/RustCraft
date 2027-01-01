@@ -1,10 +1,9 @@
 //! Placed boxes share chest slots and window tickets. In transit a box
 //! owns exactly one private record. Its dye is independent of the ticket.
 use super::*;
+use crate::{Components, PayloadId};
 use crate::{environment::Chest, travel::Dimension};
 use std::collections::{BTreeMap, BTreeSet};
-
-const MAX_SERIAL: u64 = (1 << 51) - 1;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(super) struct Shulkers {
@@ -32,14 +31,15 @@ impl Shulkers {
 
     pub fn accepts(&self, stack: Stack) -> bool {
         !stack.is_shulker_box()
-            || stack.valid() && (stack.meta == 0 || self.packed.contains_key(&stack.meta))
+            || matches!(stack.components(),
+            Some(Components::Shulker(ticket)) if ticket.is_none_or(|id| self.packed.contains_key(&id.raw())))
     }
 
     pub fn take(&mut self, stack: Stack) -> Option<Chest> {
-        stack
-            .is_shulker_box()
-            .then(|| self.packed.remove(&stack.meta))
-            .flatten()
+        let Components::Shulker(Some(ticket)) = stack.components()? else {
+            return None;
+        };
+        self.packed.remove(&ticket.raw())
     }
 }
 
@@ -73,16 +73,15 @@ impl Life {
         if let Some(contents) = self.environment.chests.remove(&p)
             && contents.iter().any(Option::is_some)
         {
-            if self.shulkers.issued == MAX_SERIAL {
+            let Some(ticket) = PayloadId::issue(&mut self.shulkers.issued, dimension) else {
                 // A corrupted/exhausted counter must never reuse a ticket.
                 for item in contents.into_iter().flatten() {
                     self.drop_stack(center(outlet), item);
                 }
                 self.drop_stack(center(outlet), Stack::one(id));
                 return;
-            }
-            self.shulkers.issued += 1;
-            let meta = self.shulkers.issued << 2 | dimension as u64;
+            };
+            let meta = ticket.raw();
             self.shulkers.packed.insert(meta, contents);
             self.drop_stack(center(outlet), Stack { id, meta, count: 1 });
         }
@@ -143,7 +142,7 @@ impl Audit {
     pub fn layer(&mut self, dim: Dimension, life: &Life) -> bool {
         let boxes = &life.shulkers;
         self.issued.insert(dim, boxes.issued);
-        boxes.issued <= MAX_SERIAL
+        boxes.issued <= PayloadId::MAX_SERIAL
             && boxes.placed.iter().all(|(&p, &(id, origin))| {
                 dim == origin
                     && super::apiary::in_bounds(p)
@@ -151,12 +150,7 @@ impl Audit {
                     && life.chest(p).is_some_and(valid_contents)
             })
             && boxes.packed.iter().all(|(&ticket, contents)| {
-                ticket != 0
-                    && Stack {
-                        meta: ticket,
-                        ..Stack::one(4337)
-                    }
-                    .valid()
+                PayloadId::read(ticket).is_some()
                     && self.records.insert(ticket, dim).is_none()
                     && contents.iter().any(Option::is_some)
                     && valid_contents(contents)
@@ -165,19 +159,19 @@ impl Audit {
 
     pub fn holder(&mut self, dim: Dimension, s: Stack) -> bool {
         !s.is_shulker_box()
-            || s.valid()
-                && (s.meta == 0
-                    || self.records.get(&s.meta) == Some(&dim) && self.seen.insert(s.meta))
+            || matches!(s.components(), Some(Components::Shulker(ticket)) if ticket.is_none_or(|id| {
+                self.records.get(&id.raw()) == Some(&dim) && self.seen.insert(id.raw())
+            }))
     }
 
     pub fn complete(&self) -> bool {
         self.seen.len() == self.records.len()
             && self.records.keys().all(|&id| {
-                let origin =
-                    [Dimension::Overworld, Dimension::Nether, Dimension::End][(id & 3) as usize];
-                self.issued
-                    .get(&origin)
-                    .is_some_and(|&serial| serial >= id >> 2)
+                PayloadId::read(id).is_some_and(|ticket| {
+                    self.issued
+                        .get(&ticket.origin())
+                        .is_some_and(|&serial| serial >= ticket.serial())
+                })
             })
     }
 }

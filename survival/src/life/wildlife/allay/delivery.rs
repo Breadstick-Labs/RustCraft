@@ -5,15 +5,28 @@ use super::*;
 const EYES: f32 = 0.36;
 
 pub(super) fn matches_sample(sample: Stack, item: Stack) -> bool {
+    use crate::ComponentKind as Kind;
     if sample.id != item.id {
         return false;
     }
     // Colour, wood species, potion formula and similar legacy item choices
     // can share an ID. Wear and the contents of a vessel aren't item kinds.
-    sample.meta == item.meta
-        || crate::item(sample.id).is_some_and(|def| def.wear > 0)
-        || sample.is_shulker_box()
-        || matches!(sample.id, 236 | 237 | 386 | 403 | 421 | 519..=525 | 692)
+    sample.matches(item)
+        || crate::item(sample.id).is_some_and(|def| {
+            matches!(
+                def.components,
+                Kind::Equipment
+                    | Kind::Shulker
+                    | Kind::Hive
+                    | Kind::Book
+                    | Kind::EnchantedBook
+                    | Kind::NameTag
+                    | Kind::FishBucket
+                    | Kind::SulfurBucket
+                    | Kind::Pond
+                    | Kind::Compass
+            )
+        })
 }
 
 impl Courier {
@@ -26,7 +39,12 @@ impl Courier {
         collected: &mut BTreeSet<u64>,
     ) -> Option<Point> {
         let count = self.cargo.map_or(0, |s| s.count);
-        let free = crate::item(sample.id)?.limit.checked_sub(count)?;
+        let free = self
+            .cargo
+            .map_or(crate::item(sample.id)?.limit, |s| {
+                s.stack_limit().unwrap_or(0)
+            })
+            .checked_sub(count)?;
         if free == 0 {
             return None;
         }

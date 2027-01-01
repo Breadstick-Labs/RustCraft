@@ -680,3 +680,36 @@ fn exposed_residents_take_the_facing_exit_even_in_bad_weather() {
         }
     }
 }
+
+#[test]
+fn saving_checks_physical_stacks_outside_the_visible_pack() {
+    let mut life = Life::default();
+    let mut offline = Explorer::default();
+    let audit = |l: &Life, a: &Explorer| {
+        Life::check_custody([(Dimension::Overworld, l)].into_iter(), [a].into_iter())
+    };
+    for (id, meta) in [(35, 16), (383, 0)] {
+        let bad = Some(Stack { id, meta, count: 1 });
+        offline.pack.grid.slots[8] = bad;
+        assert!(
+            audit(&life, &offline)
+                .unwrap_err()
+                .to_string()
+                .contains(&id.to_string())
+        );
+        offline.pack.grid.slots[8] = None;
+        offline.pack.cursor = bad;
+        assert!(audit(&life, &offline).is_err());
+        offline.pack.cursor = None;
+        life.furnaces.push((
+            [7, 42, -3],
+            crate::Furnace {
+                input: bad,
+                ..Default::default()
+            },
+        ));
+        assert!(audit(&life, &offline).is_err());
+        life.furnaces.clear();
+        audit(&life, &offline).unwrap();
+    }
+}

@@ -314,11 +314,11 @@ fn earthen_ports_keep_book_order_and_one_physical_stack_after_reload() {
     put(&mut life, &mut world, UP, Block::ChiseledBookshelf);
     put(&mut life, &mut world, DOWN, Block::DecoratedPot);
     assert!(!life.fill_earthen(&mut world, UP, Stack::one(4), None));
-    for slot in [5, 1] {
-        let book = Stack {
-            meta: slot as u64,
-            ..Stack::one(340)
-        };
+    // Both books are valid physical items. A plain book has no slot tag.
+    let first = Stack::one(340);
+    let second = Stack::one(386);
+    assert!(!life.fill_earthen(&mut world, UP, Stack { meta: 5, ..first }, Some(5)));
+    for (slot, book) in [(5, second), (1, first)] {
         assert!(life.fill_earthen(&mut world, UP, book, Some(slot)));
     }
     slots(&mut life, P).fill(stack(1, 64));
@@ -339,12 +339,10 @@ fn earthen_ports_keep_book_order_and_one_physical_stack_after_reload() {
     assert_eq!(life.earthen_signal(DOWN), Some(1));
     assert_eq!(at(&mut world, UP).shelf_mask(), Some(0));
     step(&mut life, &mut world, 8);
-    assert_eq!(life.hopper(P).unwrap()[0].unwrap().meta, 5);
+    assert_eq!(life.hopper(P).unwrap()[0], Some(second));
     assert_eq!(
-        life.empty_earthen(&mut world, DOWN, None, |_| true)
-            .unwrap()
-            .meta,
-        1
+        life.empty_earthen(&mut world, DOWN, None, |_| true),
+        Some(first)
     );
     assert_eq!(life.earthen_signal(DOWN), Some(0));
     assert!(
