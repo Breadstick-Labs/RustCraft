@@ -148,6 +148,31 @@ class Window:
         return update, paint, present, mesh
 
 
+def verify_turn_hold(events, hold):
+    """Match the short tap pair to the gap before the withheld callback."""
+    views = events["ws"][2:]
+    before = hold["delivered"]
+    if not (0 < before <= len(views) - hold["replies"] and hold["replies"] > 1):
+        raise ValueError("Incomplete held reply burst")
+    window = Window(events, views[before - 1], views[before].order)
+    axes = list(window.matching("axis", window.press))
+    changes = [e for e in axes if e.a]
+    if [e.a for e in changes] != [1, 2] or axes[-1].a:
+        raise ValueError("Missing tap, turn or release before the first resumed view")
+    for change, stop in zip(changes, [changes[1].order, window.stop]):
+        held = Window(events, change, stop)
+        step = held.first("stride", a=change.a)
+        if not step or not held.first("present", step):
+            raise ValueError("Missing presented direction before the first resumed view")
+    # Motion can look responsive and still disappear behind a full send
+    # window. Match the actual direction on each request before the burst.
+    for index, axis in enumerate(axes):
+        stop = axes[index + 1].order if index + 1 < len(axes) else window.stop
+        sent = Window(events, axis, stop).first("send")
+        if not sent or sent.b != axis.a:
+            raise ValueError("Missing transmitted direction or release before the resumed view")
+
+
 def responses(events):
     """Expand ordered cumulative acknowledgements without inventing extra views."""
     rx, ws, ack = events["rx"], events["ws"][2:], events["ack"]
@@ -187,8 +212,19 @@ def analyze(client, server, *, keep_failures=False):
     packets = matched[0]
     if ev["age"] and len(ev["age"]) != len(ev["press"]):
         raise ValueError("Incomplete request or input event stream")
+    turn = Path(str(client) + ".turn.json")
+    if turn.is_file():
+        verify_turn_hold(ev, json.loads(turn.read_text()))
     sidecar = Path(str(client) + ".path.json")
-    injected = json.loads(sidecar.read_text())["injected_us"] if sidecar.exists() else []
+    controls = json.loads(sidecar.read_text()) if sidecar.exists() else {}
+    injected = controls.get("injected_us", [])
+    if controls.get("simulated_rtt_ms"):
+        inbound = controls["inbound_us"]
+        if len(inbound) < len(ev["rx"]):
+            raise ValueError("Missing artificial reply delays")
+        # A single delayed response can cover several distinct sends.
+        delays = {event.order: delay for event, delay in zip(ev["rx"], inbound)}
+        injected = [out + delays[reply.order] for out, (reply, _, _) in zip(injected, replies)]
     if sidecar.exists() and len(injected) < len(replies):
         raise ValueError("Missing artificial delay samples")
     for i, press in enumerate(ev["press"]):
@@ -313,11 +349,188 @@ def _request(window, row, origin, packets, ticks, arrivals, replies, injected):
     return reply, applied
 
 
+def outstanding(events, start):
+    """Depth at each send attempt, before any later frame can retire it."""
+    replies = responses(events)
+    depths = []
+    for i, request in enumerate(events["send"]):
+        if request.order <= start:
+            continue
+        first = bisect_left(replies, request.order, key=lambda row: row[0].order)
+        depth = i + 1 - first
+        if not 1 <= depth <= 8:
+            raise ValueError("Request outside the bounded send window")
+        # Include the reply to a previous request. One batch can retire
+        # several at once. The last visit may have no measurable recovery.
+        wait = (replies[first][0].t - request.t) / 1000 if first < len(replies) else None
+        depths.append((depth, wait))
+    if not depths:
+        return None
+    peak = max(depth for depth, _ in depths)
+    waits = [wait for depth, wait in depths if depth == peak]
+    return {
+        "peak": peak, "visits": len(waits), "next_reply_ms": stats(waits),
+        "unobserved": waits.count(None),
+    }
+
+
+def walk_route(events, presents, start):
+    """Observed camera displacement on the straight, north-facing route."""
+    axes = [e for e in events["axis"] if e.order > start]
+    first = next((e for e in axes if e.a), None)
+    if not first:
+        return None
+    stop = next((e.order for e in events["jump"] if e.order > first.order), math.inf)
+    release = axes[bisect_left(axes, stop, key=lambda e: e.order) - 1]
+    release_windows = {}
+    steps = events["stride"]
+    index = bisect_right(steps, first.order, key=lambda e: e.order)
+    active = None
+    forward = backward = against = largest_reverse = peak = 0
+    for frame in presents:
+        if frame.order <= first.order or frame.order >= stop:
+            continue
+        # A redrawn frame can contain several pose samples before it is
+        # presented. Measure the net change over the completed interval.
+        end = bisect_left(steps, frame.order, lo=index, key=lambda e: e.order)
+        changes = steps[index:end]
+        delta = sum(e.b if e.a == 1 else -e.b for e in changes)
+        control = axes[bisect_left(axes, frame.order, key=lambda e: e.order) - 1]
+        if not control.a:
+            settling = release_windows.setdefault(
+                control.order, {"forward": 0, "backward": 0, "last_change_ms": None},
+            )
+            # A key can come up between draws. Do not charge a stride
+            # sampled before that release to the subsequent coast.
+            coast = sum(e.b if e.a == 1 else -e.b for e in changes if e.order > control.order)
+            settling["observed_ms"] = (frame.t - control.t) / 1000
+            if coast:
+                settling["forward" if coast > 0 else "backward"] += abs(coast)
+                settling["last_change_ms"] = settling["observed_ms"]
+        index = end
+        forward += max(0, delta)
+        backward += max(0, -delta)
+        peak = max(peak, abs(delta))
+        # Exclude the initial response delay and deliberate reversals.
+        # Count motion against a held key only after it began to move us.
+        if delta and control.a:
+            if (delta > 0) == (control.a == 1):
+                active = control.order
+            elif active == control.order:
+                against += 1
+                largest_reverse = max(largest_reverse, abs(delta))
+    route = {
+        "forward": forward, "backward": backward, "peak": peak,
+        "against_held_frames": against, "largest_opposing": largest_reverse,
+    }
+    if release_windows:
+        route["release_windows"] = list(release_windows.values())
+    if release.order in release_windows:
+        route["after_release"] = release_windows[release.order]
+    return route
+
+
+def performance(events, ticks, fps):
+    """Separate client and host clocks. Skip client startup through first press."""
+    start = events["press"][0].order
+    presents = [e for e in events["present"] if e.order > start]
+    intervals = [(b.t - a.t) / 1000 for a, b in zip(presents, presents[1:])]
+    pending = [e for e in events["applied"] if e.order > start]
+    matches = [e.a for e in events["reconcile"] if e.order > start]
+
+    def first_draw(controls, responses):
+        changes = [e for e in events[controls] if e.a and e.order > start]
+        if not changes:
+            return None
+        shown = []
+        sampled = []
+        draws = []
+        for i, change in enumerate(changes):
+            end = changes[i + 1].order if i + 1 < len(changes) else math.inf
+            response = next(
+                (e for e in events[responses] if change.order < e.order < end and e.a == change.a),
+                None,
+            )
+            if response:
+                frame = next((p for p in presents if response.order < p.order < end), None)
+                if frame:
+                    sampled.append((frame.t - change.t) / 1000)
+                    draws.append(sum(change.order < p.order <= frame.order for p in presents))
+                    # Browser controls carry physical press age in column b.
+                    # Desktop injection and older captures use zero.
+                    shown.append((frame.t - change.t + change.b) / 1000)
+        return {
+            "requested": len(changes), "observed": stats(shown),
+            "sampled": stats(sampled), "presents": stats(draws),
+        }
+
+    def timed(series, budget):
+        result = stats(series)
+        if result:
+            result["p99"] = sorted(series)[math.ceil(0.99 * len(series)) - 1]
+            result["over_budget"] = sum(v > budget for v in series)
+            result["over_1.5x_budget"] = sum(v > 1.5 * budget for v in series)
+        return result
+
+    summary = {
+        f"present_interval_ms_{fps}fps": timed(intervals, 1000 / fps),
+        "host_tick_work_ms": timed([(end - step) / 1000 for _, step, end, _ in ticks.values()], 50),
+    }
+    # Keep the final sampled shader uniform for each completed present.
+    # A queued draw without a corresponding present cannot count.
+    samples = events["peer"]
+    shown = []
+    previous = start
+    for frame in presents:
+        index = bisect_left(samples, frame.order, key=lambda e: e.order)
+        if index and samples[index - 1].order > previous:
+            shown.append(samples[index - 1])
+        previous = frame.order
+    if shown:
+        moving = [sample for sample in shown if sample.a]
+        summary["peer_steps_milliblocks"] = {
+            "samples": len(shown),
+            "moving": stats([sample.a for sample in moving]),
+            "intermediate": sum(0 < sample.b < 1000 for sample in moving),
+        }
+    if pending:
+        peak = max(pending, key=lambda e: e.b)
+        below = next((e for e in pending if e.order > peak.order and e.b < peak.b), None)
+        summary["pending"] = {
+            "peak": peak.b,
+            "last": pending[-1].b,
+            "below_first_peak_ms": (below.t - peak.t) / 1000 if below else None,
+        }
+    offered = outstanding(events, start)
+    if offered:
+        summary["outstanding_at_send"] = offered
+    route = walk_route(events, presents, start)
+    if route:
+        summary["walk_route_milliblocks"] = route
+        moving = next(e.order for e in events["axis"] if e.order > start and e.a)
+        errors = [e.a for e in events["reconcile"] if e.order > moving]
+        if errors:
+            summary["movement_phase_error_milliblocks"] = {
+                **stats(errors), "nonzero": sum(v > 0 for v in errors),
+            }
+    if matches:
+        summary["matched_error_milliblocks"] = {**stats(matches), "nonzero": sum(v > 0 for v in matches)}
+    for name, control, response in (
+        ("walk", "axis", "stride"), ("look", "look", "turn"), ("jump", "jump", "rise"),
+    ):
+        observed = first_draw(control, response)
+        if observed:
+            summary[f"{name}_to_present_ms"] = observed
+    return summary
+
+
 def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("server", type=Path)
     args.add_argument("clients", type=Path, nargs="+")
     args.add_argument("--expect", type=int, help="Expected trials per effect")
+    args.add_argument("--fps", type=int, choices=[30, 60, 120, 144], default=60,
+                      help="Budget used for reporting only. Does not limit the client.")
     opts = args.parse_args()
     failed = False
     for client in opts.clients:
@@ -337,6 +550,9 @@ def main():
             writer.writeheader()
             writer.writerows(results)
         print(client.name)
+        _, ticks, _ = read_server(opts.server)
+        for label, summary in performance(read_client(client), ticks, opts.fps).items():
+            print(label, summary)
         for effect in ("place", "crack", "gone", "open", "close"):
             subset = [r for r in results if r["effect"] == effect]
             valid = [r for r in subset if not r["failure"]]

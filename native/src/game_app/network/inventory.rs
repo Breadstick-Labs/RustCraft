@@ -61,23 +61,27 @@ impl Personal {
         Some(shown)
     }
 
-    /// Return whether the mouse and keyboard should change owners now.
-    pub(super) fn submit(
+    /// The pending window belongs to the draw. The local slot, save and
+    /// LAN visitors must still see the station at the last committed tick.
+    pub(in crate::game_app) fn intent(
         &mut self,
-        actor: &mut Explorer,
+        actor: &Explorer,
         command: Option<Command>,
         seq: u64,
-    ) -> bool {
+    ) -> Option<bool> {
         if seq == 0 || !personal(actor) {
-            return false;
+            return None;
         }
+        let shown = self
+            .window
+            .map_or(actor.station == Station::Pack, |(_, open)| open);
         let open = match command {
-            Some(Command::Inventory) if actor.station == Station::Closed => true,
-            Some(Command::Close) if actor.station == Station::Pack => {
+            Some(Command::Inventory) if !shown => true,
+            Some(Command::Close) if shown => {
                 self.unprojected = seq;
                 false
             }
-            Some(click @ Command::PackClick { .. }) if actor.station == Station::Pack => {
+            Some(click @ Command::PackClick { .. }) if shown => {
                 // At capacity the host still receives the action. Let the
                 // replicated pack catch up before showing more guesses.
                 if self.clicks.len() < 16 {
@@ -85,25 +89,52 @@ impl Personal {
                 } else {
                     self.unprojected = seq;
                 }
-                return false;
+                return None;
             }
-            Some(_) if actor.station == Station::Pack => {
+            Some(_) if shown => {
                 self.unprojected = seq;
-                return false;
+                return None;
             }
-            _ => return false,
+            _ => return None,
         };
         self.clicks.clear();
         self.window = Some((seq, open));
-        actor.station = station(open);
         #[cfg(feature = "interaction-trace")]
         crate::interaction::mark("predict", if open { 3 } else { 4 }, seq);
-        true
+        Some(open)
+    }
+
+    pub(in crate::game_app) fn projected_station(&self, actor: &Explorer) -> Option<Station> {
+        self.window
+            .filter(|_| personal(actor))
+            .map(|(_, open)| station(open))
+    }
+
+    /// Return whether the mouse and keyboard should change owners now.
+    pub(super) fn submit(
+        &mut self,
+        actor: &mut Explorer,
+        command: Option<Command>,
+        seq: u64,
+    ) -> bool {
+        if let Some(open) = self.intent(actor, command, seq) {
+            actor.station = station(open);
+            return true;
+        }
+        false
     }
 
     /// Return true to discard queued gestures when the personal window
     /// was refused or replaced by a different interaction.
     pub(super) fn reconcile(&mut self, actor: &mut Explorer, through: u64) -> bool {
+        let rejected = self.retire(actor, through);
+        if let Some(shown) = self.projected_station(actor) {
+            actor.station = shown;
+        }
+        rejected
+    }
+
+    pub(in crate::game_app) fn retire(&mut self, actor: &Explorer, through: u64) -> bool {
         if through >= self.unprojected {
             self.unprojected = 0;
         }
@@ -113,7 +144,6 @@ impl Personal {
         let eligible = personal(actor);
         if let Some((seq, open)) = self.window {
             if eligible && through < seq {
-                actor.station = station(open);
                 return false;
             }
             self.window = None;
@@ -165,6 +195,49 @@ impl Personal {
 mod tests {
     use super::*;
     use rustcraft_survival::{Slot, Stack};
+
+    #[test]
+    fn private_window_never_changes_the_station_and_survives_a_delayed_older_tick() {
+        let mut actor = Explorer::default();
+        let mut pack = Personal::default();
+        assert_eq!(pack.intent(&actor, Some(Command::Inventory), 1), Some(true));
+        assert_eq!(pack.projected_station(&actor), Some(Station::Pack));
+        assert_eq!(actor.station, Station::Closed);
+        assert_eq!(pack.intent(&actor, Some(Command::Close), 2), Some(false));
+        actor.station = Station::Pack;
+        assert!(!pack.retire(&actor, 1));
+        assert_eq!(pack.projected_station(&actor), Some(Station::Closed));
+        assert_eq!(actor.station, Station::Pack);
+        actor.station = Station::Closed;
+        assert!(!pack.retire(&actor, 2));
+        assert!(!pack.waiting());
+        assert_eq!(pack.intent(&actor, Some(Command::Inventory), 3), Some(true));
+        actor.vitals.health = 0;
+        assert!(pack.retire(&actor, 3));
+        assert!(pack.projected_station(&actor).is_none());
+    }
+
+    #[test]
+    fn a_guarded_owner_click_can_follow_an_uncommitted_open() {
+        let mut projection = Personal::default();
+        let mut actor = Explorer::default();
+        let item = Some(Stack::one(3));
+        actor.pack.items.belt[1] = item;
+        projection.intent(&actor, Some(Command::Inventory), 1);
+        let take = actor.pack.guarded_click(Slot::Belt(1), false).unwrap();
+        projection.intent(&actor, Some(take), 2);
+        assert_eq!(actor.station, Station::Closed);
+        assert_eq!(actor.pack.cursor, None);
+
+        actor.station = Station::Pack;
+        assert!(!projection.retire(&actor, 1));
+        assert_eq!(projection.preview(&actor).unwrap().cursor, item);
+        assert_eq!(actor.pack.items.belt[1], item);
+        assert!(actor.pack.apply_guarded_click(take));
+        assert!(!projection.retire(&actor, 2));
+        assert_eq!(actor.pack.cursor, item);
+        assert!(projection.preview(&actor).is_none());
+    }
 
     #[test]
     fn newer_window_wins_until_its_own_ack() {

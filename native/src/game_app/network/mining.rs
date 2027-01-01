@@ -112,16 +112,21 @@ impl Mining {
 
 // The attack ray extends to the selected surface. Name labels have a
 // shorter reach and cannot establish that this block is unobstructed.
-pub(super) fn clear_ray(
+fn clear_ray(
     life: &super::Life,
+    remote: Option<&[super::ActorView]>,
     world: &mut super::World,
     player: &super::Player,
     cell: Cell,
 ) -> bool {
     let eye = player.eye().to_array();
     let direction = player.forward().to_array();
-    rustcraft_voxel::player::surface_distance(world, cell, eye, direction)
-        .is_some_and(|distance| life.creature_target(eye, direction, distance).is_none())
+    rustcraft_voxel::player::surface_distance(world, cell, eye, direction).is_some_and(|distance| {
+        match remote {
+            Some(actors) => super::ActorView::aimed(actors, eye, direction, distance).is_none(),
+            None => life.creature_target(eye, direction, distance).is_none(),
+        }
+    })
 }
 
 impl Desktop {
@@ -137,17 +142,32 @@ impl Desktop {
         {
             return None;
         }
-        let player = self.aiming_view();
+        let mut player = self.aiming_view();
+        player.slot = usize::from(input.slot);
         let material = self.world.loaded_block(cell)?.mining_state();
-        if !clear_ray(&self.life, &mut self.world, &player, cell) {
+        if !clear_ray(
+            &self.life,
+            self.online.playing.then_some(&self.subjects),
+            &mut self.world,
+            &player,
+            cell,
+        ) {
             return None;
         }
         let step = self.explorer.mining_increment(
             &mut self.world,
             &player,
             cell,
-            self.remote.mining.grounded,
-            self.remote.elixirs.mining_fatigue != 0,
+            if self.online.playing {
+                self.remote.mining.grounded
+            } else {
+                self.player.grounded()
+            },
+            if self.online.playing {
+                self.remote.elixirs.mining_fatigue != 0
+            } else {
+                self.life.mining_fatigue(self.explorer.owner) != 0
+            },
         )?;
         let tool = self.explorer.pack.items.belt[player.slot].map(|s| (s.id, s.meta));
         Some((
@@ -161,7 +181,7 @@ impl Desktop {
         ))
     }
 
-    pub(super) fn predict_mining(&mut self, input: Input, sequence: u64) {
+    pub(in crate::game_app) fn predict_mining(&mut self, input: Input, sequence: u64) {
         let press = matches!(input.command, Some(Command::Attack));
         let target = self.mining_target(input, press);
         let now = Instant::now();
@@ -193,11 +213,30 @@ mod tests {
         p.yaw = 0.;
         p.pitch = 0.;
         world.set(0, 101, -5, Block::Dirt);
-        assert!(clear_ray(&life, &mut world, &p, [0, 101, -5]));
+        let empty = Life::default();
         life.entity([0.5, 100., -3.5], Body::Creature(Creature::Skeleton), 20);
-        assert!(!clear_ray(&life, &mut world, &p, [0, 101, -5]));
+        let actors = life.visible(p.feet);
+        assert_eq!(actors.len(), 1);
+        for (local, snapshot, clear) in [
+            (&empty, None, true),
+            (&life, None, false),
+            (&empty, Some(actors.as_slice()), false),
+            (&life, Some(&[][..]), true),
+        ] {
+            assert_eq!(
+                clear_ray(local, snapshot, &mut world, &p, [0, 101, -5]),
+                clear
+            );
+        }
         world.set(0, 101, -2, Block::Stone);
-        assert!(clear_ray(&life, &mut world, &p, [0, 101, -2]));
+        assert!(clear_ray(&life, None, &mut world, &p, [0, 101, -2]));
+        assert!(clear_ray(
+            &empty,
+            Some(&actors),
+            &mut world,
+            &p,
+            [0, 101, -2]
+        ));
     }
 
     const DIRT: Target = Target {

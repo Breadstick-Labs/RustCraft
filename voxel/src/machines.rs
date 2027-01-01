@@ -728,14 +728,16 @@ impl Machines {
             .nodes
             .get(&p)
             .and_then(|source| source.powered_support(p));
-        for d in NEIGHBORS {
+        for (i, d) in NEIGHBORS.into_iter().enumerate() {
             let q = offset(p, d, 1);
             if let Some(node) = self.nodes.get(&q)
                 && notify(node)
             {
                 self.enqueue(q, node.id);
             }
-            for e in NEIGHBORS {
+            // Both routes around a corner lead to the same queued cell.
+            // Visit it once but allow either intermediate support to power a piston.
+            for &e in &NEIGHBORS[i..] {
                 let r = offset(q, e, 1);
                 if r != p
                     && let Some(node) = self.nodes.get(&r)
@@ -743,7 +745,10 @@ impl Machines {
                 {
                     // A piston checks quasi-power only after a neighbouring update.
                     // Attached switches also notify the neighbours of their support.
-                    if matches!(node.id, 29 | 33) && support != Some(q) {
+                    if matches!(node.id, 29 | 33)
+                        && support != Some(q)
+                        && support != Some(offset(p, e, 1))
+                    {
                         continue;
                     }
                     self.enqueue(r, node.id);
@@ -991,11 +996,15 @@ impl Machines {
     }
 
     fn power(&self, w: &mut World, q: Cell, p: Cell) -> u8 {
+        self.power_from(w, q, p, self.nodes.get(&q))
+    }
+
+    fn power_from(&self, w: &mut World, q: Cell, p: Cell, source: Option<&Node>) -> u8 {
         if self.chest_viewers.contains_key(&q) && read(w, q).launch_id() == 239 {
             return self.signal(q);
         }
         let mut best = 0;
-        if let Some(node) = self.nodes.get(&q) {
+        if let Some(node) = source {
             match node.id {
                 4329 if read(w, q)
                     .sculk_input()
@@ -1077,11 +1086,12 @@ impl Machines {
             .into_iter()
             .map(|d| {
                 let q = offset(p, d, 1);
-                let level = self.power(w, q, p);
+                let source = self.nodes.get(&q);
+                let level = self.power_from(w, q, p, source);
                 // Dust can sit on a load or point into it. Dust underneath
                 // or passing alongside it does not drive it.
                 if level > 0
-                    && self.nodes.get(&q).is_some_and(|n| n.id == 55)
+                    && source.is_some_and(|n| n.id == 55)
                     // Commands and test markers sample circuits directly,
                     // without registering a receiver node.
                     && (directional || w.loaded_block(p).or_else(|| w.edited_block(p))
@@ -1099,8 +1109,9 @@ impl Machines {
         let mut strength = 0;
         for d in NEIGHBORS {
             let q = offset(p, d, 1);
-            let wire = self.nodes.get(&q).is_some_and(|n| n.id == 55);
-            let raw = self.power(w, q, p);
+            let source = self.nodes.get(&q);
+            let wire = source.is_some_and(|n| n.id == 55);
+            let raw = self.power_from(w, q, p, source);
             strength = strength.max(if wire { raw.saturating_sub(1) } else { raw });
             if d[1] == 0 {
                 for dy in [-1, 1] {

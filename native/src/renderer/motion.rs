@@ -439,7 +439,11 @@ impl Instance {
 
 #[derive(Clone, Copy)]
 pub(super) struct Motion {
+    /// Attachment anchor for this draw. On an early reply it is moved
+    /// to the displayed point before any creature or layer samples it.
     pub(super) at: [f32; 3],
+    from: [f32; 3],
+    target: [f32; 3],
     health: u16,
     flash_until: u64,
     heading: Vec2,
@@ -518,9 +522,20 @@ struct HorseGait {
 }
 
 impl Motion {
+    pub fn rebase(&mut self, blend: f32) {
+        // Mount and shell controllers already have their own pose rules.
+        if self.horse.start.is_none() && self.lid.is_none() && (0. ..1.).contains(&blend) {
+            self.at = Vec3::from(self.from)
+                .lerp(self.target.into(), blend)
+                .to_array();
+        }
+    }
+
     fn new(at: [f32; 3], health: u16) -> Self {
         Self {
             at,
+            from: at,
+            target: at,
             health,
             flash_until: 0,
             heading: Vec2::Y,
@@ -1129,9 +1144,15 @@ impl Motion {
 
     pub fn pickup(previous: Option<Self>, at: [f32; 3]) -> (Self, [f32; 3]) {
         let last = previous
-            .filter(|p| Vec3::from(at).distance_squared(Vec3::from(p.at)) <= 4.)
+            .filter(|p| Vec3::from(at).distance_squared(Vec3::from(p.target)) <= 4.)
             .map_or(at, |p| p.at);
-        (Self::new(at, 1), last)
+        (
+            Self {
+                from: last,
+                ..Self::new(at, 1)
+            },
+            last,
+        )
     }
 
     // A sentry can teleport even one cell. Never blend its position or
@@ -1174,7 +1195,9 @@ impl Motion {
         light: u32,
     ) -> (Self, Instance) {
         let last = previous.unwrap_or_else(|| Self::new(at, health));
-        let delta = Vec3::from(at) - Vec3::from(last.at);
+        // Walk phase, heading and teleport guards use the actual distance
+        // traveled even when a previous draw was still in flight.
+        let delta = Vec3::from(at) - Vec3::from(last.target);
         // Enchanted attacks can displace a resident by 2.4 blocks.
         // Keep the narrower teleport guard for ordinary movement.
         let hit = health < last.health;
@@ -1205,6 +1228,8 @@ impl Motion {
         let hurt = health == 0 || time < flash_until;
         let motion = Self {
             at,
+            target: at,
+            from: if warp { at } else { last.at },
             health,
             flash_until,
             heading,
@@ -1220,7 +1245,7 @@ impl Motion {
         let instance = Instance {
             at,
             lighting: light | ((hurt as u32) << 9),
-            previous: if warp { at } else { last.at },
+            previous: motion.from,
             stride: if warp {
                 0.
             } else {
@@ -1276,6 +1301,28 @@ fn glow_squid_stroke_is_periodic_and_does_not_change_ambient_light_flash_or_hors
     assert_eq!(samples[0].stride, samples[2].stride);
     assert_eq!(samples[0].stride, samples[3].stride);
     assert_eq!(base.lighting, 141 | 512);
+}
+
+#[test]
+fn early_samples_begin_at_displayed_anchors_without_replaying_a_stride() {
+    let a = [0., 1., 0.];
+    let b = [1., 1., 0.];
+    let c = [2., 1., 0.];
+    let (first, _) = Motion::sample(None, a, 8, 1, 0);
+    let (second, _) = Motion::sample(Some(first), b, 8, 2, 0);
+    let (full, _) = Motion::sample(Some(second), c, 8, 3, 0);
+    for blend in [0., 0.25, 0.5, 1.] {
+        let mut current = second;
+        current.rebase(blend);
+        let (early, pose) = Motion::sample(Some(current), c, 8, 3, 0);
+        assert_eq!(pose.previous, [blend, 1., 0.]);
+        assert_eq!(early.phase, full.phase);
+        assert_eq!(early.heading, full.heading);
+        let (_, prior) = Motion::pickup(Some(current), c);
+        assert_eq!(prior, pose.previous);
+        let (_, warp) = Motion::pickup(Some(current), [4., 1., 0.]);
+        assert_eq!(warp, [4., 1., 0.]);
+    }
 }
 
 #[test]

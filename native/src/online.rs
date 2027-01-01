@@ -180,12 +180,18 @@ impl Connection {
                     let frame = frames.receive();
                     tokio::pin!(frame);
                     let frame = loop {
-                        let Some(deadline) = pace.deadline() else {
-                            break frame.await?;
+                        // A new direction can use spare capacity even when
+                        // ordinary sends are waiting on an acknowledgement.
+                        let (deadline, urgent) = {
+                            let input = shared.lock().expect("input mutex");
+                            (pace.deadline_for(&input), input.urgent())
                         };
-                        // Notify coalesces wakeups. Drain queued clicks after
-                        // backpressure even when their notifications merged.
-                        let urgent = shared.lock().expect("input mutex").urgent();
+                        let Some(deadline) = deadline else {
+                            tokio::select! {
+                                result = &mut frame => break result?,
+                                _ = interrupt.notified() => continue,
+                            }
+                        };
                         tokio::select! {
                             result = &mut frame => break result?,
                             _ = std::future::ready(()), if urgent => {},
@@ -193,7 +199,10 @@ impl Connection {
                             _ = interrupt.notified() => {},
                         }
                         let now = Instant::now();
-                        let sample = shared.lock().expect("input mutex").sample(now, deadline);
+                        let sample = {
+                            let mut input = shared.lock().expect("input mutex");
+                            pace.deadline_for(&input).and_then(|at| input.sample(now, at))
+                        };
                         if let Some(sample) = sample {
                             #[cfg(feature = "interaction-trace")]
                             crate::interaction::input("send", sample.input);
@@ -476,6 +485,13 @@ impl Online {
             .as_ref()
             .is_some_and(|c| c.chat.try_send(text).is_ok())
     }
+    pub fn reset_input(&mut self, neutral: Input) {
+        if let Some(c) = &mut self.connection {
+            c.input.lock().expect("input mutex").reset(neutral);
+            c.changed.notify_one();
+        }
+    }
+
     pub fn input(&mut self, input: Input, jump_press: Option<bool>, brushing: bool) -> u64 {
         let Some(c) = &self.connection else { return 0 };
         let mut controls = c.input.lock().expect("input mutex");

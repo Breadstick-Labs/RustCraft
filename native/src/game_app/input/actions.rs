@@ -11,6 +11,8 @@ pub(in crate::game_app) struct Actions {
     // Index the Use presses made while Sneak was down. A later edge in
     // the same draw may already have changed the live movement keys.
     sneaking_uses: Vec<usize>,
+    step: Option<usize>,
+    jump: Option<usize>,
     held: u64,
     wheel_remainder: f32,
 }
@@ -19,16 +21,62 @@ impl Actions {
     pub fn pressed(&self, a: Binding) -> bool {
         self.edges.contains(&(a, true))
     }
-    pub(super) fn more_clicks(&self, binding: Binding, from: usize) -> usize {
-        let mut down = false;
-        self.edges[from..]
-            .iter()
-            .filter(|&&(action, pressed)| {
-                action == binding && !std::mem::replace(&mut down, pressed) && pressed
-            })
+    pub(super) fn clicks(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> impl Iterator<Item = (usize, super::EditIntent)> + '_ {
+        use super::EditIntent;
+        let (mut attack, mut usage) = (false, false);
+        // Delay Use until release (or the slot boundary). An overlapping
+        // Attack owns the gesture from its start, including both buttons.
+        let mut pending = None;
+        (range.start..=range.end).filter_map(move |i| {
+            if i == range.end {
+                return pending.take().map(|start| (start, EditIntent::Use));
+            }
+            match self.edges[i] {
+                (Binding::Attack, down) => {
+                    let press = down && !attack;
+                    attack = down;
+                    press.then(|| (pending.take().unwrap_or(i), EditIntent::Mine))
+                }
+                (Binding::Use, down) => {
+                    if down && !usage && !attack {
+                        pending = Some(i);
+                    }
+                    usage = down;
+                    if down {
+                        None
+                    } else {
+                        pending.take().map(|start| (start, EditIntent::Use))
+                    }
+                }
+                _ => None,
+            }
+        })
+    }
+    pub(super) fn more_clicks(&self, intent: super::EditIntent, from: usize) -> usize {
+        self.clicks(from..self.edges.len())
+            .filter(|&(_, click)| click == intent)
             .take(super::GESTURES)
             .count()
             .saturating_sub(1)
+    }
+
+    // Share a sample only when the button and its meaning agree. Sneaking
+    // can change a ride into an inventory request on the very same ray.
+    pub(super) fn last_click_run(&self, from: usize) -> usize {
+        let mut start = from;
+        let mut previous = None;
+        for (i, intent) in self.clicks(from..self.edges.len()) {
+            let sneak = intent == super::EditIntent::Use && self.use_sneak(i);
+            let click = (intent, sneak);
+            if previous.is_some_and(|before| before != click) {
+                start = i;
+            }
+            previous = Some(click);
+        }
+        start
     }
 
     pub fn held(&self, a: Binding) -> bool {
@@ -40,7 +88,46 @@ impl Actions {
         self.sneaking_uses.binary_search(&index).is_ok()
     }
 
+    // A jump can start in between two stationary clicks. Keep the step
+    // behind both presses and the jump with the second.
+    pub(super) fn order(
+        &self,
+        clicks: impl Iterator<Item = usize>,
+        pad: &super::gamepad::Frame,
+    ) -> (usize, usize) {
+        let Some(start) = self.step.or(self.jump) else {
+            return (0, 0);
+        };
+        if start == 0 || pad.walk != glam::Vec2::ZERO {
+            return (0, 0);
+        }
+        let jump = if pad.held(super::gamepad::A) || pad.hit(super::gamepad::A) {
+            0
+        } else {
+            self.jump.unwrap_or(0)
+        };
+        clicks
+            .take_while(|&edge| edge < start)
+            .fold((0, 0), |(count, prior), edge| {
+                (count + 1, prior + usize::from(edge < jump))
+            })
+    }
+
     fn edge(&mut self, a: Binding, pressed: bool, modifier: Option<bool>) {
+        use Binding::{Back, Forward, Left, Right};
+        const WALK: [Binding; 4] = [Forward, Back, Left, Right];
+        if pressed {
+            if WALK.contains(&a) {
+                self.step.get_or_insert(self.edges.len());
+            } else if a == Binding::Jump {
+                self.jump.get_or_insert(self.edges.len());
+            } else if matches!(a, Binding::Attack | Binding::Use)
+                && WALK.iter().any(|key| self.held(*key))
+            {
+                // Already moving when this draw began.
+                self.step.get_or_insert(0);
+            }
+        }
         if pressed && a == Binding::Use && modifier.unwrap_or_else(|| self.held(Binding::Sneak)) {
             self.sneaking_uses.push(self.edges.len());
         }

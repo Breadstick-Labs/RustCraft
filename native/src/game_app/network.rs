@@ -11,10 +11,10 @@ use glam::Vec3;
 use rustcraft_net::{Arrival, Edit, Frame, Input, Patch, Peer, SKIN_BYTES};
 use rustcraft_survival::{
     Furnace, Stack,
-    life::{Explorer, FieldAction, Life},
+    life::{ActorView, Explorer, FieldAction, Life},
 };
 use rustcraft_voxel::{Block, ChunkPos, WIDTH, World, player::Player};
-use web_time::{Duration, Instant};
+use web_time::Instant;
 
 // The wire protocol accepts only -1, 0 and 1. Quantize by direction,
 // never truncate fractional stick values to a stationary packet.
@@ -45,9 +45,10 @@ pub(super) struct RemoteView {
     mining: mining::Mining,
     pub(super) placements: placement::Placements,
     peer_feet: Vec<[f32; 3]>,
+    uploaded_peers: Vec<(u64, u64)>,
     through: u64,
+    resolved: rustcraft_net::Resolution,
     last_tick: Option<u64>,
-    pending_mine: Option<([i32; 3], Instant)>,
     action_clock: Option<u64>,
     pub names: Vec<String>,
     pub offset: Vec3,
@@ -67,6 +68,17 @@ pub(super) struct RemoteView {
 }
 
 impl RemoteView {
+    pub(super) fn observe_feet(&mut self, peers: &[Peer]) {
+        self.peer_feet.clear();
+        self.peer_feet.extend(peers.iter().map(|p| p.feet));
+    }
+
+    pub(super) fn cancel_local(&mut self, world: &mut World) {
+        self.placements.suspend(world);
+        self.pack = Default::default();
+        self.mining = Default::default();
+    }
+
     pub(super) fn mining_progress(&self, target: Option<[i32; 3]>, confirmed: f32) -> f32 {
         self.mining.progress(target).unwrap_or_else(|| {
             if target == self.mining_cell {
@@ -86,7 +98,7 @@ impl RemoteView {
     }
 }
 
-fn confirmed_placement(receipt: Option<(u64, u16)>, previous: u64, now: u64) -> Option<Block> {
+fn confirmed_block(receipt: Option<(u64, u16)>, previous: u64, now: u64) -> Option<Block> {
     let (tick, state) = receipt?;
     if !(previous < tick && tick <= now && now - tick < rustcraft_voxel::SOUND_WINDOW) {
         return None;
@@ -162,10 +174,27 @@ fn observed_swings(
     hits
 }
 
-fn needs_actor_upload(newest: bool, peers: &[Peer]) -> bool {
-    // The host sends pixels only when a texture layer changes. A later
-    // frame may already reference that layer with an empty payload.
+fn needs_actor_upload(
+    newest: bool,
+    peers: &[Peer],
+    displayed: &[(u64, u64)],
+    entities: &[ActorView],
+    previous: &[ActorView],
+) -> bool {
+    // A later frame may reference a texture sent only once. Likewise a
+    // departure must retire the animation history before the same actor
+    // can reenter. Preserve damage and death transitions across a burst.
+    // A vehicle and a resident can have the same number and health.
+    let visible = |e: &ActorView| (e.id, std::mem::discriminant(&e.body), e.health);
     newest
+        || !peers
+            .iter()
+            .map(|p| (p.session, p.epoch))
+            .eq(displayed.iter().copied())
+        || !entities
+            .iter()
+            .map(visible)
+            .eq(previous.iter().map(visible))
         || peers
             .iter()
             .any(|peer| peer.skin.as_ref().is_some_and(|pixels| !pixels.is_empty()))
@@ -220,9 +249,38 @@ fn carrot_use_keeps_one_press_and_restores_live_motion() {
 }
 
 impl input::FrameInput {
-    // One draw has one sampled ray and hotbar slot. A later click in the
-    // same draw must never silently retarget after a predicted world edit.
-    pub(super) fn clicks(self, input: Input) -> impl Iterator<Item = Input> {
+    // Resolve all earlier presses before any prediction changes the view.
+    // A press in air is still an action, but has no terrain hint.
+    pub(super) fn earlier_clicks(
+        &self,
+        input: Input,
+        mut aim: impl FnMut(input::SlotPress) -> Option<Edit>,
+    ) -> Vec<Input> {
+        use rustcraft_survival::life::Command;
+        let mut samples = Vec::with_capacity(self.earlier.len() * 2);
+        for press in &self.earlier {
+            let mine = press.intent == input::EditIntent::Mine;
+            let hit = Input {
+                slot: press.slot,
+                edit: aim(*press),
+                command: Some(if mine { Command::Attack } else { Command::Use }),
+                descend: press.sneak.unwrap_or(input.descend),
+                ..input
+            };
+            samples.push(hit);
+            if mine && hit.edit.is_some() {
+                samples.push(Input {
+                    edit: None,
+                    command: None,
+                    ..hit
+                });
+            }
+        }
+        samples
+    }
+
+    // Repeated clicks in the final slot share the same sampled ray.
+    pub(super) fn clicks(&self, input: Input) -> impl Iterator<Item = Input> + use<> {
         use rustcraft_survival::life::Command;
         let extra = match (self.edit, input.command) {
             (Some(input::EditIntent::Mine), Some(Command::Attack))
@@ -244,18 +302,70 @@ impl input::FrameInput {
             .chain(release.filter(|_| self.mine_ended))
     }
 
+    // An input batch can contain an entire press before the first step.
+    // Deliver that prefix at rest to both owners, then the tap (if any)
+    // and live controls. Each aim is resolved before prediction begins.
+    pub(super) fn ordered(
+        &self,
+        input: Input,
+        tap: Option<Input>,
+        earlier: Vec<Input>,
+    ) -> impl Iterator<Item = (Input, Option<bool>)> + use<> {
+        let mut clicks = earlier.into_iter().chain(self.clicks(input)).peekable();
+        let mut stationary = Vec::new();
+        let mut count = 0;
+        let mut jump = self.jump_press;
+        while count < self.before_motion {
+            let Some(mut press) = clicks.next() else {
+                break;
+            };
+            let with_jump = count >= self.before_jump && press.command.is_some();
+            let rising = with_jump && jump == Some(true);
+            press.movement = [0, 0];
+            press.jump = rising || (with_jump && input.jump);
+            stationary.push((press, Some(rising)));
+            count += usize::from(press.command.is_some());
+            if rising {
+                jump = Some(false);
+            }
+        }
+        let next_slot = clicks.peek().map_or(input.slot, |click| click.slot);
+        let restore = (!stationary.is_empty() && clicks.peek().is_none()).then_some(Input {
+            command: None,
+            edit: input
+                .edit
+                .filter(|edit| matches!(edit, Edit::Mine(_)) && !self.mine_ended),
+            ..input
+        });
+        let live = tap
+            .filter(|_| self.walk_tap != glam::Vec2::ZERO || jump == Some(true))
+            .map(|tap| Input {
+                slot: next_slot,
+                jump: input.jump || jump == Some(true),
+                ..tap
+            })
+            .into_iter()
+            .chain(clicks)
+            .chain(restore)
+            .enumerate()
+            .map(move |(i, sample)| (sample, jump.map(|pressed| i == 0 && pressed)));
+        stationary.into_iter().chain(live)
+    }
+
     // A complete down/up pair in one draw must never become held input
     // during a stall. Queue the press before the real state. Only the
     // latter can carry an action, so the tap cannot duplicate a use.
-    pub(super) fn tap(self, held: Input) -> Option<Input> {
+    pub(super) fn tap(&self, held: Input) -> Option<Input> {
         let jump = self.jump_press == Some(true) && !held.jump;
         (jump || self.walk_tap != glam::Vec2::ZERO).then(|| Input {
             movement: network_direction(self.walk_tap + self.walk),
+            slot: self.earlier.first().map_or(held.slot, |press| press.slot),
             jump: jump || held.jump,
             // A fresh Attack carries its own edit. Giving this movement
             // pulse the same edit would queue two mining ticks for one tap.
             edit: held.edit.filter(|edit| {
-                matches!(edit, Edit::Mine(_))
+                self.earlier.is_empty()
+                    && matches!(edit, Edit::Mine(_))
                     && !matches!(
                         held.command,
                         Some(rustcraft_survival::life::Command::Attack)
@@ -281,59 +391,75 @@ impl Desktop {
         self.online.direct(address);
     }
 
-    // The outline and the requested block must use the same ray as the
-    // displayed view. The host still repeats the raycast to validate edits.
+    // Collision and picking use the same physical pose. Eased camera
+    // corrections and interpolated seats must never extend the ray.
     pub(super) fn aiming_view(&self) -> Player {
-        self.aiming_view_at(self.viewer_offset())
-    }
-
-    fn aiming_view_at(&self, offset: Vec3) -> Player {
-        let mut player = self.explorer.aiming_player(&self.player);
-        player.feet = (Vec3::from(player.feet) + offset).to_array();
-        player
+        let mut body = self.player;
+        if self.explorer.mount.is_none() {
+            let feet = if self.online.playing {
+                self.remote.motion.predicted_feet()
+            } else {
+                self.preview_feet
+            };
+            if let Some(feet) = feet {
+                body.feet = feet;
+            }
+        }
+        self.explorer.aiming_player(&body)
     }
 
     pub(super) fn aimed_block(&mut self) -> Option<rustcraft_survival::placement::Target> {
-        self.aimed_block_at(self.viewer_offset())
+        self.aimed_block_in(&self.aiming_view())
     }
 
-    // Rendering may prepare chunks between the camera and the outline.
-    // Reuse the camera sample instead of advancing a moving seat twice.
-    pub(super) fn aimed_block_at(
-        &mut self,
-        offset: Vec3,
-    ) -> Option<rustcraft_survival::placement::Target> {
-        let player = self.aiming_view_at(offset);
+    fn aimed_block_in(&mut self, player: &Player) -> Option<rustcraft_survival::placement::Target> {
         rustcraft_survival::placement::target(
             &mut self.world,
-            &player,
+            player,
             self.explorer.pack.items.belt[player.slot],
         )
     }
 
+    fn press_view(&self, slot: u8, sneak: Option<bool>) -> Player {
+        let mut view = self.explorer.action_view(self.aiming_view(), sneak);
+        view.slot = usize::from(slot);
+        view
+    }
+
+    fn edit_hint(
+        &mut self,
+        slot: u8,
+        intent: input::EditIntent,
+        sneak: Option<bool>,
+    ) -> Option<Edit> {
+        let player = self.press_view(slot, sneak);
+        self.aimed_block_in(&player).map(|hit| match intent {
+            input::EditIntent::Mine => Edit::Mine(hit.hit.0),
+            input::EditIntent::Use => Edit::Place(hit.destination),
+        })
+    }
+
+    pub(super) fn ordered_inputs(
+        &mut self,
+        frame: &input::FrameInput,
+        input: Input,
+        tap: Option<Input>,
+    ) -> impl Iterator<Item = (Input, Option<bool>)> + use<> {
+        let earlier = frame.earlier_clicks(input, |p| self.edit_hint(p.slot, p.intent, p.sneak));
+        frame.ordered(input, tap, earlier)
+    }
+
     pub(super) fn send_network_input(&mut self, ctx: &egui::Context, frame: input::FrameInput) {
         let jump_press = frame.jump_press;
-        let (input, resume) = self.authoritative_input(frame, false);
-        let Input { edit, command, .. } = input;
-        if let Some(Edit::Mine(cell)) = edit {
-            self.remote.pending_mine = Some((cell, Instant::now()));
-        } else if matches!(
-            command,
-            Some(
-                rustcraft_survival::life::Command::Use
-                    | rustcraft_survival::life::Command::RepeatUse
-            )
-        ) {
-            self.remote.pending_mine = None;
-        }
+        let (mut input, resume) = self.authoritative_input(&frame, false);
+        input.epoch = Some(self.remote.resolved.epoch);
+        let command = input.command;
         // The sender already latches jump presses until the next packet.
-        if frame.walk_tap != glam::Vec2::ZERO {
-            self.online
-                .input(frame.tap(input).unwrap(), jump_press, false);
-        }
-        let mut jump = jump_press;
+        let tap = frame
+            .tap(input)
+            .filter(|_| frame.walk_tap != glam::Vec2::ZERO);
         let mut sequence = 0;
-        for click in frame.clicks(input) {
+        for (click, jump) in self.ordered_inputs(&frame, input, tap) {
             #[cfg(feature = "interaction-trace")]
             crate::interaction::input("sample", click);
             let submitted = self.online.input(click, jump, self.input.brushing);
@@ -342,8 +468,16 @@ impl Desktop {
                 sequence = submitted;
             }
             self.predict_placement(click, submitted);
-            jump = jump.map(|_| false);
         }
+        let mut movement = frame.tap(input).unwrap_or(input);
+        movement.jump |= jump_press == Some(true);
+        let now = Instant::now();
+        if jump_press.is_none() {
+            self.remote.motion.cancel_draft(now);
+        }
+        self.remote
+            .motion
+            .live(now, movement, &self.explorer, &mut self.world);
         self.predict_mining(input, sequence);
         if self
             .remote
@@ -353,18 +487,25 @@ impl Desktop {
             self.capture(ctx, !input::locked(&self.explorer));
         }
         if let Some(live) = resume {
-            self.online.input(live, jump_press.map(|_| false), false);
+            self.online.input(
+                Input {
+                    epoch: input.epoch,
+                    ..live
+                },
+                jump_press.map(|_| false),
+                false,
+            );
         }
     }
 
     pub(super) fn authoritative_input(
         &mut self,
-        frame: input::FrameInput,
+        frame: &input::FrameInput,
         defer_brush: bool,
     ) -> (Input, Option<Input>) {
         let input::FrameInput {
             walk, jump, edit, ..
-        } = frame;
+        } = *frame;
         // Between embedded ticks, preserve a fresh brush press for
         // the actual tick instead of queuing a stroke on every redraw.
         let (command, sneak) = if (defer_brush && self.input.brushing)
@@ -387,13 +528,15 @@ impl Desktop {
                 )
         });
         let edit = edit.and_then(|intent| {
-            self.aimed_block().map(|hit| match intent {
-                input::EditIntent::Mine => Edit::Mine(hit.hit.0),
-                input::EditIntent::Use => Edit::Place(hit.destination),
-            })
+            self.edit_hint(
+                self.player.slot as u8,
+                intent,
+                (intent == input::EditIntent::Use).then_some(sneak),
+            )
         });
         use_stance(
             Input {
+                epoch: None,
                 movement: network_direction(walk),
                 jump,
                 // Boats, carts and pigs send the queued Dismount once. A held modifier
@@ -434,8 +577,8 @@ impl Desktop {
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        // Apply every world patch. Skip superseded actor poses unless
-        // they carry a new texture for the renderer's skin cache.
+        // Apply every world patch. Skip only superseded poses with
+        // unchanged membership, health and textures.
         let updates = self.online.poll();
         let newest = updates.iter().rposition(|u| matches!(u, Update::Frame(..)));
         for (index, update) in updates.into_iter().enumerate() {
@@ -463,25 +606,63 @@ impl Desktop {
                 self.menu = Menu::Multiplayer;
             }
             Update::Welcome(arrival) => self.join_world(ctx, arrival),
-            Update::Sent(at, sample) => self.remote.motion.sent(
-                at,
-                sample.input,
-                sample.turned,
-                &self.explorer,
-                &mut self.world,
-            ),
+            Update::Sent(at, sample) => {
+                if sample
+                    .input
+                    .epoch
+                    .is_none_or(|epoch| epoch == self.remote.resolved.epoch)
+                {
+                    self.remote
+                        .motion
+                        .sent_sample(at, sample, &self.explorer, &mut self.world);
+                }
+            }
             Update::Frame(frame, pending, through) => {
                 if self.remote.last_tick.is_some_and(|t| frame.tick < t)
                     || through < self.remote.through
                 {
                     return;
                 }
-                if self.world.generator() != frame.generator {
-                    self.world = World::with_generator(self.world.seed(), frame.generator);
+                // A packet count only retires samples when the simulation
+                // has processed this exact prefix. Never continue from an
+                // ambiguous baseline after a skipped or duplicated reply.
+                if self
+                    .remote
+                    .resolved
+                    .through
+                    .checked_add(frame.acknowledged.into())
+                    != Some(frame.resolved.through)
+                {
+                    self.leave_network(ctx);
+                    self.error = "World updates lost synchronization. Rejoin the game.".into();
+                    self.menu = Menu::Multiplayer;
+                    return;
+                }
+                let changed = self.world.generator() != frame.generator;
+                if changed || frame.resolved.epoch != self.remote.resolved.epoch {
                     self.input.reset_commands();
                     self.palette.cancel_drag();
-                    self.reset_scene();
+                    self.online.reset_input(Input {
+                        epoch: Some(frame.resolved.epoch),
+                        yaw: self.player.yaw,
+                        pitch: self.player.pitch,
+                        slot: self.player.slot as u8,
+                        ..Default::default()
+                    });
+                    if changed {
+                        self.world = World::with_generator(self.world.seed(), frame.generator);
+                        self.reset_scene();
+                    } else {
+                        // The terrain and peer texture cache remain valid.
+                        // Only controls and predictions belong to the old body.
+                        self.world.preview_blocks(&[]);
+                        self.remote = Default::default();
+                        self.previous_feet = None;
+                        self.preview_feet = None;
+                        self.boat_look = Default::default();
+                    }
                 }
+                self.remote.resolved = frame.resolved;
                 self.remote.through = through;
                 self.remote.last_tick = Some(frame.tick);
                 self.chat.receive(&frame.chat);
@@ -489,6 +670,8 @@ impl Desktop {
                 let tick = frame.tick;
                 #[cfg(feature = "interaction-trace")]
                 crate::interaction::mark("peers", frame.peers.len() as u64, tick);
+                #[cfg(all(feature = "interaction-trace", target_arch = "wasm32"))]
+                self.trial.observe_bridge(&frame);
                 self.apply_frame(ctx, *frame, pending, newest);
                 #[cfg(feature = "interaction-trace")]
                 crate::interaction::mark("applied", tick, pending as u64);
@@ -540,6 +723,10 @@ impl Desktop {
 
     fn apply_frame(&mut self, ctx: &egui::Context, mut frame: Frame, pending: usize, newest: bool) {
         self.record_peer_probe(&frame);
+        #[cfg(feature = "interaction-trace")]
+        self.remote
+            .placements
+            .trace_outcome(self.remote.through, frame.placed());
         frame.explorer.interaction = frame.interaction;
         if self
             .remote
@@ -597,7 +784,11 @@ impl Desktop {
                 self.prefs.sound,
             );
         }
-        let placed = confirmed_placement(frame.placement, since, self.life.time);
+        let placed = confirmed_block(
+            frame.placement.map(|p| (p.tick, p.state)),
+            since,
+            self.life.time,
+        );
         if self.gameplay_audio()
             && let Some(block) = placed
         {
@@ -605,18 +796,25 @@ impl Desktop {
         }
         self.blast_feedback(previous, &frame.blast_effects);
         self.tick = frame.tick as u32;
+        let mined = frame.mined.and_then(|receipt| {
+            let point = Vec3::from(receipt.cell.map(|v| v as f32 + 0.5));
+            if !self.world.contains_y(receipt.cell[1])
+                || point.distance_squared(self.player.feet.into()) > 16. * 16.
+            {
+                return None;
+            }
+            let block =
+                confirmed_block(Some((receipt.tick, receipt.state)), since, self.life.time)?;
+            Some((receipt.cell, block))
+        });
         let mut swings = if frame.patches.is_empty() {
             Vec::new()
         } else {
-            self.remote.pending_mine = self
-                .remote
-                .pending_mine
-                .filter(|(_, sent)| sent.elapsed() <= Duration::from_secs(2));
             observed_swings(
                 &mut self.world,
                 self.player,
                 &frame.peers,
-                self.remote.pending_mine.map(|(cell, _)| cell),
+                mined.map(|(cell, _)| cell),
             )
         };
         for action in confirmed_field_actions(
@@ -630,7 +828,6 @@ impl Desktop {
                 // The same cell may also be under a peer's crosshair or
                 // still awaiting a patch in the local mining tracker.
                 swings.retain(|&(hit, _)| hit != cell);
-                self.remote.pending_mine = self.remote.pending_mine.filter(|&(hit, _)| hit != cell);
             }
             if self.gameplay_audio() {
                 self.field_feedback(action);
@@ -639,28 +836,30 @@ impl Desktop {
         for patch in frame.patches {
             self.apply_patch(patch);
         }
-        let receipt = frame
-            .placement
-            .zip(frame.placement_cell)
-            .zip(placed)
-            .map(|(((tick, _), cell), block)| (tick, cell, block));
-        self.remote.placements.reconcile(
+        // A competing miner's patch is visible to both participants.
+        // Only the recipient of the removal gets the local completion cue.
+        if let Some((cell, block)) = mined {
+            if self.gameplay_audio() {
+                self.audio.edit(false, block, self.prefs.sound);
+            }
+            self.break_effect(cell, block);
+        }
+        if self.remote.placements.reconcile(
             &mut self.world,
             self.remote.through,
-            receipt,
-            self.life.time,
-        );
+            &self.explorer.pack.items.belt,
+        ) {
+            self.remote.motion.correct();
+        }
         if newest {
-            self.remote.peer_feet.clear();
-            self.remote
-                .peer_feet
-                .extend(frame.peers.iter().map(|p| p.feet));
+            self.remote.observe_feet(&frame.peers);
         }
         // Sample each confirmed step after its terrain arrives. View prediction
         // and eased corrections must never count as additional distance.
         self.footsteps(self.life.time.saturating_sub(since));
         // Predict only the view, against the terrain the server just confirmed.
         // Never overwrite the server position with the rendered position.
+        self.remote.motion.sampled_at(frame.resolved.sampled_at);
         self.remote.motion.receive(
             Instant::now(),
             frame.tick,
@@ -680,7 +879,7 @@ impl Desktop {
                 self.break_effect(cell, before);
             }
         }
-        self.remote.mining.grounded = frame.grounded;
+        self.remote.mining.grounded = frame.player.grounded();
         let material = self
             .remote
             .mining
@@ -702,7 +901,17 @@ impl Desktop {
         {
             self.remote.names = frame.peers.iter().map(|p| p.name.clone()).collect();
         }
-        if needs_actor_upload(newest, &frame.peers) {
+        if needs_actor_upload(
+            newest,
+            &frame.peers,
+            &self.remote.uploaded_peers,
+            &frame.entities,
+            &self.subjects,
+        ) {
+            self.remote.uploaded_peers.clear();
+            self.remote
+                .uploaded_peers
+                .extend(frame.peers.iter().map(|p| (p.session, p.epoch)));
             let mut peers = frame.peers;
             self.remote.elixirs = frame.elixirs;
             if let Some(avatar) = self.self_avatar() {
@@ -750,31 +959,9 @@ impl Desktop {
             .map(|&(i, b)| Some((i, *Block::ALL.get(b as usize)?)))
             .collect();
 
-        // Only mining still uses the before/after patch. A placement
-        // must carry its own host receipt, independent of chunk delivery.
-        let sound = self.remote.pending_mine.and_then(|(p, _)| {
-            if ChunkPos::at(p[0], p[2]) != pos {
-                return None;
-            }
-            Some((p, self.world.get(p[0], p[1], p[2])))
-        });
         if let Some(cells) = cells
             && self.world.apply_edits(pos, &cells)
         {
-            if let Some(([x, y, z], before)) = sound {
-                let after = self.world.get(x, y, z);
-                // Ice always uses a receipt, even when it leaves air.
-                // Melting and unrelated removals are never confirmation.
-                if before == Block::Ice && before != after {
-                    self.remote.pending_mine = None;
-                } else if super::living::mined(before, after) {
-                    self.edit_feedback([x, y, z], before, after);
-                    self.remote.pending_mine = None;
-                }
-            }
-            self.remote
-                .placements
-                .patch(pos, self.world.min_y(), &cells);
             self.scene.invalidate_patch(pos, &cells);
             #[cfg(feature = "interaction-trace")]
             if pos == ChunkPos::at(8, 5) {
@@ -791,6 +978,8 @@ impl Desktop {
 #[cfg(test)]
 fn guest() -> Peer {
     Peer {
+        session: 0,
+        epoch: 0,
         gesture: Default::default(),
         name: "Guest".into(),
         armor: [0; 4],
@@ -830,15 +1019,42 @@ fn remote_swing_targets_are_loaded_distinct_and_exclude_the_local_edit() {
 }
 
 #[test]
-fn batched_frames_preserve_one_time_skin_uploads() {
+fn batched_frames_preserve_one_time_skin_uploads_and_actor_lifetimes() {
     let mut peers = [guest(), guest()];
-    assert!(!needs_actor_upload(false, &peers));
+    peers[0].session = 7;
+    peers[1].session = 8;
+    let upload =
+        |newest, peers: &[Peer]| needs_actor_upload(newest, peers, &[(7, 0), (8, 0)], &[], &[]);
+    assert!(!upload(false, &peers));
     peers[1].skin = Some(vec![1; SKIN_BYTES]);
-    assert!(needs_actor_upload(false, &peers));
+    assert!(upload(false, &peers));
     peers[1].skin = Some(Vec::new());
-    assert!(!needs_actor_upload(false, &peers));
-    assert!(needs_actor_upload(true, &peers));
-    assert!(needs_actor_upload(true, &[]));
+    assert!(!upload(false, &peers));
+    assert!(upload(true, &peers));
+    assert!(upload(false, &[]));
+    peers[0].epoch += 1;
+    assert!(upload(false, &peers));
+
+    let mut life = Life::default();
+    life.entity(
+        [0.; 3],
+        rustcraft_survival::life::Body::Drop(Stack::one(3)),
+        5,
+    );
+    let old = life.visible([0.; 3]);
+    assert_eq!(old.len(), 1);
+    let mut next = old.clone();
+    next[0].at[0] += 0.1;
+    assert!(!needs_actor_upload(false, &[], &[], &next, &old));
+    next[0].health = 0;
+    assert!(needs_actor_upload(false, &[], &[], &next, &old));
+    assert!(needs_actor_upload(false, &[], &[], &[], &old));
+
+    use rustcraft_survival::life::Body;
+    use rustcraft_voxel::vehicles::VehicleKind;
+    next[0].health = old[0].health;
+    next[0].body = Body::Vehicle(VehicleKind::ChestCart, 0.);
+    assert!(needs_actor_upload(false, &[], &[], &next, &old));
 }
 
 #[test]
@@ -921,7 +1137,7 @@ fn collection_feedback_ignores_history_duplicates_and_invalid_positions() {
 fn placement_receipts_are_recent_valid_and_new_to_this_scene() {
     let mut remote = RemoteView::default();
     let mut observe = |now, tick, b: Block| {
-        confirmed_placement(
+        confirmed_block(
             Some((tick, b.state_id())),
             remote.previous_action_tick(now),
             now,
@@ -934,12 +1150,12 @@ fn placement_receipts_are_recent_valid_and_new_to_this_scene() {
     }
     assert_eq!(observe(110, 105, Block::Stone), Some(Block::Stone));
     assert_eq!(
-        confirmed_placement(Some((105, Block::Stone.state_id())), 104, 113),
+        confirmed_block(Some((105, Block::Stone.state_id())), 104, 113),
         None
     );
     assert_eq!(observe(111, 112, Block::Stone), None);
     assert_eq!(observe(112, 112, Block::Air), None);
-    assert_eq!(confirmed_placement(Some((113, u16::MAX)), 112, 113), None);
+    assert_eq!(confirmed_block(Some((113, u16::MAX)), 112, 113), None);
 }
 
 #[test]

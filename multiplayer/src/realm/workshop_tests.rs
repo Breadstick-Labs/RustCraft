@@ -139,7 +139,10 @@ fn tick(layer: &mut Layer) -> Observation {
     observe(&mut layer.world, &layer.life.visible(NEAR))
 }
 
-fn replay_wire(w: &mut World, frame: Frame, expected: &BTreeMap<u64, Observation>) -> u64 {
+// Feed the default socket test and actual Chromium captures through the
+// same decoder. Web packets carry a codec tag and may contain an LZ4 scene.
+fn replay_wire(w: &mut World, packet: &[u8], expected: &BTreeMap<u64, Observation>) -> Result<u64> {
+    let frame = Frame::from_web_packet(packet)?;
     let viewer = frame.player;
     // The returning player's status survived a backup, restore and the
     // wire format. This player is online for less than 30 seconds here.
@@ -152,7 +155,7 @@ fn replay_wire(w: &mut World, frame: Frame, expected: &BTreeMap<u64, Observation
     let time = replay(w, frame, expected);
     let target = viewer.target(w).expect("returning player has a target");
     assert_eq!(target.cell.to_array(), OUTPUT, "wire at tick {time}");
-    time
+    Ok(time)
 }
 
 fn replay(w: &mut World, frame: Frame, expected: &BTreeMap<u64, Observation>) -> u64 {
@@ -293,7 +296,7 @@ async fn recovered_workshop_matches_solo_and_web_and_native_observers() -> Resul
     let mut saw_lit = false;
     loop {
         let (a, b) = tokio::try_join!(
-            browser::exchange(
+            browser::exchange_packet(
                 &mut web,
                 Request {
                     input: Input {
@@ -306,7 +309,7 @@ async fn recovered_workshop_matches_solo_and_web_and_native_observers() -> Resul
             ),
             native.exchange(Input::default())
         )?;
-        let first = replay_wire(&mut web_map, a, &expected);
+        let first = replay_wire(&mut web_map, &a, &expected)?;
         let second = replay(&mut native_map, b, &expected);
         saw_lit |= web_map.get(1, 110, 4) == Block::LitWire;
         if first.min(second) >= 100 {
@@ -351,13 +354,12 @@ fn check_browser(
     let mut ticks = Vec::new();
     let mut saw_motion = false;
     for bytes in &messages {
-        let frame: Frame = postcard::from_bytes(bytes)?;
-        let time = replay_wire(&mut map, frame, expected);
+        let time = replay_wire(&mut map, bytes, expected)?;
         let view = &expected[&time.min(140)];
         saw_motion |= view.output == Block::LitWire && view.falling > 0;
         ticks.push(time);
     }
     println!("Chromium observed ticks {ticks:?}");
-    ensure!(saw_motion && ticks.last().is_some_and(|&t| t >= 100));
+    ensure!(saw_motion && ticks.is_sorted() && ticks.last().is_some_and(|&t| t >= 100));
     Ok(())
 }

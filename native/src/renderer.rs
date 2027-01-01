@@ -463,6 +463,8 @@ impl CallbackTrait for WorldView {
         let blend = self
             .rider_blend
             .unwrap_or_else(|| gpu.actors.interpolation());
+        #[cfg(feature = "interaction-trace")]
+        gpu.actors.trace_peer(blend);
         let height = gpu.actors.has_contours().then(|| {
             if self.paused {
                 screen.size_in_pixels[1].div_ceil(3)

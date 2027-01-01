@@ -1174,6 +1174,8 @@ fn explorer(stack: Stack, controls: Controls) -> Peer {
         })
         .unwrap_or_default();
     Peer {
+        session: 0,
+        epoch: 0,
         gesture,
         name: String::new(),
         feet: FEET.to_array(),

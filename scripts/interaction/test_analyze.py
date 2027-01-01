@@ -5,15 +5,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from analyze import analyze, stats
-from pixels import compare
+from analyze import analyze, performance, read_client, stats, verify_turn_hold
+from pixels import compare, visible
 from report import read_run, render
 
 
 class Trial(unittest.TestCase):
     def trace(
         self, offset=9000000, missing="", arrivals=True, action=3,
-        early=(), confirmed=False, coalesce=0, failures=False,
+        early=(), confirmed=False, coalesce=0, failures=False, path=None,
     ):
         host = []
         events = ["us,event,a,b", "1,ws,0,0", "2,ws,0,0"]
@@ -63,6 +63,8 @@ class Trial(unittest.TestCase):
             client.write_text(
                 "\n".join(e for e in events if not missing or missing not in e)
             )
+            if path:
+                Path(str(client) + ".path.json").write_text(json.dumps(path))
             return next(iter(analyze(client, server, keep_failures=failures)))
 
     def test_distinct_clocks_and_equal_timestamp_order(self):
@@ -72,6 +74,19 @@ class Trial(unittest.TestCase):
         self.assertEqual(result["server_backlog"], 15)
         self.assertEqual(result["path_residual"], 40)
         self.assertEqual(result["tick_work"], 0.15)
+
+    def test_ordered_delay_counts_one_reply_per_batch(self):
+        controls = {
+            "injected_us": [1000] * 6 + [1020],
+            "inbound_us": [2000] * 5 + [2020],
+            "simulated_rtt_ms": 3,
+        }
+        result = self.trace(coalesce=2, path=controls)
+        self.assertEqual(result["injected"], 3.04)
+        self.assertEqual(result["confirmation"], 112.1)
+        controls["inbound_us"].pop()
+        with self.assertRaisesRegex(ValueError, "Missing artificial reply"):
+            self.trace(coalesce=2, path=controls)
 
     def test_standard_loop_keeps_unknowns(self):
         result = self.trace(arrivals=False)
@@ -141,6 +156,160 @@ class Trial(unittest.TestCase):
                 list(compare(path))
             frames.write_text(header + "0,-8,-7,0,0,0,0\n" + records)
             self.assertEqual(next(compare(path))["observed_ms"], 2)
+
+    def test_closed_inventory_can_reveal_sky_above_stone(self):
+        self.assertTrue(visible("close", {"blue": 4096, "stone": 12000}))
+        self.assertFalse(visible("close", {"blue": 4096, "stone": 540}))
+        self.assertFalse(visible("close", {"blue": 15000, "stone": 0}))
+
+    def test_movement_requires_the_right_direction_and_an_actual_presentation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client.csv"
+            path.write_text(
+                "us,event,a,b\n1,present,0,0\n110000,press,1,0\n"
+                "110500,applied,9,6\n111000,axis,1,0\n112000,stride,2,120\n"
+                "113000,present,0,0\n114000,stride,1,41\n119000,present,0,0\n"
+                "120000,axis,2,0\n130000,reconcile,0,2\n135500,applied,10,4\n"
+                "140000,present,0,0\n150000,stride,2,15\n"
+            )
+            result = performance(read_client(path), {9: [0, 3, 55003, 55004]}, 60)
+            self.assertEqual(result["present_interval_ms_60fps"]["over_budget"], 1)
+            self.assertEqual(result["host_tick_work_ms"]["p99"], 55)
+            self.assertEqual(result["pending"]["below_first_peak_ms"], 25)
+            self.assertEqual(result["matched_error_milliblocks"]["nonzero"], 0)
+            self.assertEqual(result["walk_to_present_ms"]["requested"], 2)
+            self.assertEqual(result["walk_to_present_ms"]["observed"]["n"], 1)
+            self.assertEqual(result["walk_to_present_ms"]["observed"]["p50"], 8)
+            self.assertEqual(result["walk_to_present_ms"]["presents"]["max"], 2)
+            self.assertEqual(result["movement_phase_error_milliblocks"]["n"], 1)
+
+    def test_depth_is_measured_at_send_and_a_batched_reply_drains_it_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client.csv"
+            path.write_text(
+                "us,event,a,b\n1,send,0,0\n2,press,1,0\n500,send,1,0\n"
+                "7500,ack,2,0\n7500,rx,20,0\n8000,applied,20,0\n"
+                "9000,send,0,0\n10000,send,0,0\n"
+            )
+            result = performance(read_client(path), {}, 60)
+            self.assertEqual(result["pending"]["peak"], 0)
+            peak = result["outstanding_at_send"]
+            self.assertEqual((peak["peak"], peak["visits"], peak["unobserved"]), (2, 2, 1))
+            self.assertEqual(peak["next_reply_ms"], {"n": 1, "p50": 7, "p95": 7, "max": 7})
+
+    def test_ninth_outstanding_send_is_an_invalid_capture(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client.csv"
+            path.write_text("us,event,a,b\n1,press,1,0\n" + "100,send,0,0\n" * 9)
+            with self.assertRaisesRegex(ValueError, "bounded send window"):
+                performance(read_client(path), {}, 60)
+
+    def test_route_counts_only_completed_draws_and_backsteps_after_a_real_stride(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client.csv"
+            path.write_text(
+                "us,event,a,b\n1,press,1,0\n2,axis,1,0\n3,stride,2,10\n"
+                "4,present,0,0\n5,stride,1,80\n6,stride,2,20\n7,present,0,0\n"
+                "8,stride,2,3\n9,present,0,0\n10,axis,2,0\n11,stride,1,20\n"
+                "12,present,0,0\n13,stride,2,60\n14,present,0,0\n"
+                "15,stride,2,80\n16,jump,1,0\n17,present,0,0\n"
+            )
+            route = performance(read_client(path), {}, 60)["walk_route_milliblocks"]
+            self.assertEqual(route, {
+                "forward": 80, "backward": 73, "peak": 60, "against_held_frames": 1,
+                "largest_opposing": 3,
+            })
+
+    def test_final_release_counts_only_subsequent_presented_motion_until_jump(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client.csv"
+            path.write_text(
+                "us,event,a,b\n1,press,1,0\n2,axis,1,0\n3,stride,1,80\n"
+                "4,axis,0,0\n5,present,0,0\n6,axis,2,0\n7,stride,2,40\n"
+                "1000,axis,0,0\n1100,stride,1,3\n1200,stride,2,7\n"
+                "2000,present,0,0\n3000,stride,1,33\n4000,present,0,0\n"
+                "5000,present,0,0\n6000,stride,1,777\n7000,jump,1,0\n8000,present,0,0\n"
+            )
+            route = performance(read_client(path), {}, 60)["walk_route_milliblocks"]
+            self.assertEqual(route["after_release"], {
+                "forward": 33, "backward": 4, "last_change_ms": 3., "observed_ms": 4.,
+            })
+
+    def test_an_earlier_release_cannot_hide_a_correction_before_the_last_tap(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client.csv"
+            path.write_text(
+                "us,event,a,b\n1,press,1,0\n2,axis,2,0\n3,stride,2,80\n"
+                "4,present,0,0\n1000,axis,0,0\n1500,stride,1,71\n"
+                "2000,present,0,0\n3000,present,0,0\n4000,axis,1,0\n"
+                "4500,stride,1,40\n5000,axis,0,0\n6000,present,0,0\n"
+                "7000,jump,1,0\n8000,present,0,0\n"
+            )
+            route = performance(read_client(path), {}, 60)["walk_route_milliblocks"]
+            first, second = route["release_windows"]
+            self.assertEqual(first, {
+                "forward": 71, "backward": 0, "last_change_ms": 1., "observed_ms": 2.,
+            })
+            self.assertEqual(second, route["after_release"])
+            self.assertEqual(second, {
+                "forward": 0, "backward": 0, "last_change_ms": None, "observed_ms": 1.,
+            })
+
+    def test_turn_and_jump_need_matching_camera_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client.csv"
+            path.write_text(
+                "us,event,a,b\n1,press,1,0\n2,jump,1,3000\n3,look,1,4000\n"
+                "4,turn,2,0\n5,present,0,0\n6,turn,1,0\n7,present,0,0\n"
+                "8,rise,1,0\n9,present,0,0\n10,look,2,0\n11,turn,2,0\n"
+            )
+            result = performance(read_client(path), {}, 60)
+            self.assertEqual(result["jump_to_present_ms"]["sampled"]["p50"], 0.007)
+            self.assertEqual(result["jump_to_present_ms"]["observed"]["p50"], 3.007)
+            self.assertEqual(result["look_to_present_ms"]["requested"], 2)
+            self.assertEqual(result["look_to_present_ms"]["observed"]["n"], 1)
+            self.assertEqual(result["look_to_present_ms"]["sampled"]["p50"], 0.004)
+            self.assertEqual(result["look_to_present_ms"]["observed"]["p50"], 4.004)
+
+    def test_two_presented_taps_and_release_must_precede_the_resumed_view(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client.csv"
+            path.write_text(
+                "us,event,a,b\n1,ws,0,0\n2,ws,0,0\n3,ws,0,0\n"
+                "4,axis,1,0\n4,send,0,1\n5,stride,1,22\n6,present,0,0\n"
+                "7,axis,2,0\n7,send,0,2\n8,stride,2,42\n9,present,0,0\n"
+                "10,axis,0,0\n10,send,0,0\n11,ws,0,0\n11,ws,0,0\n"
+            )
+            events = read_client(path)
+            hold = {"delivered": 1, "replies": 2}
+            verify_turn_hold(events, hold)
+            with self.assertRaisesRegex(ValueError, "Incomplete"):
+                verify_turn_hold(events, {"delivered": 2, "replies": 2})
+            for missed in range(3):
+                sent = events["send"].pop(missed)
+                with self.assertRaisesRegex(ValueError, "transmitted"):
+                    verify_turn_hold(events, hold)
+                events["send"].insert(missed, sent)
+            events["present"].pop()
+            with self.assertRaisesRegex(ValueError, "presented"):
+                verify_turn_hold(events, hold)
+            events["axis"].pop()
+            with self.assertRaisesRegex(ValueError, "release"):
+                verify_turn_hold(events, hold)
+
+    def test_peer_samples_follow_presented_draws(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "client.csv"
+            path.write_text(
+                "us,event,a,b\n1,press,1,0\n2,peer,22,484\n3,present,0,0\n"
+                "4,peer,87,1000\n5,present,0,0\n6,present,0,0\n"
+                "7,peer,0,243\n8,present,0,0\n9,peer,70,223\n"
+            )
+            result = performance(read_client(path), {}, 60)["peer_steps_milliblocks"]
+            self.assertEqual(result["samples"], 3)
+            self.assertEqual(result["intermediate"], 1)
+            self.assertEqual(result["moving"]["n"], 2)
+            self.assertEqual(result["moving"]["max"], 87)
 
     def test_statistics_and_report_safety(self):
         self.assertEqual(stats([1, 2, None, 3, 100]), {"n": 4, "p50": 2.5, "p95": 100, "max": 100})

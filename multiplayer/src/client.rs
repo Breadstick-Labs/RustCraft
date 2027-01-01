@@ -190,7 +190,32 @@ impl Client {
         identity_dir: &Path,
         protocol: u32,
     ) -> Result<(Self, Welcome)> {
-        Self::open(target, "Legacy", identity_dir, Vec::new(), "", protocol).await
+        Self::connect_registry(
+            target,
+            identity_dir,
+            protocol,
+            rustcraft_survival::wire_fingerprint().to_vec(),
+        )
+        .await
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn connect_registry(
+        target: Target,
+        identity_dir: &Path,
+        protocol: u32,
+        registry: Vec<u8>,
+    ) -> Result<(Self, Welcome)> {
+        Self::open(
+            target,
+            "Legacy",
+            identity_dir,
+            Vec::new(),
+            "",
+            protocol,
+            registry,
+        )
+        .await
     }
 
     pub async fn connect_with_skin(
@@ -218,6 +243,7 @@ impl Client {
             skin,
             fingerprint,
             wire::COMPACT_PROTOCOL,
+            rustcraft_survival::wire_fingerprint().to_vec(),
         )
         .await?;
         Ok((client, welcome.into_arrival()?))
@@ -230,6 +256,7 @@ impl Client {
         skin: Vec<u8>,
         fingerprint: &str,
         protocol: u32,
+        registry: Vec<u8>,
     ) -> Result<(Self, Welcome)> {
         anyhow::ensure!(
             skin.is_empty() || skin.len() == wire::SKIN_BYTES,
@@ -263,6 +290,10 @@ impl Client {
                 supplied.is_some(),
             )?;
         }
+        ensure!(
+            target.ticket.is_empty(),
+            "Join directly using the game address."
+        );
         let key = identity::player_key(identity_dir)?;
         let hello = Hello {
             skin,
@@ -270,7 +301,7 @@ impl Client {
             name: name.trim().into(),
             key: key.verifying_key().to_bytes(),
             signature: key.sign(&identity::binding(&conn)?).to_bytes().to_vec(),
-            ticket: target.ticket,
+            registry,
             code: target.code,
         };
         let (mut send, mut recv) = conn.open_bi().await?;
@@ -356,6 +387,7 @@ impl AgentClient {
             vec![],
             fingerprint,
             wire::AGENT_PROTOCOL,
+            rustcraft_survival::wire_fingerprint().to_vec(),
         )
         .await?;
         if let Welcome::Rejected(reason) = welcome {

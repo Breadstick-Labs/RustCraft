@@ -204,10 +204,7 @@ async fn workshop(meta: u64, tree: Block, board: Block) -> Result<()> {
                     ..facing(&after.player, [log[0], y - 1, log[2]])
                 })
                 .await?;
-            assert_eq!(
-                placed.placement.map(|(_, state)| state),
-                Some(board.state_id())
-            );
+            assert_eq!(placed.placed().map(|p| p.state), Some(board.state_id()));
             assert!(placed.patches.iter().any(|patch| {
                 patch
                     .cells

@@ -57,9 +57,12 @@ fn simultaneous_placement_cannot_redirect_the_losing_click() -> Result<()> {
             frame.explorer.pack.items.belt[0],
             (id != winner.id).then_some(dirt)
         );
-        assert_eq!(frame.placement_cell, (id == winner.id).then_some(SITE));
         assert_eq!(
-            frame.placement,
+            frame.placed().map(|p| p.cell),
+            (id == winner.id).then_some(SITE)
+        );
+        assert_eq!(
+            frame.placed().map(|p| (p.tick, p.state)),
             (id == winner.id).then_some((frame.simulation_clock, Block::Dirt.state_id()))
         );
     }
@@ -246,6 +249,7 @@ fn field_feedback_tracks_only_the_owner_across_repeated_and_skipped_replies() ->
     let tick = f.simulation_clock;
     let ice = (tick, FieldAction::BreakIce(SITE));
     assert_eq!(f.field_actions, [ice]);
+    assert!(f.mined.is_none(), "ice already owns the field cue");
     let l = r.layers.get_mut(&Dimension::Overworld).unwrap();
     assert_eq!(l.world.get(0, 116, -2), Block::Water);
     l.life.change(&mut l.world, SITE, Block::Dirt);
@@ -276,7 +280,9 @@ fn field_feedback_tracks_only_the_owner_across_repeated_and_skipped_replies() ->
     let till = (tick + 1, FieldAction::Till);
     let grow = (tick + 2, FieldAction::Grow);
     for _ in 0..2 {
-        assert_eq!(read(&r, A)?.field_actions, [ice, till, grow]);
+        let farmer = read(&r, A)?;
+        assert_eq!(farmer.field_actions, [ice, till, grow]);
+        assert!(farmer.mined.is_none() && farmer.placement.is_none());
         assert!(read(&r, B)?.field_actions.is_empty());
     }
     for _ in 0..5 {

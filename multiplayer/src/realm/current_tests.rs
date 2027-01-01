@@ -25,6 +25,147 @@ fn invalid_spawns_and_peer_updates_stop_before_entering_the_game() -> Result<()>
 }
 
 #[test]
+fn placement_denial_includes_the_blocking_cube_behind_a_dense_column() -> Result<()> {
+    use rustcraft_survival::progress::Mode;
+    let mut game = Simulation::new(61, rustcraft_voxel::Generator::CURRENT, Mode::Survival)?;
+    let id = [41; 32];
+    let (_, mut baseline) = game.join(id, "Builder".into(), 1)?;
+    let dim = Dimension::Overworld;
+    let center = ChunkPos { x: 0, z: 0 };
+    let edge = ChunkPos { x: 0, z: -1 };
+    let site = [8, 119, -1];
+    let dirt = Some(Stack::one(3));
+    game.explorers.get_mut(&id).unwrap().pack.items.belt[0] = dirt;
+    game.online
+        .get_mut(&id)
+        .unwrap()
+        .player
+        .relocate([8.5, 120., 0.5]);
+    let world = &mut game.layers.get_mut(&dim).unwrap().world;
+    world.set(8, 119, -1, Block::Stone);
+    for z in -2..=1 {
+        world.set(8, 119, z, Block::Dirt);
+        for y in 120..=123 {
+            world.set(8, y, z, Block::Air);
+        }
+    }
+    let place = |cell| Input {
+        command: Some(Command::Use),
+        edit: Some(Edit::Place(cell)),
+        pitch: -2.12_f32.atan2(1.5),
+        ..Default::default()
+    };
+    // A stale hint off the live ray cannot prioritize a remote cell.
+    game.input(&id, place([8, 119, -2]))?;
+    game.step();
+    assert_eq!(game.online[&id].blocking, None);
+    // The intended cube is now the first surface. No extra block can
+    // appear on its near face. A fresh sample clears the old priority.
+    game.input(&id, place(site))?;
+    game.step();
+    assert_eq!(game.online[&id].blocking, Some(site));
+    game.input(&id, Input::default())?;
+    game.step();
+    assert_eq!(game.online[&id].blocking, None);
+    // A slow reader misses one tick after the next attempt.
+    game.input(&id, place(site))?;
+    game.step();
+    game.step();
+    assert_eq!(game.online[&id].blocking, Some(site));
+    let layer = game.layers.get_mut(&dim).unwrap();
+    assert_eq!(layer.world.get(8, 120, -1), Block::Air);
+    // Fill the two overlay budgets away from the standing player.
+    let cells: Vec<_> = (0..98_304)
+        .filter(|i| !(180..190).contains(&(i / 256)))
+        .map(|i| (i, Block::Glass))
+        .collect();
+    for pos in [center, edge] {
+        assert!(layer.world.apply_edits(pos, &cells));
+        layer.revision += 1;
+        layer.revisions.insert(pos, layer.revision);
+    }
+    let ordinary = Baseline::default().patches(layer, dim, center, None);
+    assert_eq!(ordinary.len(), 1);
+    assert_eq!(ordinary[0].z, 0);
+    let view = game.frame(&id, &mut baseline)?;
+    assert_eq!(view.placed(), None);
+    assert_eq!(view.explorer.pack.items.belt[0], dirt);
+    let patch = view.patches.iter().find(|p| p.z == -1).unwrap();
+    assert_eq!(
+        patch.cells,
+        [((119 + 64) * 256 + 15 * 16 + 8, Block::Dirt.state_id())]
+    );
+    game.online.get_mut(&id).unwrap().relocate([8.5, 120., 0.5]);
+    assert_eq!(game.online[&id].blocking, None);
+    Ok(())
+}
+
+#[test]
+fn edit_receipts_must_belong_to_one_resolved_action_in_the_current_layer() -> Result<()> {
+    let mut sim = Simulation::new(
+        94,
+        rustcraft_voxel::Generator::CURRENT,
+        rustcraft_survival::progress::Mode::Survival,
+    )?;
+    let id = [7; 32];
+    let (_, mut baseline) = sim.join(id, "Owner".into(), 1)?;
+    sim.input(&id, Input::default())?;
+    sim.step();
+    let mut view = sim.frame(&id, &mut baseline)?;
+    let previous = crate::EditReceipt {
+        sequence: view.resolved.through,
+        tick: view.simulation_clock,
+        state: Block::Dirt.state_id(),
+        cell: [0, 119, 0],
+    };
+    view.mined = Some(previous);
+    assert_eq!(
+        Frame::from_scene(view.decode_scene()?).unwrap().mined,
+        Some(previous)
+    );
+    view.placement = Some(previous);
+    assert!(Frame::from_scene(view.decode_scene()?).is_none());
+    view.placement = None;
+    for invalid in [
+        crate::EditReceipt {
+            sequence: 0,
+            ..previous
+        },
+        crate::EditReceipt {
+            sequence: previous.sequence + 1,
+            ..previous
+        },
+        crate::EditReceipt {
+            tick: previous.tick + 1,
+            ..previous
+        },
+        crate::EditReceipt {
+            state: Block::Air.state_id(),
+            ..previous
+        },
+        crate::EditReceipt {
+            state: u16::MAX,
+            ..previous
+        },
+        crate::EditReceipt {
+            cell: [0, view.generator.max_y(), 0],
+            ..previous
+        },
+        crate::EditReceipt {
+            cell: [i32::MIN, 0, 0],
+            ..previous
+        },
+    ] {
+        view.mined = Some(invalid);
+        assert!(
+            Frame::from_scene(view.decode_scene()?).is_none(),
+            "{invalid:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn personal_storage_survives_checkpoint_and_is_sent_only_to_its_owner() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let owner = [41; 32];
@@ -245,8 +386,13 @@ fn placement_actions_device_sounds_and_notes_round_trip() -> Result<()> {
     let id = [41; 32];
     realm.join(id, "Player".into(), 2)?;
     let mut frame = realm.frame(&id, &mut Baseline::default())?;
-    frame.placement = Some((1, Block::HayBlockX.state_id()));
-    frame.placement_cell = Some([1, 2, 3]);
+    frame.resolved.through = 2;
+    frame.placement = Some(crate::EditReceipt {
+        sequence: 2,
+        tick: 1,
+        state: Block::HayBlockX.state_id(),
+        cell: [1, 2, 3],
+    });
     frame.field_actions = vec![
         (1, FieldAction::Strip),
         (2, FieldAction::Scrape),
@@ -293,7 +439,7 @@ fn placement_actions_device_sounds_and_notes_round_trip() -> Result<()> {
         .collect();
     let copy: Frame = postcard::from_bytes(&postcard::to_allocvec(&frame)?)?;
     assert_eq!(copy.placement, frame.placement);
-    assert_eq!(copy.placement_cell, frame.placement_cell);
+    assert_eq!(copy.placed(), frame.placement);
     assert_eq!(copy.field_actions, frame.field_actions);
     assert_eq!(copy.devices, frame.devices);
     assert_eq!(postcard::to_allocvec(&DeviceSound::SculkBloom)?, [35]);
@@ -685,5 +831,29 @@ fn tide_inlay_reaches_observer_after_a_checkpoint_without_exposing_wear() -> Res
             );
         }
     }
+    Ok(())
+}
+
+#[test]
+fn an_ordinary_update_saves_bytes_and_decodes_without_a_previous_packet() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "49", None)?;
+    let owner = [40; 32];
+    let (_, mut baseline) = realm.join(owner, "Owner".into(), 2)?;
+    realm.join([41; 32], "Guest".into(), 2)?;
+    realm.frame(&owner, &mut baseline)?;
+    realm.step();
+    let frame = realm.frame(&owner, &mut baseline)?;
+    let plain = postcard::to_allocvec(&frame.scene())?;
+    assert!(plain.len() < 1024);
+    let packet = frame.web_packet()?;
+    assert!(
+        packet.len() < plain.len(),
+        "{} bytes on the wire for a {} byte view",
+        packet.len(),
+        plain.len()
+    );
+    let received = Frame::from_web_packet(&packet)?;
+    assert_eq!(postcard::to_allocvec(&received.scene())?, plain);
     Ok(())
 }

@@ -76,6 +76,39 @@ impl Desktop {
         ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(!on));
     }
 
+    fn private_window(&self) -> Option<Station> {
+        self.embedded.as_ref()?;
+        self.remote.pack.projected_station(&self.explorer)
+    }
+
+    fn window_open(&self) -> bool {
+        !matches!(
+            self.private_window()
+                .as_ref()
+                .unwrap_or(&self.explorer.station),
+            Station::Closed
+        )
+    }
+
+    pub(super) fn controls_locked(&self) -> bool {
+        self.private_window().map_or_else(
+            || input::locked(&self.explorer),
+            |station| station != Station::Closed,
+        )
+    }
+
+    // Project a pending local window only in the two synchronous UI calls.
+    // The slot, simulation and save worker see the committed station.
+    pub(super) fn with_private_window<T>(&mut self, draw: impl FnOnce(&mut Self) -> T) -> T {
+        let Some(shown) = self.private_window() else {
+            return draw(self);
+        };
+        let actual = std::mem::replace(&mut self.explorer.station, shown);
+        let result = draw(self);
+        self.explorer.station = actual;
+        result
+    }
+
     pub(super) fn play(&mut self, ctx: &egui::Context, dt: f32) {
         if self.smoke.as_ref().is_some_and(|smoke| smoke.demo) {
             self.demo_frame(ctx);
@@ -93,7 +126,7 @@ impl Desktop {
             .into_iter()
             .position(ui_action)
             .map(|i| i as u8);
-        let open = !matches!(self.explorer.station, Station::Closed);
+        let open = self.window_open();
         let inventory = if open {
             ui_action(Binding::Inventory)
         } else {
@@ -104,13 +137,13 @@ impl Desktop {
         let advanced = if open {
             ui_action(Binding::Advanced)
         } else {
-            !input::locked(&self.explorer) && actions.pressed(Binding::Advanced)
+            !self.controls_locked() && actions.pressed(Binding::Advanced)
         };
         if self.book.is_some() {
             self.book_frame(ctx, dt, Some(&actions));
             return;
         }
-        if self.chat_controls(ctx, &actions) {
+        if !open && self.chat_controls(ctx, &actions) {
             // Typing is a modal input owner, never a pause. Keep the normal
             // clock, collision, mounts, sleep and damage in every world.
             let neutral = FrameInput::default();
@@ -121,8 +154,7 @@ impl Desktop {
             }
             return;
         }
-        if self.pause_requested(ctx)
-            || (actions.pressed(Binding::Pause) && !input::locked(&self.explorer))
+        if self.pause_requested(ctx) || (actions.pressed(Binding::Pause) && !self.controls_locked())
         {
             self.pause(ctx);
             if self.online.playing {
@@ -150,15 +182,17 @@ impl Desktop {
             });
         }
         self.inventory_key(ctx, inventory);
-        if !input::locked(&self.explorer)
+        if !self.controls_locked()
             && !self.explorer.interaction.resting()
             && !self.input.opening_inventory()
         {
             self.play_shortcuts(ctx, &actions);
         }
-        let mut frame = ctx.input(|input| {
-            self.input
-                .sample_actions(input, &actions, &mut self.explorer, self.player.slot)
+        let mut frame = self.with_private_window(|app| {
+            ctx.input(|input| {
+                app.input
+                    .sample_actions(input, &actions, &mut app.explorer, app.player.slot)
+            })
         });
         self.player.sneaking =
             self.input.descend && !self.explorer.flying && self.explorer.mount.is_none();
@@ -170,7 +204,7 @@ impl Desktop {
             self.explorer
                 .sprinting(self.input.sprint, frame.walk.y, self.input.descend);
         if self.input.pad.look != Vec2::ZERO
-            && !input::locked(&self.explorer)
+            && !self.controls_locked()
             && !self.explorer.interaction.resting()
             && !self.input.opening_inventory()
         {
@@ -179,6 +213,8 @@ impl Desktop {
             frame.look = egui::vec2(v.x, v.y * if pad.invert_y { -1. } else { 1. });
             self.turn(frame.look);
         } else {
+            #[cfg(feature = "interaction-trace")]
+            crate::interaction::look(frame.look.x);
             self.look_around(frame.look);
         }
         if let Some(slot) = frame.slot {
@@ -196,10 +232,10 @@ impl Desktop {
     }
 
     fn inventory_key(&mut self, ctx: &egui::Context, inventory: bool) {
-        let open = !matches!(self.explorer.station, Station::Closed);
+        let open = self.window_open();
         if !open {
             self.palette.typing = false;
-            if input::locked(&self.explorer) {
+            if self.controls_locked() {
                 return;
             }
         }
@@ -232,8 +268,7 @@ impl Desktop {
                 // canvas in one pass. Discard stale gestures, but keep playing.
                 !i.focused
                     || lost_pointer()
-                    || (input::just_pressed(i, Key::Escape)
-                        && matches!(self.explorer.station, Station::Closed))
+                    || (input::just_pressed(i, Key::Escape) && !self.window_open())
             })
     }
 
@@ -241,6 +276,7 @@ impl Desktop {
         self.life.control_horse(&self.explorer, &self.player, None);
         if let Some(driver) = &mut self.embedded {
             driver.suspend();
+            self.remote.cancel_local(&mut self.world);
         }
         self.menu = Menu::Paused;
         self.previous_feet = None;

@@ -11,11 +11,12 @@ const announcements = document.getElementById('game-activity')
 const title = new Audio('/copper-lake.mp3')
 title.loop = true
 title.volume = 0
-let audio, ambient, mix, active = false, musicLevel = 0, titleLevel = 0
+let pendingAudio, audio, ambient, mix, active = false, musicLevel = 0, titleLevel = 0
 function unlock() {
   active = true
   if (!audio && window.AudioContext) {
-    audio = new AudioContext()
+    audio = pendingAudio ?? new AudioContext()
+    pendingAudio = undefined
     // Match audio/output.rs. Preserve the quiet part of the mix exactly
     // and bend simultaneous loud events gently below full scale. Leave
     // room for a fourfold overload before the WaveShaper input saturates.
@@ -283,6 +284,17 @@ export function storage_error() {
 
 export async function prepare() {
   await openDatabase()
+  // Opening the output device can take several frames on a desktop.
+  // Do this during startup. Keep playback and resume behind a gesture.
+  // Coarse pointers keep the mobile activation path on pointerup.
+  if (!mobileLayout() && window.AudioContext) {
+    try {
+      pendingAudio = new AudioContext()
+      if (pendingAudio.state === 'running') pendingAudio.suspend().catch(() => {})
+    } catch {
+      // A browser may require a gesture even for construction.
+    }
+  }
   document.addEventListener('pointerlockerror', unavailable)
   document.addEventListener('pointerlockchange', () => {
     fallback = false

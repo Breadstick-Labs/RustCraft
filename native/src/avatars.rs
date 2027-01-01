@@ -47,6 +47,8 @@ use rustcraft_net::Peer;
 pub fn append_peer(vertices: &mut Vec<Vertex>, p: &Peer, layer: u32, stride: f32) {
     if let Some((head, foot)) = p.gesture.bed {
         let sleeping = Peer {
+            session: 0,
+            epoch: 0,
             gesture: Default::default(),
             name: String::new(),
             skin: None,

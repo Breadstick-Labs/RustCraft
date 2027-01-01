@@ -87,7 +87,7 @@ fn preview_path(
         world,
         &mut player,
         actor,
-        &pending.local_strides(),
+        &pending.strides(true),
         |i, _, p, _| path[i + 1] = p.feet,
     )?;
     Some(path)

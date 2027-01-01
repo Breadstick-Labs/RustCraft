@@ -2,9 +2,11 @@
 
 Use the same build for the game, server and any agents. Desktop and browser players share one world and one private invite. The desktop updater replaces only the game client. Update the host and agents separately.
 
-If you see **RustCraft version mismatch**, check the build on both ends. Two previews can both say 1.5.0 while using different game revisions or block palettes. The server rejects an incompatible join before adding the player. Update the older installation and reload any open browser game before trying again.
+If you see **RustCraft version mismatch**, check the build on both ends. Two previews can show the same release label while using different wire revisions or registry mappings. A content mismatch can change what an ID means even when the number of entries stays the same. The server rejects an incompatible join before adding the player. Update the older installation and reload any open browser game before trying again.
 
-[Back up the world](#keep-and-manage-your-world) before switching builds. See [world upgrades and rollback](world-upgrades.md#stopped-server) for offline inspection, dry runs, restore commands and the automatic recovery folder. Preview saves may be incompatible or lack new features. Start a fresh world for the latest terrain and structures.
+For 1.6.0, update the server, desktop game, browser files and text agents together. Wire revision 36 requires matching game definitions. Players can choose different looks and local artwork.
+
+[Back up the world](#keep-and-manage-your-world) before switching builds. See [world upgrades and rollback](world-upgrades.md#stopped-server) for offline inspection, dry runs and the automatic recovery folder. To roll back, keep the upgraded world separate and [restore a pre-upgrade backup](#verify-and-restore-a-private-backup) with the matching server, game and agents. The restored copy loses any play since that backup. Preview saves may be incompatible or lack new features. Start a fresh world for the latest terrain and structures.
 
 Operators can use `/give Pat 383:100` for a [horse](horse-care.md) spawn egg or `/give Pat 514` for netherite horse armor. Replace `Pat` with the player’s name. Try `/give Pat 149` for a stonecutter, `/give Pat 150:1` for a cobblestone wall, `/give Pat 167` for deepslate or `/give Pat 560` for Nether Quartz. When players share a stonecutter, each keeps a separate input. Unused blocks return on closing the menu or disconnecting.
 

@@ -1,4 +1,3 @@
-#[cfg(not(target_arch = "wasm32"))]
 use anyhow::{Result, ensure};
 #[cfg(not(target_arch = "wasm32"))]
 use quinn::{RecvStream, SendStream};
@@ -11,7 +10,8 @@ use tokio::io::AsyncReadExt;
 
 /// Discovery and the join handshake use the same game revision. Bump it for
 /// incompatible changes, even when the preview's release label stays the same.
-/// The palette size guards state IDs. Bits 7 and 31 select native modes only.
+/// The palette size is a quick filter. A separate registry digest checks
+/// mappings, including equal-sized remaps. Bits 7 and 31 are native-only.
 pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 36;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const COMPACT_PROTOCOL: u32 = PROTOCOL | (1 << 7);
@@ -22,6 +22,8 @@ pub const SKIN_BYTES: usize = 64 * 64 * 4;
 /// Per-view budget shared with the client's GPU skin arrays.
 pub const MAX_PEERS: usize = 32;
 pub const MAX_FRAME: usize = 2_000_000;
+/// One codec tag plus a bounded snapshot, after the WebSocket login.
+pub const MAX_WEB_PACKET: usize = MAX_FRAME + 1;
 /// Maximum graphical inputs in flight, and thus in one ordered acknowledgement.
 pub const MAX_ACKNOWLEDGED: u8 = 8;
 pub use rustcraft_survival::travel::Dimension;
@@ -32,6 +34,9 @@ pub enum Edit {
 }
 #[derive(Default, Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Input {
+    /// The scene in which a graphical client sampled the action. Trusted
+    /// synchronous callers may submit directly against the current scene.
+    pub epoch: Option<u64>,
     pub movement: [i8; 2],
     pub jump: bool,
     pub descend: bool,
@@ -44,9 +49,17 @@ pub struct Input {
 }
 
 impl Input {
+    /// A bare placement hint also means Use. An explicit command wins.
+    pub fn is_use(&self) -> bool {
+        use rustcraft_survival::life::Command;
+        matches!(self.command, Some(Command::Use | Command::RepeatUse))
+            || self.command.is_none() && matches!(self.edit, Some(Edit::Place(_)))
+    }
+
     /// Release buttons and movement without changing the camera or selected slot.
     pub(crate) fn released(self) -> Self {
         Self {
+            epoch: self.epoch,
             yaw: self.yaw,
             pitch: self.pitch,
             slot: self.slot,
@@ -60,13 +73,58 @@ impl Input {
 #[derive(Default)]
 pub struct InputBuffer {
     latest: Input,
-    edges: std::collections::VecDeque<(u64, Input, bool)>,
+    edges: std::collections::VecDeque<Edge>,
     sequence: u64,
+    stationary_through: u64,
     pub(crate) applied: u64,
     pub(crate) use_sneak: Option<bool>,
     strides: crate::movement::Strides,
-    tap: Option<[i8; 2]>,
+    tap: Option<Tap>,
     jump: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Edge {
+    sequence: u64,
+    input: Input,
+    pulse: bool,
+    approach: Option<Tap>,
+    // A vertical jump can precede a press without any direction.
+    jump: bool,
+}
+
+impl Edge {
+    fn new(sequence: u64, input: Input, pulse: bool) -> Self {
+        Self {
+            sequence,
+            input,
+            pulse,
+            approach: None,
+            jump: false,
+        }
+    }
+}
+
+// A short step can finish while both the sender and the host are
+// waiting to sample it. Releasing a modifier after stopping must not
+// change the distance of that step.
+#[derive(Clone, Copy)]
+struct Tap {
+    sequence: u64,
+    slot: u8,
+    yaw: f32,
+    pitch: f32,
+    movement: [i8; 2],
+    descend: bool,
+    sprint: bool,
+}
+
+impl Tap {
+    fn apply(self, input: &mut Input) {
+        input.movement = self.movement;
+        input.descend = self.descend;
+        input.sprint = self.sprint;
+    }
 }
 
 impl From<Input> for InputBuffer {
@@ -91,19 +149,60 @@ impl InputBuffer {
         self.enqueue(sample, false);
     }
 
-    /// A blocked sender must deliver each mining transition, even when a
-    /// second press targets the same cell before the next send.
+    /// Preserve the start and interruption of a swing, even if the player
+    /// returns to the same block before the next send.
     pub fn push_remote(&mut self, sample: Input) {
         let transition = match (self.latest.edit, sample.edit) {
             (Some(Edit::Mine(a)), Some(Edit::Mine(b))) => a != b,
             (Some(Edit::Mine(_)), _) => true,
             _ => false,
         };
+        if transition || self.latest.slot != sample.slot {
+            self.shorten_sweep(sample);
+        }
         self.queue(sample, false, transition);
     }
 
-    /// Local sequence numbers never cross the wire. An ordered batch
-    /// acknowledges the last sample it actually covered.
+    // A blocked window can see hundreds of targets or wheel steps between
+    // presses. Keep the first, the switch away and the current aim. Never
+    // cross a release, a tool change during mining or a completed step.
+    fn shorten_sweep(&mut self, sample: Input) {
+        let len = self.edges.len();
+        if len < 3 || sample.command.is_some() {
+            return;
+        }
+        // A held jump can accompany every target. A jump tap pinned
+        // to an action after release must keep that action.
+        let first = &self.edges[len - 3];
+        if first.jump && !sample.jump {
+            return;
+        }
+        let same_sweep = |edge: &Edge| {
+            !edge.pulse
+                && edge.approach.is_none()
+                && edge.jump == first.jump
+                && edge.input.jump == sample.jump
+                && edge.input.command.is_none()
+                && edge.input.epoch == sample.epoch
+                && match (edge.input.edit, sample.edit) {
+                    (Some(Edit::Mine(_)), Some(Edit::Mine(_))) => edge.input.slot == sample.slot,
+                    (None, None) => true,
+                    _ => false,
+                }
+        };
+        if self.edges.iter().rev().take(3).all(same_sweep) {
+            // A B C D becomes A B D. A B C B needs only the newer B.
+            let second = self.edges[len - 2].input;
+            let revisited = match (second.edit, sample.edit) {
+                (Some(Edit::Mine(a)), Some(Edit::Mine(b))) => a == b,
+                _ => second.slot == sample.slot,
+            };
+            self.edges.truncate(len - 1 - usize::from(revisited));
+        }
+    }
+
+    /// Local draws and host requests have independent sequence spaces.
+    /// An ordered batch acknowledges the last sample it actually covered.
     pub fn latest_sequence(&self) -> u64 {
         self.sequence
     }
@@ -114,6 +213,12 @@ impl InputBuffer {
 
     pub fn has_edges(&self) -> bool {
         !self.edges.is_empty()
+    }
+
+    /// A direction pressed and released between samples still owns one step.
+    pub fn has_movement_tap(&self) -> bool {
+        (self.latest.movement == [0, 0] && self.tap.is_some())
+            || self.edges.iter().any(|edge| edge.approach.is_some())
     }
 
     pub(crate) fn control_transition(&self, input: Input) -> bool {
@@ -155,7 +260,7 @@ impl InputBuffer {
             } else {
                 sample
             };
-            self.edges.push_back((self.sequence, edge, pulse));
+            self.edges.push_back(Edge::new(self.sequence, edge, pulse));
         }
         if pulse {
             self.latest = held.released();
@@ -163,8 +268,17 @@ impl InputBuffer {
         }
         // Repeated redraws of a held key are not new taps. Otherwise a
         // release lingers for an extra tick on high refresh rate displays.
-        if held.movement != [0, 0] && held.movement != self.latest.movement {
-            self.tap = Some(held.movement);
+        if held.movement != [0, 0] && (held.movement != self.latest.movement || self.tap.is_some())
+        {
+            self.tap = Some(Tap {
+                sequence: self.sequence,
+                slot: held.slot,
+                yaw: held.yaw,
+                pitch: held.pitch,
+                movement: held.movement,
+                descend: held.descend,
+                sprint: held.sprint,
+            });
         }
         self.jump |= held.jump && !self.latest.jump;
         self.latest = Input {
@@ -181,7 +295,8 @@ impl InputBuffer {
         neutral
     }
 
-    pub(crate) fn reset(&mut self, latest: Input) {
+    /// Clear incompatible edges without reusing any sequence numbers.
+    pub fn reset(&mut self, latest: Input) {
         *self = Self {
             latest,
             sequence: self.sequence,
@@ -190,23 +305,49 @@ impl InputBuffer {
         };
     }
 
+    // A single simulation step can receive several owner draws or host
+    // requests. A stationary press closes its approach before later steps
+    // arrive, just as it does while waiting for a send slot.
+    pub(crate) fn submit(&mut self, input: Input) {
+        self.push_remote(input);
+        if input.movement == [0, 0]
+            && (input.is_use()
+                || matches!(
+                    input.command,
+                    Some(rustcraft_survival::life::Command::Attack)
+                )
+                || matches!(input.edit, Some(Edit::Mine(_))))
+            && self.finish_approach([0, 0], self.jump || input.jump)
+        {
+            self.jump = false;
+        }
+    }
+
+    fn stationary(&self) -> Option<&Edge> {
+        self.edges
+            .front()
+            .filter(|edge| edge.sequence <= self.stationary_through)
+    }
+
     // Both the camera and simulation look at the same next edge. Only
     // sample() advances the queue and acknowledges the input.
     pub(crate) fn preview(&self) -> Input {
-        let (_, mut input, pulse) =
-            self.edges
-                .front()
-                .copied()
-                .unwrap_or((self.sequence, self.latest, false));
-        if !pulse {
-            input.movement = if self.latest.movement == [0, 0] {
-                self.tap.unwrap_or_default()
+        let edge = self.edges.front();
+        let mut input = edge.map_or(self.latest, |edge| edge.input);
+        if !edge.is_some_and(|edge| edge.pulse) {
+            let tap = if let Some(press) = self.stationary() {
+                input.jump = press.jump || (press.input.jump && self.latest.jump);
+                press.approach
             } else {
-                self.latest.movement
+                input.jump = self.jump || self.latest.jump;
+                input.movement = self.latest.movement;
+                self.tap
             };
-            input.jump = self.jump || self.latest.jump;
             input.descend = self.latest.descend;
             input.sprint = self.latest.sprint;
+            if let Some(tap) = tap {
+                tap.apply(&mut input);
+            }
         }
         input
     }
@@ -216,27 +357,45 @@ impl InputBuffer {
     pub(crate) fn record_strides(&mut self, count: usize) {
         for i in 0..count {
             if self.strides[i].is_none() {
-                self.strides[i] = Some(self.local_controls());
-                self.tap = None;
-                self.jump = false;
+                self.strides[i] = Some(self.stride_controls());
+                if let Some(press) = self.edges.front_mut()
+                    && press.sequence <= self.stationary_through
+                {
+                    press.approach = None;
+                    press.jump = false;
+                } else {
+                    self.tap = None;
+                    self.jump = false;
+                }
             }
         }
     }
 
-    // An older queued action still needs its own ray. Walking and looking
-    // around continue in the direction of the live camera.
-    fn local_controls(&self) -> crate::movement::Controls {
+    // A held key follows the live camera. A completed step belongs
+    // to the heading at release, even if the player has since turned.
+    fn completed_tap(&self) -> Option<Tap> {
+        if let Some(press) = self.stationary() {
+            return press.approach;
+        }
+        self.tap.filter(|_| {
+            self.latest.movement == [0, 0] && !self.edges.front().is_some_and(|edge| edge.pulse)
+        })
+    }
+
+    fn stride_controls(&self) -> crate::movement::Controls {
         Input {
-            yaw: self.latest.yaw,
+            yaw: self.completed_tap().map_or(self.latest.yaw, |tap| tap.yaw),
             ..self.preview()
         }
         .into()
     }
 
-    pub(crate) fn local_strides(&self) -> crate::movement::Strides {
+    pub(crate) fn strides(&self, local: bool) -> crate::movement::Strides {
         let mut strides = self.strides;
-        if !self.edges.is_empty() {
-            let controls = self.local_controls();
+        // A later action keeps its own ray. Do not overwrite a stride
+        // that the local owner has already seen.
+        if self.completed_tap().is_some() || (local && !self.edges.is_empty()) {
+            let controls = self.stride_controls();
             for stride in &mut strides {
                 stride.get_or_insert(controls);
             }
@@ -252,10 +411,122 @@ impl InputBuffer {
         }
     }
 
+    /// Pin a finished step and its jump to the first applicable action.
+    /// Only an actual press can close the approach. In particular, another
+    /// frame of held mining must not consume a step or postpone a release.
+    /// A true result means the sender can queue through this sequence and
+    /// the next live sample no longer needs to carry the pending jump.
+    pub fn finish_approach(&mut self, last_sent: [i8; 2], jump: bool) -> bool {
+        if !self.edges.back().is_some_and(|edge| {
+            edge.sequence == self.sequence
+                && (edge.input.command.is_some() || edge.input.edit.is_some())
+        }) {
+            return false;
+        }
+        // When all strides are on screen, the front press cannot carry a
+        // late tap. A second queued press still has its own tick to move.
+        let shown = usize::from(self.strides[2].is_some());
+        if self.edges.len() == shown {
+            return false;
+        }
+        let last_stationary = std::mem::replace(&mut self.stationary_through, self.sequence);
+        let tap = self
+            .tap
+            .take()
+            .filter(|tap| tap.movement != last_sent || self.applied < last_stationary);
+        // A jump alone can ride an unsent slot selection, but never an
+        // older press. Close the action even when both feet stayed still.
+        if (tap.is_some() || jump)
+            && let Some(edge) = self.edges.iter_mut().skip(shown).find(|edge| match tap {
+                Some(step) => edge.sequence >= step.sequence,
+                None => {
+                    edge.sequence > last_stationary
+                        && (edge.sequence == self.sequence
+                            || (edge.input.command.is_none() && edge.input.edit.is_none()))
+                }
+            })
+        {
+            edge.approach = tap;
+            edge.jump = jump;
+        }
+        true
+    }
+
+    /// A menu cancels unsent movement without discarding a click or slot.
+    pub fn cancel_tap(&mut self) {
+        self.tap = None;
+        for edge in &mut self.edges {
+            edge.approach = None;
+            edge.jump = false;
+        }
+    }
+
+    /// Send one queued action as of a stationary press. The sequence limit
+    /// includes any earlier slot changes. Leave newer taps and controls
+    /// untouched for the next packet.
+    pub fn take_stationary(&mut self) -> Option<Input> {
+        let first = self.edges.front_mut()?;
+        if first.sequence > self.stationary_through {
+            return None;
+        }
+        if let Some(tap) = first.approach
+            && tap.sequence < first.sequence
+            && (tap.yaw != first.input.yaw || tap.descend != first.input.descend)
+        {
+            // The press still owns its original sequence and stance.
+            first.approach = None;
+            self.applied = tap.sequence;
+            let mut step = Input {
+                slot: tap.slot,
+                jump: std::mem::take(&mut first.jump),
+                yaw: tap.yaw,
+                pitch: tap.pitch,
+                ..first.input.released()
+            };
+            tap.apply(&mut step);
+            return Some(step);
+        }
+        let edge = self.edges.pop_front()?;
+        self.applied = edge.sequence;
+        let mut sample = Input {
+            movement: [0, 0],
+            jump: edge.jump,
+            ..edge.input
+        };
+        if let Some(tap) = edge.approach {
+            // Matching heading and stance fit in a single packet.
+            tap.apply(&mut sample);
+        } else if sample.edit.is_none()
+            && sample.command.is_none()
+            && let Some(next) = self.edges.front_mut()
+            && let Some(tap) = next.approach
+            && tap.sequence < next.sequence
+        {
+            // Coalesce an earlier slot selection with a movement-only
+            // sample. Never fold the motion of a later action into it.
+            next.approach = None;
+            self.applied = tap.sequence;
+            sample.jump |= std::mem::take(&mut next.jump);
+            sample.yaw = tap.yaw;
+            sample.pitch = tap.pitch;
+            tap.apply(&mut sample);
+        }
+        Some(sample)
+    }
+
     /// A client sends one stance per packet, so send the stance of the
     /// queued Use with its aim. The next sample resumes live controls.
     pub fn sample(&mut self) -> Input {
+        let step = self.completed_tap();
+        let held = self.edges.is_empty();
         let mut input = self.sample_for_tick();
+        // A held target has no new press to aim. Keep the step's heading
+        // until the stop restores the current camera.
+        if let Some(step) = step
+            && (held || (input.command.is_none() && input.edit.is_none()))
+        {
+            input.yaw = step.yaw;
+        }
         if let Some(sneak) = self.use_sneak {
             input.descend = sneak;
         }
@@ -263,21 +534,18 @@ impl InputBuffer {
     }
 
     pub(crate) fn sample_for_tick(&mut self) -> Input {
-        use rustcraft_survival::life::Command;
         let input = self.preview();
-        let (sequence, edge, pulse) =
-            self.edges
-                .pop_front()
-                .unwrap_or((self.sequence, self.latest, false));
-        self.applied = sequence;
-        // A queued Use owns the stance for its ray. Movement still follows
-        // the most recent controls, including a later release of Sneak.
-        self.use_sneak = (matches!(edge.command, Some(Command::Use | Command::RepeatUse))
-            || edge.command.is_none() && matches!(edge.edit, Some(Edit::Place(_))))
-        .then_some(edge.descend);
+        let edge = self
+            .edges
+            .pop_front()
+            .unwrap_or_else(|| Edge::new(self.sequence, self.latest, false));
+        self.applied = edge.sequence;
+        // The ray belongs to the Use press, even if this step came from
+        // an earlier tap with a different stance.
+        self.use_sneak = edge.input.is_use().then_some(edge.input.descend);
         // If all three strides were already shown, a late tap must
         // survive into the next tick instead of being silently discarded.
-        if !pulse && self.strides[2].is_none() {
+        if !edge.pulse && edge.sequence > self.stationary_through && self.strides[2].is_none() {
             self.tap = None;
             self.jump = false;
         }
@@ -305,7 +573,9 @@ pub struct Hello {
     pub name: String,
     pub key: [u8; 32],
     pub signature: Vec<u8>,
-    pub ticket: Vec<u8>,
+    /// Length-prefixed in the former directory ticket slot, so both sides
+    /// can still decode an incompatible hello and report a version error.
+    pub registry: Vec<u8>,
     pub code: String,
     pub skin: Vec<u8>,
 }
@@ -333,6 +603,11 @@ impl Welcome {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Peer {
+    /// Stable while a player remains connected. Zero is reserved for
+    /// local previews and never sent for a remote player.
+    pub session: u64,
+    /// Changes on discontinuities, including short teleports.
+    pub epoch: u64,
     pub gesture: rustcraft_survival::life::Gesture,
     pub armor: [u16; 4],
     pub held: Option<rustcraft_survival::Stack>,
@@ -394,11 +669,29 @@ pub struct Patch {
     pub cells: Vec<(u32, u16)>,
 }
 
+/// The last control sample the simulation actually processed. The connection
+/// numbers requests from one, independently of render frames and player IDs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Resolution {
+    pub through: u64,
+    pub sampled_at: u64,
+    pub epoch: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditReceipt {
+    pub sequence: u64,
+    pub tick: u64,
+    pub state: u16,
+    pub cell: [i32; 3],
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Frame {
     /// Number of consecutive requests covered since the preceding frame.
     /// Each connection starts with an empty window at Welcome.
     pub acknowledged: u8,
+    pub resolved: Resolution,
     pub collections: Vec<rustcraft_survival::life::Collection>,
     pub leads: Vec<rustcraft_survival::life::LeadView>,
     pub cages: Vec<rustcraft_survival::life::CageView>,
@@ -410,12 +703,13 @@ pub struct Frame {
     pub interaction: rustcraft_survival::life::Interaction,
     pub mining_cell: Option<[i32; 3]>,
     /// These transient fields are absent from checkpoints.
-    pub grounded: bool,
+    pub motion: rustcraft_voxel::player::Kinematics,
     pub mining_delay: u8,
-    /// Most recent accepted placement by this client (simulation tick, block state).
-    pub placement: Option<(u64, u16)>,
-    /// The same owner receipt includes the actual destination, never just a hint.
-    pub placement_cell: Option<[i32; 3]>,
+    /// A recent owner cue can outlive the action that caused it. Only a
+    /// sequence match can confirm a pending edit.
+    pub placement: Option<EditReceipt>,
+    /// Owner-only removal. The state is the block before the edit.
+    pub mined: Option<EditReceipt>,
     /// Owner-only, oldest first, at most one per tick during SOUND_WINDOW.
     pub field_actions: Vec<(u64, rustcraft_survival::life::FieldAction)>,
     pub furnishings: rustcraft_survival::furnishings::Furnishings,
@@ -460,6 +754,13 @@ pub struct Scene {
 }
 
 impl Frame {
+    /// A denied place has no matching result, even if a previous click
+    /// succeeded at the very same cell with the same material.
+    pub fn placed(&self) -> Option<EditReceipt> {
+        self.placement
+            .filter(|p| p.sequence == self.resolved.through)
+    }
+
     /// Borrow the host's view for the duration of the write. The receiver
     /// checks ordered map entries before converting them to local state.
     #[cfg(any(test, not(target_arch = "wasm32")))]
@@ -485,9 +786,30 @@ impl Frame {
         frame.leads.truncate(Life::VIEW_LIMIT);
         frame.explorer.journey.home_emeralds = scene.home_emeralds;
         if !(1..=MAX_ACKNOWLEDGED).contains(&frame.acknowledged)
+            || frame.resolved.sampled_at > frame.tick
+            || frame
+                .placement
+                .zip(frame.mined)
+                .is_some_and(|(placed, mined)| placed.sequence == mined.sequence)
+            || [frame.placement, frame.mined]
+                .into_iter()
+                .flatten()
+                .any(|p| {
+                    p.sequence == 0
+                        || p.sequence > frame.resolved.through
+                        || p.tick > frame.simulation_clock
+                        || !(frame.generator.min_y()..frame.generator.max_y()).contains(&p.cell[1])
+                        || p.cell[0].unsigned_abs().max(p.cell[2].unsigned_abs()) > 16_001_000
+                        || rustcraft_voxel::Block::from_state_id(p.state)
+                            .is_none_or(|b| b == rustcraft_voxel::Block::Air)
+                })
             || !frame.player.valid()
             || frame.peers.len() > MAX_PEERS
-            || !frame.peers.iter().all(Peer::valid)
+            || frame.peers.iter().enumerate().any(|(i, peer)| {
+                peer.session == 0
+                    || !peer.valid()
+                    || frame.peers[..i].iter().any(|p| p.session == peer.session)
+            })
             || frame.explorer.journey.emerald_market(frame.generator) != scene.home_emeralds
             || !rustcraft_survival::life::CageView::valid(&frame.cages)
             || !frame.village.valid()
@@ -560,7 +882,12 @@ impl Frame {
         }
         frame.explorer.gear.visible_frost(frame.elixirs.frost);
         frame.explorer.visible_blindness(frame.elixirs.blindness);
-        frame.player.reconcile_launch(frame.elixirs.launch);
+        if !frame
+            .player
+            .restore_kinematics(frame.motion, frame.elixirs.launch)
+        {
+            return None;
+        }
         Life::refresh_deck(&mut frame.player, &frame.entities);
         frame.validate_station()?;
         if !frame
@@ -712,7 +1039,6 @@ pub(crate) async fn read_packet<T: DeserializeOwned>(
     Ok(value)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod compact;
 
 /// Use a separate signing domain from the QUIC session exporter. Never sign

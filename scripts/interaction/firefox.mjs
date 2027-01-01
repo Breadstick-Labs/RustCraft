@@ -1,8 +1,9 @@
-// Run the real WebGPU player from loopback with a fresh Firefox profile.
-import { firefox } from '../../site/node_modules/playwright/index.mjs'
+// Run the real WebGPU player from loopback with a fresh browser profile.
+import { chromium, firefox } from '../../site/node_modules/playwright/index.mjs'
 import { createServer } from 'node:http'
 import { readFile, writeFile } from 'node:fs/promises'
 import { resolve, extname } from 'node:path'
+import { delayMessages, observeGameplay } from './messages.mjs'
 
 const [address, out] = process.argv.slice(2)
 function setting(name, fallback, min, max) {
@@ -13,10 +14,18 @@ function setting(name, fallback, min, max) {
 }
 const count = process.env.TRACE_VERIFY ? 1 : setting('TRACE_COUNT', 12, 1, 12)
 const halfway = Math.floor(count / 2)
-const delay = setting('TRACE_DELAY_MS', 0, 0, 500)
+const rtt = setting('TRACE_RTT_MS', 0, 0, 500)
+if (rtt && process.env.TRACE_DELAY_MS)
+  throw Error('Choose simulated round trip or outbound delay, not both')
+const delay = rtt ? rtt / 2 : setting('TRACE_DELAY_MS', 0, 0, 500)
 const jitter = setting('TRACE_JITTER_MS', 0, 0, 500)
 const hold = setting('TRACE_HOLD_MS', process.env.TRACE_JITTER ? 105 : 0, 0, 200)
-if ((delay || jitter || hold) && !process.env.TRACE_PHYSICAL)
+const turn = setting('TRACE_TURN_HOLD_MS', 0, 0, 200)
+if (turn && (turn < 100 || !rtt || !process.env.TRACE_REVERSE || process.env.TRACE_BRIDGE))
+  throw Error('Use a 100–200 ms turn hold with TRACE_REVERSE=1 and TRACE_RTT_MS')
+if (process.env.TRACE_BRIDGE && (delay !== rtt / 2 || jitter || hold || rtt > 150))
+  throw Error('Use only TRACE_RTT_MS (0–150) for the bridge')
+if ((delay || jitter || hold) && !process.env.TRACE_PHYSICAL && !process.env.TRACE_BRIDGE)
   throw Error('Use TRACE_PHYSICAL=1 for controlled network trials')
 if (hold && (!halfway || hold < 100))
   throw Error('Hold 100–200 ms between at least two iterations')
@@ -66,11 +75,31 @@ const server = createServer(async (req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r))
 let browser
 try {
-  browser = await firefox.launch({
-    headless: false,
-    firefoxUserPrefs: { 'dom.webgpu.enabled': true },
-  })
+  browser = process.env.TRACE_CHROMIUM
+    ? await chromium.launch({
+        ...(process.platform === 'darwin' ? { channel: 'chromium' } : {}),
+        args: [
+          '--enable-unsafe-webgpu',
+          ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []),
+        ],
+      })
+    : await firefox.launch({
+        headless: false,
+        firefoxUserPrefs: { 'dom.webgpu.enabled': true },
+      })
+  if (process.env.TRACE_BRIDGE) {
+    const { bridge } = await import('./bridge.mjs')
+    const url = 'http://127.0.0.1:' + server.address().port + '/play/index.html'
+    await bridge(browser, url, address, out, process.env.TRACE_BRIDGE, rtt)
+  } else await measure(browser)
+} finally {
+  await browser?.close()
+  server.close()
+}
+
+async function measure(browser) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+  const traffic = observeGameplay(page)
   page.on('pageerror', (e) => console.error(e.message.slice(0, 300)))
   page.on('console', (e) => {
     if (e.type() === 'error') console.error(e.text().slice(0, 300))
@@ -79,6 +108,35 @@ try {
     (addr) => localStorage.setItem('rustcraft/trace-server', addr),
     address,
   )
+  if (process.env.TRACE_ACTIVATION)
+    await page.addInitScript(() => {
+      window.activation = {}
+      for (const [object, name] of [
+        [window, 'AudioContext'],
+        [Element.prototype, 'requestPointerLock'],
+      ]) {
+        if (!object[name]) continue
+        const before = (action) => {
+          const at = performance.now()
+          try {
+            return action()
+          } finally {
+            window.activation[name] ??= performance.now() - at
+          }
+        }
+        object[name] = new Proxy(object[name], {
+          construct: (...args) => {
+            const context = before(() => Reflect.construct(...args))
+            const states = (window.activation.states = [context.state])
+            context.addEventListener('statechange', () => {
+              if (states.length < 8) states.push(context.state)
+            })
+            return context
+          },
+          apply: (...args) => before(() => Reflect.apply(...args)),
+        })
+      }
+    })
   if (process.env.TRACE_PHYSICAL)
     await page.addInitScript(() => {
       localStorage.setItem('rustcraft/trace-physical', '1')
@@ -96,60 +154,24 @@ try {
       })
     })
   if (delay || jitter || hold)
-    await page.addInitScript(({ delay, jitter, hold }) => {
-      // Outbound only. Preserve message order even when a later delay is shorter.
-      const send = WebSocket.prototype.send
-      const queue = []
-      let seq = -1, pause = 0
-      window.injected = []
-      window.holdOnce = () => {
-        window.holdTimes = [performance.now()]
-      }
-      function drain() {
-        while (queue.length) {
-          const [socket, bytes, start, due] = queue[0]
-          const now = performance.now()
-          if (due > now) {
-            setTimeout(drain, Math.ceil(due - now))
-            return
-          }
-          if (pause) {
-            window.holdTimes.push(now, queue.length)
-            pause = 0
-          }
-          send.call(socket, bytes)
-          window.injected.push(Math.round((now - start) * 1000))
-          queue.shift()
-        }
-      }
-      WebSocket.prototype.send = function (payload) {
-        // First send is the login proof. Never retain it or delay the handshake.
-        if (++seq === 0) return send.call(this, payload)
-        const now = performance.now()
-        if (window.holdTimes?.length === 1) {
-          window.holdTimes.push(now)
-          pause = now + hold
-        }
-        if (!delay && !jitter && !pause && !queue.length) {
-          window.injected.push(0)
-          return send.call(this, payload)
-        }
-        if (queue.length >= 64) throw Error('Delay probe overrun')
-        const extra = jitter * ((seq * 47 + 17) % 101) / 100
-        // Rust can reuse the wasm buffer as soon as this function returns.
-        queue.push([this, payload.slice(), now, Math.max(pause, now + delay + extra)])
-        if (queue.length === 1) drain()
-      }
-    }, { delay, jitter, hold })
+    await page.addInitScript(delayMessages, { delay, jitter, hold, rtt, turn })
   await page.goto(
     'http://127.0.0.1:' + server.address().port + '/play/index.html',
   )
   console.log(
-    'Firefox',
+    browser.browserType().name(),
     browser.version(),
     await page.evaluate(async () => {
       const a = await navigator.gpu?.requestAdapter()
-      return [a?.info?.description, !!a]
+      // Some browsers return an empty adapter description. Keep the
+      // reported vendor and fallback status alongside the launch flags.
+      return {
+        available: !!a,
+        description: a?.info?.description,
+        vendor: a?.info?.vendor,
+        architecture: a?.info?.architecture,
+        fallback: a?.info?.isFallbackAdapter,
+      }
     }),
   )
   await page.waitForFunction(
@@ -287,6 +309,44 @@ try {
     }
     await capture('removed')
     for (let i = 0; i < count; i++) {
+      if (process.env.TRACE_REVERSE && i === halfway) {
+        // Exercise fresh starts, immediate reversals, short taps and releases
+        // after every aimed edit. Keep the fixture facing north throughout.
+        for (const ms of [205, 156, 34]) {
+          const held = turn && ms === 34
+          if (held) {
+            await page.evaluate(() => { window.turnHold = {} })
+            await page.waitForFunction(
+              () => window.turnHold.start !== undefined, null, { timeout: 3000 },
+            )
+          }
+          for (const key of ['w', 's']) {
+            await page.keyboard.down(key)
+            await page.waitForTimeout(ms)
+            await page.keyboard.up(key)
+          }
+          // Both presses and releases must fit strictly within the
+          // additional reply hold. Count only views actually due.
+          const up = held && await page.evaluate(() => performance.now())
+          await page.waitForTimeout(770)
+          if (held) {
+            const { start, end, replies, delivered } = await page.evaluate(() => window.turnHold)
+            if (!(start < up && up < end && end >= start + turn && replies > 1))
+              throw Error('The tap or reply burst missed its window')
+            await writeFile(out + '.turn.json', JSON.stringify({
+              delay_ms: end - start, released_ms: up - start, replies, delivered,
+            }), { flag: 'wx' })
+          }
+        }
+        for (const [key, held, rest] of [
+          ['Space', 54, 610], ['ArrowRight', 88, 130], ['ArrowLeft', 88, 540],
+        ]) {
+          await page.keyboard.down(key)
+          await page.waitForTimeout(held)
+          await page.keyboard.up(key)
+          await page.waitForTimeout(rest)
+        }
+      }
       if (process.env.TRACE_WALK && i === halfway) {
         // A short walk on the fixture after all aimed edits. Compare E before and after.
         for (let step = 0; step < 3; step++) {
@@ -308,6 +368,8 @@ try {
       await writeFile(
         out + '.path.json',
         JSON.stringify({
+          simulated_rtt_ms: rtt,
+          inbound_us: await page.evaluate(() => window.received),
           delay_ms: delay,
           jitter_ms: jitter,
           hold_ms: hold,
@@ -330,11 +392,13 @@ try {
     await page.waitForFunction(() => !!window.rustcraftTrace, null, {
       timeout: process.env.TRACE_PHYSICAL ? 4000 : 100000,
     })
-  if (!process.env.TRACE_CHECK)
+  if (!process.env.TRACE_CHECK) {
     await writeFile(out, await page.evaluate(() => window.rustcraftTrace), {
       flag: 'wx',
     })
-} finally {
-  await browser?.close()
-  server.close()
+    if (process.env.TRACE_ACTIVATION)
+      await writeFile(out + '.activation.json',
+        JSON.stringify(await page.evaluate(() => window.activation)), { flag: 'wx' })
+    await writeFile(out + '.traffic.json', JSON.stringify(traffic), { flag: 'wx' })
+  }
 }

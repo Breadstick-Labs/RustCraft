@@ -241,3 +241,99 @@ fn scene_rejects_zero_and_out_of_window_acknowledgements() -> Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn a_fresh_reversal_gets_two_steps_then_the_release_stays_still() -> Result<()> {
+    let (state, session, mut baseline, _dir) = world()?;
+    let (ticks, mut tick) = watch::channel(0);
+    let (tx, rx) = mpsc::channel(8);
+    let mut inputs = Inputs::new(rx);
+    let start = state
+        .game
+        .try_read()?
+        .realm
+        .frame(&ID, &mut baseline)?
+        .player
+        .feet;
+    for direction in [1, -1] {
+        tx.try_send(controls(Input {
+            movement: [0, direction],
+            ..Default::default()
+        }))
+        .unwrap();
+    }
+    for (step, acknowledgements) in [1, 2, 1].into_iter().enumerate() {
+        if step == 2 {
+            tx.try_send(controls(Input::default())).unwrap();
+        }
+        inputs.begin().await?;
+        let mut reply = std::pin::pin!(exchange(
+            &state,
+            ID,
+            &session,
+            &mut tick,
+            &mut baseline,
+            &mut inputs
+        ));
+        let cx = &mut Context::from_waker(Waker::noop());
+        assert!(reply.as_mut().poll(cx).is_pending());
+        if step == 0 {
+            // Release while the first host tick is still delayed. The
+            // retained turn gets exactly one stride before the stop.
+            tx.try_send(controls(Input::default())).unwrap();
+            assert!(reply.as_mut().poll(cx).is_pending());
+        }
+        state.game.try_write()?.realm.step();
+        ticks.send_replace(step as u64 + 1);
+        let frame = reply.await?;
+        assert_eq!(frame.acknowledged, acknowledgements);
+        if step == 0 {
+            assert!(frame.player.feet[2] < start[2]);
+        } else {
+            assert!((frame.player.feet[2] - start[2]).abs() < 0.0001);
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn late_neutral_or_click_in_a_turn_backlog_never_waits_for_a_stale_stride() -> Result<()> {
+    for click in [false, true] {
+        let mut sim = Simulation::new(12, Generator::CURRENT, Mode::Survival)?;
+        sim.join(ID, "Player".into(), 4)?;
+        let (tx, rx) = mpsc::channel(8);
+        let mut inputs = Inputs::new(rx);
+        let moving = |z| Input {
+            movement: [0, z],
+            ..Default::default()
+        };
+        tx.try_send(controls(moving(1))).unwrap();
+        if click {
+            tx.try_send(controls(Input {
+                command: Some(Command::Inventory),
+                ..moving(-1)
+            }))
+            .unwrap();
+        } else {
+            for z in [-1, 1, -1, 0] {
+                tx.try_send(controls(moving(z))).unwrap();
+            }
+        }
+        inputs.begin().await?;
+        inputs.drain(&sim, &ID)?;
+        assert_eq!(inputs.count, if click { 2 } else { 5 });
+        assert!(inputs.next.is_none());
+        let first = sim.advance();
+        assert_eq!(first.actions.len(), usize::from(click));
+        tx.try_send(controls(Input::default())).unwrap();
+        inputs.begin().await?;
+        inputs.drain(&sim, &ID)?;
+        let second = sim.advance();
+        assert!(second.actions.is_empty());
+        assert_eq!(
+            second.players[0].player.feet[2],
+            first.players[0].player.feet[2]
+        );
+    }
+    Ok(())
+}

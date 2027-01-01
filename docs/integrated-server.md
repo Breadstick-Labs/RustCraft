@@ -54,6 +54,10 @@ of the three 60 Hz steps begins. Once a frame has shown part of a step,
 a new direction or release applies to the next step. The camera follows
 the same path the server will commit, including turns within a tick.
 Actions retain their original aim and execute once on the 20 Hz clock.
+A draw can already show the first mining crack, a personal pack opening
+or a simple cube. The owner strips speculative terrain before the next tick.
+All participants step against the same committed world. A successful cube
+stays visible over the old mesh until its replacement reaches the renderer.
 
 The first share checks the backup before opening admission. If the
 interface disappears or a save fails, sharing closes. Check the error
@@ -62,9 +66,17 @@ save. Keep the guest's local player key to preserve their identity across
 renames and reconnects. Never publish an invitation or private key.
 
 Host Game and remote players render received frames. Their HUD, lighting,
-inventory views and camera interpolation use that data. A remote menu
-cannot pause the server. Native QUIC and browser WebSocket clients must
-match the [wire revision and block palette](../multiplayer/src/wire.rs).
+inventory views and camera interpolation use that data. The client can
+preview movement and simple placements before the host responds. Only a
+simulated input and a matching placement result can confirm the edit.
+[Prediction and recovery](multiplayer-interactions.md) describes the data
+each step uses and how a new session resets it. A remote menu cannot pause
+the server. Native QUIC and browser WebSocket clients must
+match the [wire revision](../multiplayer/src/wire.rs) and
+[registry fingerprint](../survival/src/registry.rs). LAN discovery filters
+incompatible games. Direct joins report a mismatch before creating a player.
+The registry fingerprint identifies game definitions and is separate from
+the host certificate fingerprint.
 The per-view limit of 32 visible peers is separate from the server's
 configurable capacity of up to 1,024 players.
 

@@ -21,6 +21,8 @@ pub struct LocalEffects {
     pub changed_cells: Vec<[i32; 3]>,
     pub shelf_bounce: Option<bool>,
     pub owner_hit: Option<([i32; 3], rustcraft_voxel::Block)>,
+    pub owner_resolution: Resolution,
+    pub owner_placement: Option<crate::wire::EditReceipt>,
 }
 pub struct PlayerView {
     pub id: Id,
@@ -107,6 +109,14 @@ impl<S> Simulation<S> {
             |action| tick.actions.push(action),
         );
         tick.tick = self.tick;
+        if streamed.is_some()
+            && let Some(owner) = self.online.get(&session::OWNER)
+        {
+            tick.effects.owner_resolution = owner.resolved;
+            tick.effects.owner_placement = owner
+                .placement
+                .filter(|p| p.sequence == owner.resolved.through);
+        }
         tick.changes.sort_unstable();
         tick.changes.dedup();
         tick.players = self
@@ -153,12 +163,15 @@ impl<S> Simulation<S> {
             );
             for (&id, p) in self.online.iter_mut().filter(|(id, _)| ids.contains(*id)) {
                 let inbox = p.inbox.get_mut().expect("player inbox");
-                let mut strides = if local.is_some() && id == session::OWNER {
-                    inbox.pending.local_strides()
-                } else {
-                    Default::default()
-                };
+                let mut strides = inbox
+                    .pending
+                    .strides(local.is_some() && id == session::OWNER);
                 p.input = inbox.pending.sample_for_tick();
+                if p.resolved.through != inbox.pending.applied {
+                    p.blocking = None;
+                    p.resolved.through = inbox.pending.applied;
+                    p.resolved.sampled_at = self.tick;
+                }
                 // Expire held controls, but keep simulating gravity between requests.
                 if self.tick.saturating_sub(inbox.input_at) > 5 {
                     p.input = p.input.released();
@@ -255,14 +268,7 @@ impl<S> Simulation<S> {
                 layer
                     .life
                     .tick_avatar_for_action(&mut layer.world, actor, &mut p.player, moving);
-                let mut view = p.player;
-                if let Some(sneak) = inbox.pending.use_sneak
-                    && actor.station == Station::Closed
-                    && actor.mount.is_none()
-                    && !actor.flying
-                {
-                    view.sneaking = sneak;
-                }
+                let view = actor.action_view(p.player, inbox.pending.use_sneak);
                 let target = rustcraft_survival::placement::target(
                     &mut layer.world,
                     &actor.aiming_player(&view),
@@ -299,6 +305,15 @@ impl<S> Simulation<S> {
                         || actor.pack.items.belt[p.player.slot]
                             .and_then(rustcraft_survival::placement::block)
                             .is_some());
+                if stale
+                    && let (Some(Edit::Place(cell)), Some((surface, _))) = (edit, hit)
+                    && cell == surface
+                {
+                    // The ray hit the requested cube itself. Send its real
+                    // state with the rejection, even behind dense columns.
+                    // A hint alone cannot select the priority patch.
+                    p.blocking = Some(surface);
+                }
                 let cmd = p
                     .input
                     .command
@@ -344,15 +359,37 @@ impl<S> Simulation<S> {
                     });
                     p.field_actions.push((now, action));
                 }
+                if let Some((cell, block)) = outcome.mined {
+                    if let Some((_, effects)) = &mut local
+                        && id == session::OWNER
+                    {
+                        effects.owner_hit = Some((cell, block));
+                    }
+                    // Ice has its own field cue. Never emit two bursts.
+                    if outcome.field_action.is_none() {
+                        p.mined = Some(crate::wire::EditReceipt {
+                            sequence: inbox.pending.applied,
+                            tick: layer.life.time,
+                            state: block.state_id(),
+                            cell,
+                        });
+                    }
+                }
                 if let Some(pos) = outcome.changed {
-                    if outcome.field_action.is_none()
+                    if outcome.mined.is_none()
+                        && outcome.field_action.is_none()
                         && matches!(cmd, Some(Command::Use | Command::RepeatUse))
                         && target.is_some_and(|t| t.destination == pos)
                         && !actor.interaction.sounded_use(layer.life.time)
                     {
                         let block = layer.world.get(pos[0], pos[1], pos[2]);
                         if block != rustcraft_voxel::Block::Air {
-                            p.placement = Some((layer.life.time, block.state_id(), pos));
+                            p.placement = Some(crate::wire::EditReceipt {
+                                sequence: inbox.pending.applied,
+                                tick: layer.life.time,
+                                state: block.state_id(),
+                                cell: pos,
+                            });
                         }
                     }
                     change(Change {
@@ -375,6 +412,10 @@ impl<S> Simulation<S> {
                 if let Some(feet) = outcome.teleport {
                     if matches!(cmd, Some(Command::Respawn)) {
                         p.player = Player::in_world(&layer.world);
+                        p.relocate(feet);
+                    } else if actor.mount.is_none() && !matches!(cmd, Some(Command::Dismount)) {
+                        // A short teleport is just as discontinuous as a
+                        // long one. Following a moving seat is continuous.
                         p.relocate(feet);
                     } else {
                         p.player.relocate(feet);
@@ -472,10 +513,11 @@ impl<S> Simulation<S> {
             );
             for id in ids {
                 let actor = self.explorers.get_mut(id).expect("connected explorer");
-                let player = &mut self.online.get_mut(id).unwrap().player;
+                let connected = self.online.get_mut(id).unwrap();
                 if let Some(feet) = actor.take_wake_position() {
-                    player.relocate(feet);
+                    connected.relocate(feet);
                 }
+                let player = &mut connected.player;
                 // A queued action can use an older slot. Reconcile the displayed
                 // hand after restoring the latest input and spending contact wear.
                 actor.sync_weapon(layer.life.time, player.slot);
@@ -494,6 +536,12 @@ impl<S> Simulation<S> {
                 layer
                     .life
                     .validate_station(&mut layer.world, actor, player.feet);
+                let dead = actor.vitals.health == 0;
+                if connected.mount != actor.mount || connected.dead != dead {
+                    connected.mount = actor.mount;
+                    connected.dead = dead;
+                    connected.reset_inputs();
+                }
             }
             let cells = layer.life.take_changes();
             for &[x, _, z] in &cells {

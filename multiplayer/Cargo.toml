@@ -19,20 +19,20 @@ interaction-arrivals = ["interaction-trace"]
 [dependencies]
 anyhow = "1"
 glam = "0.29"
+postcard = {version = "1", default-features = false, features = ["alloc"]}
+lz4_flex = { version = "0.13", default-features = false, features = ["std", "safe-encode", "safe-decode"] }
 rustcraft-survival = {path = "../survival"}
 rustcraft-voxel = {path = "../voxel"}
 serde = {version = "1", features = ["derive"]}
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 fs2 = "0.4"
-lz4_flex = { version = "0.13", default-features = false, features = ["std", "safe-encode", "safe-decode"] }
 socket2 = "0.6"
 clap = {version = "4", features = ["derive","env"]}
 directories = "6"
 ed25519-dalek = "3"
 rand = "0.8"
 hex = "0.4"
-postcard = {version = "1", default-features = false, features = ["alloc"]}
 quinn = {version = "0.11", default-features = false, features = ["runtime-tokio","rustls-ring"]}
 rcgen = {version = "0.13", default-features = false, features = ["ring","crypto"]}
 rustls = {version = "0.23", default-features = false, features = ["ring","std"]}

@@ -118,12 +118,18 @@ impl Server {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "two real server processes and a full set of reconnecting players"]
 async fn restart_chain() -> Result<()> {
+    use sha2::{Digest, Sha256};
+
     let bin = executable()?;
     let players = Players::settings();
     let count = players.total;
     let root = tempfile::tempdir()?;
     let folder = root.path().join("host");
     let mut realm = open_trial(root.path())?;
+    // This fixture writes the first checkpoint without starting a listener.
+    // Give it the same persistent identity as a new dedicated world.
+    let host = crate::identity::HostKey::open(&folder)?;
+    let expected: [u8; 32] = Sha256::digest(&host.cert).into();
     for i in 0..count {
         let id = crate::identity::player_key(&root.path().join(i.to_string()))?
             .verifying_key()
@@ -137,10 +143,9 @@ async fn restart_chain() -> Result<()> {
 
     let mut responses = Responses::default();
     let mut remaining = Vec::new();
-    let mut pins = Vec::new();
     for ticks in [82, build.ticks as u64 - 82] {
         let (server, listeners) = Server::start(&bin, &folder, players)?;
-        pins.push(listeners.fingerprint);
+        assert_eq!(listeners.fingerprint, expected);
         let clients = connect(root.path(), players, listeners).await?;
         let start = clients[0].1.tick;
         let observers = play(clients, start, ticks, None).await?;
@@ -160,7 +165,6 @@ async fn restart_chain() -> Result<()> {
                 .count(),
         );
     }
-    assert_eq!(pins[0], pins[1]);
     assert!(
         (1..build.work.tnt - 1).contains(&remaining[0]),
         "restart missed the cascade"

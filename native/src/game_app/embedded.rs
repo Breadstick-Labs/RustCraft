@@ -17,18 +17,39 @@ impl Desktop {
         // tick boundary wraps elapsed before the mesh advances.
         let mut elapsed = self.elapsed;
         let steps = ticks(&mut elapsed, dt);
-        let (controls, resume) = self.authoritative_input(frame, steps == 0);
+        let (controls, resume) = self.authoritative_input(&frame, steps == 0);
         self.elapsed = elapsed;
-        let driver = self.embedded.as_mut().unwrap();
-        let mut samples = frame
-            .tap(controls)
-            .into_iter()
-            .chain([controls])
+        let samples = self
+            .ordered_inputs(&frame, controls, frame.tap(controls))
+            .map(|(sample, _)| sample)
             .chain(resume);
-        if let Err(error) = samples.try_for_each(|input| driver.submit(input).map(drop)) {
-            self.error = error.to_string();
-            self.pause(ctx);
-            return;
+        for sample in samples {
+            let sequence = match self.embedded.as_mut().unwrap().submit(sample) {
+                Ok(sequence) => sequence,
+                Err(error) => {
+                    self.error = error.to_string();
+                    self.pause(ctx);
+                    return;
+                }
+            };
+            if let Some(open) = self
+                .remote
+                .pack
+                .intent(&self.explorer, sample.command, sequence)
+            {
+                self.capture(ctx, !open);
+            }
+            self.predict_placement(sample, sequence);
+            // Between ticks, show the first eligible crack and swing. The
+            // next committed step is the source of all later progress.
+            if steps == 0
+                && matches!(
+                    sample.command,
+                    Some(rustcraft_survival::life::Command::Attack)
+                )
+            {
+                self.predict_mining(sample, sequence);
+            }
         }
         for step in 0..steps {
             if step > 0 && self.input.brushing {
@@ -69,7 +90,7 @@ impl Desktop {
             self.wildlife_sounds(&residents);
         }
         let dim = self.explorer.journey.dimension;
-        let before = input::locked(&self.explorer);
+        let before = self.controls_locked();
         let alive = self.explorer.vitals.health > 0;
         let order = crate::audio::stonecutter::Order::active(&self.explorer);
         if self
@@ -190,7 +211,29 @@ impl Desktop {
                 );
             }
         }
+        let reset = self.remote.owner_reset(tick.effects.owner_resolution.epoch);
+        if reset
+            || self
+                .remote
+                .pack
+                .retire(&self.explorer, tick.effects.owner_resolution.through)
+        {
+            self.input.discard_gestures(
+                !reset && self.explorer.station == rustcraft_survival::life::Station::Pack,
+            );
+            self.palette.cancel_drag();
+        }
         self.present_survival(ctx, before, alive, self.player.feet);
+        #[cfg(feature = "interaction-trace")]
+        self.remote.placements.trace_outcome(
+            tick.effects.owner_resolution.through,
+            tick.effects.owner_placement,
+        );
+        self.remote.owner_step(
+            tick.effects.owner_resolution,
+            &mut self.world,
+            &self.explorer,
+        );
     }
 }
 

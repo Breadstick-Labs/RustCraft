@@ -15,7 +15,8 @@ use tokio_rustls::TlsAcceptor;
 use tokio_tungstenite::{
     WebSocketStream, accept_hdr_async_with_config,
     tungstenite::{
-        Message,
+        Error as WebError, Message,
+        error::ProtocolError,
         handshake::server::{Request, Response},
         http,
         protocol::WebSocketConfig,
@@ -178,7 +179,7 @@ impl Link {
     pub(super) async fn read<T: DeserializeOwned>(&mut self, limit: usize) -> Result<T> {
         match self {
             Self::Native(_, _, rx) => wire::receive(rx, limit).await,
-            Self::Web(socket) => web_read(socket, limit).await,
+            Self::Web(socket) => web_read(socket, limit).await?.context(InputClosed),
         }
     }
 
@@ -202,7 +203,9 @@ impl Link {
                 let (send, mut recv) = (*socket).split();
                 let reader = tokio::spawn(async move {
                     while let Ok(slot) = tx.reserve().await {
-                        let request = web_read(&mut recv, 1024).await?;
+                        let Some(request) = web_read(&mut recv, 1024).await? else {
+                            break;
+                        };
                         slot.send(Packet::new(request));
                     }
                     Ok(())
@@ -227,20 +230,32 @@ async fn web_send(
 async fn web_read<T: DeserializeOwned>(
     socket: &mut (impl Stream<Item = tokio_tungstenite::tungstenite::Result<Message>> + Unpin),
     limit: usize,
-) -> Result<T> {
+) -> Result<Option<T>> {
     loop {
         match socket.next().await.context("WebSocket closed")?? {
+            Message::Close(_) => return Ok(None),
             Message::Binary(data) => {
                 ensure!(data.len() <= limit, "Frame too large");
                 let (value, rest) = postcard::take_from_bytes(&data)?;
                 ensure!(rest.is_empty(), "Unexpected trailing frame bytes");
-                return Ok(value);
+                return Ok(Some(value));
             }
             Message::Ping(_) | Message::Pong(_) => continue,
             _ => bail!("Expected a binary game packet"),
         }
     }
 }
+
+#[derive(Debug)]
+pub(super) struct InputClosed;
+
+impl std::fmt::Display for InputClosed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Game stream ended")
+    }
+}
+
+impl std::error::Error for InputClosed {}
 
 pub(super) struct Packet {
     pub request: wire::Request,
@@ -276,12 +291,83 @@ impl Drop for Frames {
 
 impl Frames {
     pub async fn send(&mut self, frame: wire::Frame, compact: bool) -> Result<()> {
-        let scene = frame.scene();
         match &mut self.writer {
-            Writer::Native(_connection, tx) => wire::send_packet(tx, &scene, compact).await,
-            Writer::Web(tx) => web_send(tx, &scene).await,
+            Writer::Native(_connection, tx) => wire::send_packet(tx, &frame.scene(), compact).await,
+            Writer::Web(tx) => {
+                ensure!(!self.reader.is_finished(), InputClosed);
+                tx.send(Message::Binary(frame.web_packet()?.into())).await?;
+                Ok(())
+            }
         }
     }
+
+    // A browser may close while a view is being built. Tungstenite
+    // queues the close reply on read. Only a decoded Close (a clean
+    // reader exit) may turn a closed stream into a normal departure.
+    pub async fn finish(&mut self, result: Result<()>) -> Result<()> {
+        let Writer::Web(tx) = &mut self.writer else {
+            return result;
+        };
+        let Err(error) = result else { return Ok(()) };
+        if !error.is::<InputClosed>()
+            && !matches!(
+                error.downcast_ref::<WebError>(),
+                Some(WebError::Protocol(ProtocolError::SendAfterClosing))
+            )
+        {
+            return Err(error);
+        }
+        (&mut self.reader).await??;
+        tx.flush().await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn browser_close_during_a_view_flushes_the_reply_without_hiding_bad_packets() -> Result<()> {
+    use tokio_tungstenite::tungstenite::protocol::Role;
+    let trial = async {
+        for (message, writing) in [
+            (Message::Close(None), false),
+            (Message::Close(None), true),
+            (Message::Text("bad input".into()), false),
+        ] {
+            let (local, remote) = tokio::io::duplex(4096);
+            let local: Box<dyn BrowserStream> = Box::new(local);
+            let server = WebSocketStream::from_raw_socket(local, Role::Server, None).await;
+            let mut client = WebSocketStream::from_raw_socket(remote, Role::Client, None).await;
+            let (mut frames, mut packets) = Link::Web(Box::new(server)).split();
+            let closing = message.is_close();
+            client.send(message).await?;
+            assert!(packets.recv().await.is_none());
+            let error = if writing {
+                let Writer::Web(tx) = &mut frames.writer else {
+                    unreachable!()
+                };
+                tx.send(Message::Binary(vec![1].into()))
+                    .await
+                    .unwrap_err()
+                    .into()
+            } else {
+                anyhow::Error::new(InputClosed)
+            };
+            let result = frames.finish(Err(error)).await;
+            if closing {
+                result?;
+                assert!(matches!(client.next().await, Some(Ok(Message::Close(_)))));
+            } else {
+                assert!(
+                    result
+                        .unwrap_err()
+                        .to_string()
+                        .contains("binary game packet")
+                );
+            }
+        }
+        anyhow::Ok(())
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(3), trial).await?
 }
 
 #[test]

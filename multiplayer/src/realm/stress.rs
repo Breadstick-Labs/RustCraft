@@ -13,6 +13,7 @@ use std::{
 
 mod builds;
 mod clients;
+mod delivery;
 mod digests;
 use builds::{Build, Scenario};
 
@@ -143,6 +144,8 @@ pub(super) struct Trial {
     build: Build,
     samples: Vec<Duration>,
     wake_delays: Vec<Duration>,
+    ready: Vec<Instant>,
+    phases: Option<Vec<[Instant; 5]>>,
     captures: Vec<Duration>,
     first: Option<Instant>,
     wall: Duration,
@@ -179,7 +182,7 @@ fn draining_clients_compare_with_their_own_last_tick() -> Result<()> {
             .set(4, 119, 4, block);
         let now = Instant::now();
         realm.record_tick(
-            now,
+            [now; 3],
             now - Duration::from_millis(6),
             Some(Duration::from_millis(2)),
         );
@@ -216,10 +219,14 @@ impl Realm {
             *revision = layer.revision;
         }
         self.layers.insert(Dimension::Overworld, layer);
+        let phases = (std::env::var("RUSTCRAFT_STRESS_PHASES").as_deref() == Ok("1"))
+            .then(|| Vec::with_capacity(build.ticks));
         self.trial = Some(Trial {
+            phases,
             build,
             samples: vec![],
             wake_delays: vec![],
+            ready: vec![],
             captures: vec![],
             first: None,
             wall: Duration::ZERO,
@@ -230,13 +237,14 @@ impl Realm {
 
     pub(crate) fn record_tick(
         &mut self,
-        started: Instant,
+        [started, locked, advanced]: [Instant; 3],
         scheduled: Instant,
         capture: Option<Duration>,
     ) {
         let Some(t) = &mut self.trial else { return };
         if t.samples.len() < t.build.ticks {
-            t.samples.push(started.elapsed());
+            let finished = Instant::now();
+            t.samples.push(finished - started);
             t.wake_delays
                 .push(started.saturating_duration_since(scheduled));
             t.captures.extend(capture);
@@ -245,6 +253,12 @@ impl Realm {
                 self.layers.get_mut(&Dimension::Overworld).unwrap(),
                 t.samples.len(),
             );
+            // The host broadcasts the tick immediately after this hook.
+            // Keep these in order, independently of sorted work samples.
+            t.ready.push(Instant::now());
+            if let Some(phases) = &mut t.phases {
+                phases.push([scheduled, started, locked, advanced, finished]);
+            }
         } else {
             t.drain.insert(
                 self.tick,

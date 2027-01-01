@@ -144,6 +144,9 @@ impl SlotState<'_> {
     }
 
     pub fn advance(&mut self, driver: &mut Embedded) -> Tick {
+        // A draw may have previewed a cube for targeting and movement.
+        // The owner and every LAN guest must step on committed terrain.
+        self.world.preview_blocks(&[]);
         let active = self.explorer.journey.dimension;
         let sim = &mut driver.local.simulation;
         self.exchange(sim, active);
@@ -440,6 +443,76 @@ mod tests {
                 assert!(slot.world.loaded_positions().any(|p| p == fringe));
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn private_preview_is_removed_before_actions_and_releases_advance_in_order() -> Result<()> {
+        let mut world = World::new(79);
+        let mut player = Player::new(79);
+        player.relocate([8.5, 119., 8.5]);
+        player.yaw = 0.;
+        let cell = [8, 120, 5];
+        for z in 4..=8 {
+            world.set(8, 118, z, Block::Stone);
+            for y in 119..=121 {
+                world.set(8, y, z, Block::Air);
+            }
+        }
+        world.set(8, 120, 4, Block::Stone);
+        let mut actor = Explorer::default();
+        actor.pack.items.belt[0] = Some(Stack {
+            id: 3,
+            meta: 0,
+            count: 2,
+        });
+        let mut slot = SlotState {
+            player: &mut player,
+            explorer: &mut actor,
+            world: &mut world,
+            life: &mut Life::default(),
+            parked: &mut BTreeMap::new(),
+            other_life: &mut BTreeMap::new(),
+        };
+        let mut driver = slot.open()?;
+        let press = Input {
+            edit: Some(Edit::Place(cell)),
+            command: Some(Command::Use),
+            ..Default::default()
+        };
+        let first = driver.submit(press)?;
+        let second = driver.submit(press)?;
+        slot.world.preview_blocks(&[(cell, Block::Dirt)]);
+        assert_eq!(slot.world.loaded_block(cell), Some(Block::Dirt));
+        assert_eq!(slot.world.block_state(cell).effective(), Block::Air);
+        let placed = slot.advance(&mut driver);
+        assert_eq!(placed.effects.owner_resolution.through, first);
+        let accepted = placed.effects.owner_placement.unwrap();
+        assert_eq!((accepted.sequence, accepted.cell), (first, cell));
+        assert_eq!(slot.world.block_state(cell), Block::Dirt);
+        let refused = slot.advance(&mut driver);
+        assert_eq!(refused.effects.owner_resolution.through, second);
+        assert_eq!(refused.effects.owner_placement, None);
+        assert_eq!(slot.world.get(8, 120, 6), Block::Air);
+        assert_eq!(slot.explorer.pack.items.belt[0], Some(Stack::one(3)));
+
+        let hit = Input {
+            edit: Some(Edit::Mine(cell)),
+            command: Some(Command::Attack),
+            ..Default::default()
+        };
+        // All four edges arrive in the same draw. Neither release may
+        // disappear, even though the second attack hits the same cube.
+        let edges = [hit, Input::default(), hit, Input::default()];
+        for edge in edges {
+            driver.submit(edge)?;
+        }
+        for (i, edge) in edges.iter().enumerate() {
+            let tick = slot.advance(&mut driver);
+            assert_eq!(tick.effects.owner_resolution.through, second + 1 + i as u64);
+            assert_eq!(slot.explorer.mining_cell(), edge.edit.map(|_| cell));
+        }
+        assert_eq!(slot.world.get(8, 120, 5), Block::Dirt);
         Ok(())
     }
 

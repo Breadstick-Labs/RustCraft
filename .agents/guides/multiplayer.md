@@ -56,10 +56,15 @@ bug, identify who advances time and who writes the save before changing code.
 Keep `Scene` field order aligned with `Frame::scene` and update
 `Frame::from_scene` validation in [wire.rs](../../multiplayer/src/wire.rs).
 Check both transports in [`Link`](../../multiplayer/src/host/link.rs).
-Only negotiated native snapshots use [compression](../../multiplayer/src/wire/compact.rs).
+Compact native sessions and browser gameplay views use independent
+[LZ4 blocks](../../multiplayer/src/wire/compact.rs) with a raw fallback.
+QUIC uses the length prefix's high bit. WebSockets carry a one-byte
+codec tag after each world view. Keep login and requests uncompressed.
 Discovery and login share `PROTOCOL`. Bump its revision for incompatible
-changes even if the palette length is unchanged. The length alone cannot
-detect reordered state IDs. Preserve the native compact and agent bits.
+changes even if the palette length is unchanged. Both also check the
+[canonical registry digest](../../survival/src/registry.rs). Update the
+manifest when adding a wire mapping. Cosmetic assets stay outside it.
+Preserve the native compact and agent bits.
 
 ## Pick a regression test
 

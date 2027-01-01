@@ -848,6 +848,9 @@ pub enum FieldAction {
 
 #[derive(Default)]
 pub struct Outcome {
+    /// The material actually mined, including paired blocks where the
+    /// authoritative removal can be at a different cell from the hit.
+    pub mined: Option<(Cell, Block)>,
     pub thrust: Option<combat::spear::Thrust>,
     pub field_action: Option<FieldAction>,
     pub changed: Option<Cell>,
@@ -912,6 +915,19 @@ impl Explorer {
     fn aim_anchor(&self, mut feet: Point) -> Point {
         feet[1] -= 1.62 - self.eye_height(false);
         feet
+    }
+
+    /// A Use can wait behind other inputs. For picking and interaction, copy
+    /// its pressed stance without rewinding movement or changing the rider.
+    pub fn action_view(&self, mut player: Player, use_sneak: Option<bool>) -> Player {
+        if let Some(sneak) = use_sneak
+            && self.station == Station::Closed
+            && self.mount.is_none()
+            && !self.flying
+        {
+            player.sneaking = sneak;
+        }
+        player
     }
 
     /// Raycasts use the seated eye while collision and saves keep the seat anchor.

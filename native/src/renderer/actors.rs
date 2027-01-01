@@ -397,26 +397,68 @@ fn heart_faces_the_camera_and_floats_clear_of_the_head() {
     }
 }
 
+// Correct the newest baked pose back to the *displayed* pose. Both head
+// and shoulders turn around local -Y, so the GPU offset around +Y starts
+// at the target minus the previous angle. Keep each on the short arc.
+#[derive(Default)]
+struct StandingTurn {
+    target: Option<[f32; 2]>,
+    offset: [f32; 2],
+}
+
+impl StandingTurn {
+    fn sample(&mut self, target: [f32; 2], blend: f32) -> [f32; 2] {
+        if let Some(old) = self.target.replace(target) {
+            self.offset = std::array::from_fn(|i| {
+                let delta = target[i] - old[i] + self.offset[i] * (1. - blend);
+                delta.sin().atan2(delta.cos())
+            });
+        }
+        self.offset
+    }
+}
+
 #[derive(Default)]
 struct Gait {
+    turn: StandingTurn,
     meal: crate::held::crumbs::Observed,
     gaze: rides::Gaze,
     look: avatars::look::Look,
-    name: String,
+    session: Option<u64>,
+    epoch: u64,
     from: [f32; 3],
     feet: [f32; 3],
     phase: f32,
 }
 
 impl Gait {
-    fn sample(&mut self, name: &str, feet: [f32; 3], blend: f32) -> ([f32; 3], f32) {
-        // Peer slots can change owners when players enter or leave view.
-        if self.name != name || glam::Vec3::from(self.feet).distance_squared(feet.into()) > 4. {
-            if self.name != name {
-                self.meal = Default::default();
-                self.gaze = Default::default();
+    // Move the complete animation state, including look and held effects,
+    // before sampling any new arrival. Its slot may contain a later peer.
+    fn align(slots: &mut [Self], sessions: impl Iterator<Item = u64>) {
+        for (i, id) in sessions.take(slots.len()).enumerate() {
+            if id != 0
+                && slots[i].session != Some(id)
+                && let Some(old) = slots.iter().position(|g| g.session == Some(id))
+            {
+                slots.swap(i, old);
             }
-            name.clone_into(&mut self.name);
+        }
+    }
+
+    fn sample(&mut self, session: u64, epoch: u64, feet: [f32; 3], blend: f32) -> ([f32; 3], f32) {
+        if self.session != Some(session)
+            || self.epoch != epoch
+            || glam::Vec3::from(self.feet).distance_squared(feet.into()) > 4.
+        {
+            // The final meal burst can coincide with a chorus teleport.
+            // Its timestamp still belongs to this session after the warp.
+            if self.session != Some(session) {
+                self.meal = Default::default();
+            }
+            self.session = Some(session);
+            self.epoch = epoch;
+            self.gaze = Default::default();
+            self.turn = Default::default();
             self.look = Default::default();
             self.from = feet;
             self.feet = feet;
@@ -611,6 +653,19 @@ impl Actors {
         }
     }
 
+    // Trace only the first remote player on the walking fixture. Sample
+    // the same linear offset and uniform as the shader at view upload.
+    #[cfg(feature = "interaction-trace")]
+    pub(super) fn trace_peer(&self, blend: f32) {
+        let first = &self.gait[0];
+        crate::interaction::peer(
+            first.session.map(|session| (session, first.epoch)),
+            first.from,
+            first.feet,
+            blend,
+        );
+    }
+
     pub fn viewer_feet(&self) -> [f32; 3] {
         self.gait[MAX_PEERS].feet
     }
@@ -777,6 +832,10 @@ impl Actors {
         let staged = self.capture_order.is_some();
         #[cfg(not(feature = "item-studio"))]
         let staged = false;
+        Gait::align(
+            &mut self.gait[..MAX_PEERS],
+            frame.peers.iter().map(|peer| peer.session),
+        );
         for (i, peer) in frame.peers.iter().take(MAX_PEERS + 1).enumerate() {
             let local = peer.name.is_empty();
             let status = frame
@@ -796,8 +855,10 @@ impl Actors {
                 1
             };
             let gait = &mut self.gait[if local { MAX_PEERS } else { i }];
-            let moving = (peer.feet[0] - gait.feet[0]).hypot(peer.feet[2] - gait.feet[2]) > 0.001;
-            let (last, stride) = gait.sample(&peer.name, peer.feet, blend);
+            let moving = gait.session == Some(peer.session)
+                && gait.epoch == peer.epoch
+                && (peer.feet[0] - gait.feet[0]).hypot(peer.feet[2] - gait.feet[2]) > 0.001;
+            let (last, stride) = gait.sample(peer.session, peer.epoch, peer.feet, blend);
             if !local {
                 gait.meal.update(peer, frame.tick);
             }
@@ -812,6 +873,10 @@ impl Actors {
                 (!local || frame.local_craft) && horse.is_none() && peer.gesture.bed.is_none()
             });
             let mut head = None;
+            let mut standing = None;
+            if local || staged || seat.is_some() || horse.is_some() || peer.gesture.bed.is_some() {
+                gait.turn = Default::default();
+            }
             if seat.is_none() {
                 gait.gaze = Default::default();
             }
@@ -851,7 +916,7 @@ impl Actors {
                 } else {
                     gait.look.sample(peer, moving, frame.tick)
                 };
-                avatars::append_explorer(
+                let ranges = avatars::append_explorer(
                     vertices,
                     peer,
                     layer,
@@ -860,6 +925,12 @@ impl Actors {
                     false,
                     (moving && last != peer.feet).then_some(frame.tick),
                 );
+                if !local && !staged {
+                    let angles = gait.turn.sample([peer.yaw, body], blend);
+                    if angles != [0.; 2] {
+                        standing = Some((ranges, angles));
+                    }
+                }
             }
             if let Some((head, _)) = peer.gesture.bed {
                 // This pose is already fixed to a world cell. A walking
@@ -868,7 +939,9 @@ impl Actors {
                 self.contours.player(vertices, start, status);
                 continue;
             }
+            let crumbs = vertices.len();
             gait.meal.append(vertices, peer, frame.tick, seat.is_some());
+            let end = vertices.len();
             columns.illuminate(&mut vertices[start..], peer.feet);
             if let Some(progress) = peer.gesture.rescue_progress(frame.tick) {
                 glow::rescue(vertices, peer.feet, progress);
@@ -917,6 +990,21 @@ impl Actors {
                         v.set_motion((MAX_OFFSETS + index) as u32);
                     }
                 }
+            } else if let Some((ranges, [face, body])) = standing {
+                // Use the same bounded peer pivots. A standing player
+                // needs no rail pitch, so Y carries the shoulder turn.
+                let index = self.offsets.len();
+                debug_assert!(index <= MAX_PEERS + 1);
+                self.rides.heads.resize(index, [0.; 4]);
+                self.rides.heads[index - 1] = [peer.feet[0], body, peer.feet[2], face];
+                for v in &mut vertices[start..crumbs] {
+                    v.set_motion((MAX_OFFSETS + MAX_PEERS + 1 + index) as u32);
+                }
+                for range in ranges.into_iter().chain(std::iter::once(crumbs..end)) {
+                    for v in &mut vertices[range] {
+                        v.set_motion((MAX_OFFSETS + index) as u32);
+                    }
+                }
             }
             self.contours.player(vertices, start, status);
         }
@@ -939,10 +1027,7 @@ impl Actors {
             self.gait[MAX_PEERS].look = Default::default();
             self.gait[MAX_PEERS].gaze = Default::default();
         }
-        for gait in &mut self.gait[remote..MAX_PEERS] {
-            gait.name.clear();
-            gait.meal = Default::default();
-        }
+        self.gait[remote..MAX_PEERS].fill_with(Gait::default);
     }
 
     fn append_entities(
@@ -999,6 +1084,13 @@ impl Actors {
         self.arrows.advance();
         std::mem::swap(&mut self.previous_motion, &mut self.motion);
         self.motion.clear();
+        // Use the exact same frame sample as vehicle seats and tack.
+        // Studio seeks and wipes always use the complete prior step.
+        if self.network && self.horse_blend < 1. {
+            for motion in self.previous_motion.values_mut() {
+                motion.rebase(self.horse_blend);
+            }
+        }
         for herd in self.creature_models.values_mut() {
             herd.instances.clear();
         }
@@ -1804,34 +1896,69 @@ fn motion_indices_preserve_sprite_and_block_lighting_in_a_full_snapshot() {
 }
 
 #[test]
+fn duplicate_names_keep_their_motion_across_entry_and_reordering() {
+    let mut gaits: [Gait; 3] = std::array::from_fn(|_| Gait::default());
+    let a = [0., 1., 1.];
+    let b = [1., 1., 1.];
+    gaits[0].sample(10, 0, a, 1.);
+    gaits[1].sample(11, 0, b, 1.);
+    // A newcomer takes the first slot. Both existing players shift.
+    Gait::align(&mut gaits, [12, 10, 11].into_iter());
+    assert_eq!(gaits[0].sample(12, 0, b, 0.), (b, 0.));
+    assert_eq!(gaits[1].sample(10, 0, b, 1.).0, a);
+    assert_eq!(gaits[2].sample(11, 0, a, 1.).0, b);
+    // A same-name reconnect and a short teleport cannot blend.
+    assert_eq!(gaits[2].sample(13, 0, b, 0.), (b, 0.));
+    assert_eq!(gaits[1].sample(10, 1, b, 0.), (b, 0.));
+}
+
+#[test]
+fn standing_turns_follow_the_short_arc_even_when_samples_arrive_early() {
+    let mut gait = Gait::default();
+    gait.sample(1, 0, [0.; 3], 1.);
+    let angles = |head: f32, shoulders: f32| [head.to_radians(), shoulders.to_radians()];
+    assert_eq!(gait.turn.sample(angles(179., 15.), 1.), [0.; 2]);
+    let [head, shoulders] = gait.turn.sample(angles(-179., 10.), 1.);
+    assert!((head.to_degrees() - 2.).abs() < 0.001);
+    assert!((shoulders.to_degrees() + 5.).abs() < 0.001);
+    let [head, shoulders] = gait.turn.sample(angles(-175., 5.), 0.5);
+    assert!((head.to_degrees() - 5.).abs() < 0.001);
+    assert!((shoulders.to_degrees() + 7.5).abs() < 0.001);
+    gait.sample(1, 1, [0.; 3], 0.);
+    assert_eq!(gait.turn.sample(angles(12., 2.), 0.), [0.; 2]);
+    gait.sample(2, 1, [0.; 3], 0.);
+    assert_eq!(gait.turn.sample(angles(80., 75.), 0.), [0.; 2]);
+}
+
+#[test]
 fn peer_translation_resets_on_slot_reuse_and_teleport() {
     let mut gait = Gait::default();
     let start = [8., 65., 4.];
     let next = [8.2, 65., 4.];
-    assert_eq!(gait.sample("Guest", start, 1.), (start, 0.));
-    let (prior, stride) = gait.sample("Guest", next, 1.);
+    assert_eq!(gait.sample(1, 0, start, 1.), (start, 0.));
+    let (prior, stride) = gait.sample(1, 0, next, 1.);
     assert_eq!(prior, start);
     assert!(stride > 0.);
-    let (early, _) = gait.sample("Guest", start, 0.5);
+    let (early, _) = gait.sample(1, 0, start, 0.5);
     assert!((early[0] - 8.1).abs() < 0.00001);
-    assert_eq!(gait.sample("Visitor", start, 0.1), (start, 0.));
-    assert_eq!(gait.sample("Visitor", [0.; 3], 0.1), ([0.; 3], 0.));
+    assert_eq!(gait.sample(2, 0, start, 0.1), (start, 0.));
+    assert_eq!(gait.sample(2, 0, [0.; 3], 0.1), ([0.; 3], 0.));
 }
 
 #[test]
 fn chorus_burst_survives_teleport_but_never_moves_to_another_player() {
     use rustcraft_survival::life::{ActionSound, Feedback, Interaction};
     let mut gait = Gait::default();
-    gait.sample("Guest", [0.; 3], 1.);
+    gait.sample(1, 0, [0.; 3], 1.);
     let meal = Interaction {
         notice: Some((Feedback::Ate(650, 0), 33)),
         last_sound: Some((33, ActionSound::Finish)),
         ..Default::default()
     };
     gait.meal.finished = crate::held::crumbs::Serving::owner(meal, 33);
-    gait.sample("Guest", [5.; 3], 1.);
+    gait.sample(1, 1, [5.; 3], 1.);
     assert!(gait.meal.finished.is_some());
-    gait.sample("Visitor", [5.; 3], 1.);
+    gait.sample(2, 0, [5.; 3], 1.);
     assert!(gait.meal.finished.is_none());
 }
 

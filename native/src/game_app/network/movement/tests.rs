@@ -185,6 +185,69 @@ fn repeated_missed_ticks_cannot_accumulate_an_unbounded_camera_error() {
 }
 
 #[test]
+fn a_matched_reply_never_pulls_the_camera_through_a_low_ceiling() {
+    let actor = Explorer::default();
+    let start = Instant::now();
+    let t = |ms| start + Duration::from_millis(ms);
+    for lintel in [Block::Air, Block::Stone] {
+        for release in [182, 199, 208, 214] {
+            let (mut world, mut host, mut walk) = runway();
+            host.relocate([8.5, 121., 9.8]);
+            world.set(8, 122, 8, lintel);
+            walk.sprint = true;
+            let idle = Input {
+                movement: [0, 0],
+                ..walk
+            };
+            idle.step_player(&mut world, &mut host, &actor).unwrap();
+            let mut motion = Motion::default();
+            motion.receive(start, 0, host, 0, &actor, &mut world);
+            for ms in 0..=215 {
+                // The host folds two requests into one stride, then
+                // folds the next repeat and the stop into a single rest.
+                if ms == 166 || ms == 215 {
+                    let before = motion.position(t(ms)).unwrap();
+                    let step = if ms == 166 { walk } else { idle };
+                    step.step_player(&mut world, &mut host, &actor).unwrap();
+                    motion.receive(
+                        t(ms),
+                        if ms == 166 { 1 } else { 2 },
+                        host,
+                        0,
+                        &actor,
+                        &mut world,
+                    );
+                    let after = motion.position(t(ms)).unwrap();
+                    assert!(before.abs_diff_eq(after, 1e-5), "{before} -> {after}");
+                }
+                if [0, 116, 166, release].contains(&ms) {
+                    motion.sent(
+                        t(ms),
+                        if ms == release { idle } else { walk },
+                        None,
+                        &actor,
+                        &mut world,
+                    );
+                }
+                let drawn = motion.position(t(ms)).unwrap();
+                assert!(
+                    rustcraft_voxel::player::can_occupy_loaded(&world, drawn.into()),
+                    "{drawn}"
+                );
+            }
+            assert!(motion.pending.is_empty());
+            assert_eq!(motion.predicted_feet(), Some(host.feet));
+            assert!(
+                motion
+                    .position(t(1100))
+                    .unwrap()
+                    .abs_diff_eq(host.feet.into(), 1e-5)
+            );
+        }
+    }
+}
+
+#[test]
 fn a_late_held_step_never_adds_a_burst_or_a_slow_tail_to_a_stop() {
     for extra in [1_u32, 2] {
         let (mut world, mut host, walk) = runway();
@@ -352,6 +415,110 @@ fn a_fast_strafe_change_mid_jump_keeps_the_current_height() {
     walk.movement = [1, 0];
     motion.sent(turn, walk, None, &actor, &mut world);
     assert_eq!(motion.position(turn).unwrap(), shown);
+}
+
+#[test]
+fn replacing_an_unsent_stride_during_a_corrected_jump_keeps_the_camera_continuous() {
+    let (mut world, spawn, mut walk) = runway();
+    walk.jump = true;
+    let actor = Explorer::default();
+    let start = Instant::now();
+    let t = |ms| start + Duration::from_millis(ms);
+    #[derive(Debug)]
+    enum Change {
+        Menu,
+        ReleaseSprint,
+        SentStop,
+    }
+    for merged in [false, true] {
+        for change in [Change::Menu, Change::ReleaseSprint, Change::SentStop] {
+            let mut motion = Motion::default();
+            motion.receive(start, 0, spawn, 0, &actor, &mut world);
+            for ms in [0, 50, 100] {
+                motion.sent(t(ms), walk, None, &actor, &mut world);
+            }
+
+            // A delayed first jump can share the second host tick. The third
+            // request is still in flight when we preview a brief sprint.
+            let mut host = spawn;
+            let first = if merged { Input::default() } else { walk };
+            first.step_player(&mut world, &mut host, &actor);
+            walk.step_player(&mut world, &mut host, &actor);
+            motion.position(t(105));
+            motion.sampled_at(2);
+            motion.receive(t(106), 2, host, 1, &actor, &mut world);
+            walk.step_player(&mut world, &mut host, &actor);
+            let base = host.feet;
+            assert_eq!(motion.predicted_feet(), Some(base));
+            motion.live(
+                t(110),
+                Input {
+                    sprint: true,
+                    ..walk
+                },
+                &actor,
+                &mut world,
+            );
+            assert_ne!(motion.predicted_feet(), Some(base));
+
+            let now = t(127);
+            let drawn = motion.position(now);
+            match change {
+                Change::Menu => motion.cancel_draft(now),
+                Change::ReleaseSprint => motion.live(now, walk, &actor, &mut world),
+                Change::SentStop => {
+                    let stop = Input::default();
+                    motion.sent(now, stop, None, &actor, &mut world);
+                    stop.step_player(&mut world, &mut host, &actor);
+                }
+            }
+            assert!(motion.draft.is_none());
+            assert_eq!(motion.position(now), drawn, "{change:?} merged={merged}");
+            assert_eq!(motion.pending[0].expected.unwrap().feet, base);
+            assert_eq!(motion.predicted_feet(), Some(host.feet));
+            assert_eq!(motion.position(t(1000)).unwrap().to_array(), host.feet);
+        }
+    }
+}
+
+#[test]
+fn sampling_a_new_aim_when_leaving_a_wall_does_not_snap_one_stride_ahead() {
+    let (mut world, mut host, walk) = runway();
+    let actor = Explorer::default();
+    for y in 121..=124 {
+        world.set(8, y, 11, Block::Stone);
+    }
+    for _ in 0..2 {
+        walk.step_player(&mut world, &mut host, &actor);
+    }
+    let start = Instant::now();
+    let mut motion = Motion::default();
+    motion.receive(start, 0, host, 0, &actor, &mut world);
+    motion.live(start, walk, &actor, &mut world);
+    assert_eq!(motion.predicted_feet(), Some(host.feet));
+    let turned = Input {
+        yaw: std::f32::consts::PI,
+        ..walk
+    };
+    let now = start + Duration::from_millis(24);
+    let drawn = motion.position(now);
+    // The sender took a different aim just before this frame was drawn.
+    motion.sent(
+        start + Duration::from_millis(22),
+        turned,
+        None,
+        &actor,
+        &mut world,
+    );
+    assert_eq!(motion.position(now), drawn);
+    let before = host.feet[2];
+    turned.step_player(&mut world, &mut host, &actor);
+    assert!(host.feet[2] > before + 0.2);
+    assert_eq!(motion.predicted_feet(), Some(host.feet));
+    assert_eq!(
+        motion.position(now + TICK_DURATION).unwrap().to_array(),
+        host.feet
+    );
 }
 
 #[test]
@@ -546,7 +713,101 @@ fn movement_checks_collisions_and_does_not_generate_missing_terrain() {
 }
 
 #[test]
-fn prediction_tracks_jump_and_landing_without_serialized_velocity() {
+fn a_jump_and_release_against_a_wall_survive_a_burst_of_delayed_views() {
+    let (mut world, mut host, forward) = runway();
+    for y in 121..=124 {
+        world.set(8, y, 11, Block::Stone);
+    }
+    let actor = Explorer::default();
+    let start = Instant::now();
+    let mut motion = Motion::default();
+    motion.receive(start, 0, host, 0, &actor, &mut world);
+    let mut views = VecDeque::new();
+    let mut peak = host.feet[1];
+    for step in 0..24 {
+        let now = start + TICK_DURATION * step;
+        // Both jump and movement are released before the first burst.
+        let input = Input {
+            jump: step == 1,
+            movement: if step < 3 { forward.movement } else { [0; 2] },
+            ..Default::default()
+        };
+        motion.live(now, input, &actor, &mut world);
+        motion.sent(now, input, None, &actor, &mut world);
+        input.step_player(&mut world, &mut host, &actor);
+        peak = peak.max(host.feet[1]);
+        assert_eq!(motion.predicted_feet(), Some(host.feet));
+        assert!(host.feet[2] >= 12.29);
+        assert!(motion.position(now + TICK_DURATION / 2).unwrap().z >= 12.29);
+        views.push_back((u64::from(step + 1), host));
+        if views.len() < 4 {
+            continue;
+        }
+        while let Some((tick, snapshot)) = views.pop_front() {
+            motion.receive(
+                now + TICK_DURATION,
+                tick,
+                snapshot,
+                views.len(),
+                &actor,
+                &mut world,
+            );
+            assert_eq!(motion.predicted_feet(), Some(host.feet));
+            assert!(motion.position(now + TICK_DURATION).unwrap().z >= 12.29);
+        }
+    }
+    assert!(peak > 122. && host.grounded());
+    assert!(motion.pending.is_empty() && motion.draft.is_none());
+}
+
+#[test]
+fn a_turn_before_sending_a_jump_keeps_the_preview_off_the_ground() {
+    use crate::connection::Controls;
+    use rustcraft_survival::life::Command;
+    let actor = Explorer::default();
+    let start = Instant::now();
+    let at = |tick| start + TICK_DURATION * tick;
+    for click in [false, true] {
+        let (mut world, mut host, walk) = runway();
+        let idle = Input::default();
+        idle.step_player(&mut world, &mut host, &actor);
+        assert!(host.grounded());
+        let mut keys = Controls::default();
+        let mut motion = Motion::default();
+        motion.receive(start, 0, host, 0, &actor, &mut world);
+        let jump = Input { jump: true, ..idle };
+        keys.push_frame(jump, Some(true), false);
+        motion.live(start, jump, &actor, &mut world);
+        let up = motion.position(at(1)).unwrap();
+        assert!(up.y > host.feet[1]);
+        let released = Input {
+            command: click.then_some(Command::Attack),
+            ..idle
+        };
+        keys.push_frame(released, Some(false), false);
+        motion.live(at(1), released, &actor, &mut world);
+        for (tick, input) in [(2, walk), (3, idle)] {
+            keys.push_frame(input, Some(false), false);
+            motion.live(at(tick), input, &actor, &mut world);
+            assert!(motion.position(at(tick + 1)).unwrap().y >= up.y);
+        }
+        for tick in 4..=6 {
+            let packet = keys.sample(at(tick), at(tick)).unwrap();
+            assert_eq!(packet.input.jump, tick == 4);
+            packet.input.step_player(&mut world, &mut host, &actor);
+            motion.sent_sample(at(tick), packet, &actor, &mut world);
+            assert!(motion.position(at(tick)).unwrap().y >= up.y);
+            if tick > 4 || !click {
+                assert_eq!(motion.predicted_feet(), Some(host.feet));
+            }
+        }
+        assert!(motion.draft.is_none());
+        assert!(!keys.urgent());
+    }
+}
+
+#[test]
+fn prediction_tracks_jump_and_landing_with_authoritative_velocity() {
     let (mut world, mut player, _) = runway();
     let actor = Explorer::default();
     let start = Instant::now();
@@ -563,6 +824,7 @@ fn prediction_tracks_jump_and_landing_without_serialized_velocity() {
         assert_eq!(motion.path.as_ref().unwrap().to.feet, player.feet);
         let mut snapshot = Player::new(42);
         snapshot.feet = player.feet;
+        assert!(snapshot.restore_kinematics(player.kinematics(), player.launch_velocity()));
         motion.receive(
             now + TICK_DURATION,
             u64::from(tick + 1),
@@ -669,6 +931,7 @@ fn climbing_hanging_and_sliding_match_the_host_through_touchdown() {
             now += TICK_DURATION;
             let mut frame = Player::new(42);
             frame.feet = host.feet;
+            assert!(frame.restore_kinematics(host.kinematics(), host.launch_velocity()));
             motion.receive(now, tick + 1, frame, 0, &actor, &mut world);
         }
         assert!(host.grounded());
@@ -809,14 +1072,705 @@ fn soul_speed_jumps_keep_up_with_each_confirmed_launch_and_landing() {
                 assert!(z - host.feet[2] > 0.34);
             }
             now += TICK_DURATION;
-            // Recreate the received position and launch, without the host's
-            // local movement flags, as in a real binary snapshot.
+            // Start from the public pose and restore the extra wire sample.
             let mut frame = Player::new(42);
             frame.feet = host.feet;
-            frame.reconcile_launch(host.launch_velocity());
+            assert!(frame.restore_kinematics(host.kinematics(), host.launch_velocity()));
             motion.receive(now, tick + 1, frame, 0, &actor, &mut world);
         }
         assert!(host.grounded());
         assert!(host.feet[2] < 7.5);
     }
+}
+
+#[test]
+fn a_full_window_draws_one_unsent_stride_and_adopts_it_once() {
+    use rustcraft_net::Edit;
+    use rustcraft_survival::life::Command;
+    for fps in [30, 60, 144] {
+        let (mut world, mut host, mut walk) = runway();
+        let actor = Explorer::default();
+        let now = Instant::now();
+        let mut motion = Motion::default();
+        motion.receive(now, 0, host, 0, &actor, &mut world);
+        for _ in 0..crate::connection::MAX_PENDING {
+            motion.sent(now, Input::default(), None, &actor, &mut world);
+        }
+        walk.command = Some(Command::Use);
+        walk.edit = Some(Edit::Place([8, 121, 9]));
+        motion.live(now, walk, &actor, &mut world);
+        let before = host.feet;
+        let drawn = motion
+            .position(now + Duration::from_secs_f32(1. / fps as f32))
+            .unwrap();
+        assert!(drawn.z < before[2]);
+        let expected = preview(host, walk, &actor, &mut world, 0).unwrap();
+        for _ in 0..fps {
+            motion.live(now + TICK_DURATION, walk, &actor, &mut world);
+        }
+        assert_eq!(motion.pending.len(), crate::connection::MAX_PENDING);
+        assert_eq!(motion.predicted_feet(), Some(expected.feet));
+        assert_eq!(host.feet, before);
+        Input::default().step_player(&mut world, &mut host, &actor);
+        motion.receive(now + TICK_DURATION, 1, host, 0, &actor, &mut world);
+        motion.sent(now + TICK_DURATION, walk, None, &actor, &mut world);
+        assert_eq!(motion.predicted_feet(), Some(expected.feet));
+        assert_eq!(motion.pending.len(), 1);
+        assert!(motion.pending[0].input.command.is_none());
+        assert!(motion.pending[0].input.edit.is_none());
+        assert_eq!(world.loaded_block([8, 121, 9]), Some(Block::Air));
+    }
+}
+
+#[test]
+fn sending_an_earlier_click_keeps_one_visible_tap_until_its_own_send() {
+    use crate::connection::Controls;
+    use rustcraft_net::Edit;
+    use rustcraft_survival::life::Command;
+    let actor = Explorer::default();
+    let now = Instant::now();
+    let gap = [8, 120, 11];
+    for accepted in [false, true] {
+        let (mut world, mut host, _) = runway();
+        host.feet[2] = 11.78;
+        let mut motion = Motion::default();
+        let mut keys = Controls::default();
+        let idle = Input {
+            sprint: true,
+            slot: 1,
+            ..Default::default()
+        };
+        let tap = Input {
+            movement: [0, 1],
+            ..idle
+        };
+        motion.receive(now, 0, host, 0, &actor, &mut world);
+        keys.push(idle);
+        keys.push(Input {
+            command: Some(Command::Use),
+            edit: Some(Edit::Place(gap)),
+            ..idle
+        });
+        keys.push(tap);
+        keys.push(idle);
+        motion.live(now, tap, &actor, &mut world);
+        motion.live(now, idle, &actor, &mut world);
+        let step = motion.predicted_feet().unwrap();
+        assert!(step[2] < 11.6);
+        // The client is standing on the temporary bridge. Only the selection
+        // and the click can go out before the next reply.
+        for sequence in 1..=2 {
+            let at = now + TICK_DURATION * sequence;
+            let packet = keys.sample(at, at).unwrap();
+            assert_eq!(packet.sequence, u64::from(sequence));
+            assert_eq!(packet.input.movement, [0, 0]);
+            motion.sent_sample(at, packet, &actor, &mut world);
+            assert_eq!(motion.predicted_feet(), Some(step));
+            assert_eq!(
+                motion.position(at + TICK_DURATION).unwrap().to_array(),
+                step
+            );
+            let sent = motion.pending.back().unwrap();
+            assert_eq!(sent.expected.unwrap().feet, host.feet);
+            assert!(sent.input.command.is_none() && sent.input.edit.is_none());
+        }
+        // An authoritative denial removes support before the tap is sent.
+        if !accepted {
+            world.set(gap[0], gap[1], gap[2], Block::Air);
+        }
+        let at = now + TICK_DURATION * 4;
+        motion.receive(at, 2, host, 0, &actor, &mut world);
+        let packet = keys.sample(at, at).unwrap();
+        assert_eq!(packet.input.movement, tap.movement);
+        motion.sent_sample(at, packet, &actor, &mut world);
+        tap.step_player(&mut world, &mut host, &actor);
+        assert_eq!(motion.predicted_feet(), Some(host.feet));
+        assert_eq!(host.grounded(), accepted);
+        assert!(motion.draft.is_none());
+        assert_eq!(motion.pending.len(), 1);
+    }
+}
+
+#[test]
+fn a_short_reversal_waits_for_capacity_without_visually_returning_to_the_old_heading() {
+    let (mut world, mut host, walk) = runway();
+    let reverse = Input {
+        movement: [0, -1],
+        ..walk
+    };
+    let actor = Explorer::default();
+    let start = Instant::now();
+    let mut motion = Motion::default();
+    motion.receive(start, 0, host, 0, &actor, &mut world);
+    let limit = crate::connection::MAX_PENDING as u32;
+    for step in 0..limit {
+        let input = if step + 1 == limit {
+            walk
+        } else {
+            Input::default()
+        };
+        motion.sent(
+            start + TICK_DURATION * step,
+            input,
+            None,
+            &actor,
+            &mut world,
+        );
+        input.step_player(&mut world, &mut host, &actor);
+    }
+    let now = start + TICK_DURATION * limit;
+    let resting = motion.position(now).unwrap();
+    motion.live(now, reverse, &actor, &mut world);
+    let expected = preview(host, reverse, &actor, &mut world, 0).unwrap().feet;
+    motion.live(
+        now + Duration::from_millis(34),
+        Input::default(),
+        &actor,
+        &mut world,
+    );
+    assert_eq!(motion.predicted_feet(), Some(expected));
+    let resumed = now + 3 * TICK_DURATION;
+    assert!(motion.position(resumed).unwrap().z > resting.z);
+    motion.receive(resumed, u64::from(limit), host, 0, &actor, &mut world);
+    motion.sent(resumed, reverse, None, &actor, &mut world);
+    motion.sent(resumed, Input::default(), None, &actor, &mut world);
+    assert_eq!(motion.predicted_feet(), Some(expected));
+    assert_eq!(motion.pending.len(), 2);
+    assert!(motion.draft.is_none());
+}
+
+#[test]
+fn opening_chat_cancels_an_unsent_tap_but_keeps_the_sent_stride() {
+    let (mut world, mut host, walk) = runway();
+    let actor = Explorer::default();
+    let start = Instant::now();
+    let mut motion = Motion::default();
+    motion.receive(start, 0, host, 0, &actor, &mut world);
+    motion.sent(start, walk, None, &actor, &mut world);
+    walk.step_player(&mut world, &mut host, &actor);
+    let now = start + TICK_DURATION;
+    motion.live(
+        now,
+        Input {
+            movement: [0, -1],
+            ..walk
+        },
+        &actor,
+        &mut world,
+    );
+    let press = now + Duration::from_millis(20);
+    let shown = motion.position(press);
+    assert_ne!(motion.predicted_feet(), Some(host.feet));
+    motion.cancel_draft(press);
+    assert_eq!(motion.predicted_feet(), Some(host.feet));
+    assert_eq!(motion.position(press), shown);
+    assert_eq!(motion.pending.len(), 1);
+    assert_eq!(
+        motion.position(now + 3 * TICK_DURATION).unwrap().to_array(),
+        host.feet
+    );
+}
+
+#[test]
+fn visual_recovery_never_moves_the_physics_origin() {
+    let (mut world, mut host, walk) = runway();
+    let actor = Explorer::default();
+    let now = Instant::now();
+    let mut motion = Motion::default();
+    motion.receive(now, 0, host, 0, &actor, &mut world);
+    motion.sent(now, walk, None, &actor, &mut world);
+    host.feet[2] += 0.5;
+    motion.receive(now + TICK_DURATION, 1, host, 0, &actor, &mut world);
+    assert_ne!(
+        motion.position(now + TICK_DURATION).unwrap().to_array(),
+        host.feet
+    );
+    assert_eq!(motion.predicted_feet(), Some(host.feet));
+    motion.live(
+        now + TICK_DURATION,
+        Input {
+            movement: [0, -1],
+            ..walk
+        },
+        &actor,
+        &mut world,
+    );
+    assert!(motion.predicted_feet().unwrap()[2] > host.feet[2]);
+}
+
+#[test]
+fn a_latched_tap_matches_the_step_between_a_late_send_and_a_late_read() {
+    let (mut world, mut host, forward) = runway();
+    let actor = Explorer::default();
+    let mut motion = Motion::default();
+    let now = Instant::now();
+    let rest = Input::default();
+    motion.receive(now, 0, host, 0, &actor, &mut world);
+    // The first two requests share a tick. The view is not built until
+    // two more ticks later. A third request is still outstanding then.
+    for input in [forward, rest, forward] {
+        motion.sent(now, input, None, &actor, &mut world);
+    }
+    motion.sampled_at(2);
+    for input in [rest, forward, rest, rest] {
+        input.step_player(&mut world, &mut host, &actor);
+    }
+    let compared = motion.retire(4, 2, &actor, &mut world).unwrap();
+    assert_eq!(compared.feet, host.feet);
+    assert_eq!(compared.grounded(), host.grounded());
+    assert_eq!(motion.held.movement, [0, 0]);
+    assert_eq!(motion.pending.len(), 1);
+    motion.sampled_at(5);
+    assert!(motion.retire(20, 1, &actor, &mut world).is_none());
+    assert!(motion.pending.is_empty());
+}
+
+#[test]
+fn a_reversal_turns_on_the_next_draw_even_when_the_old_path_is_two_samples_ahead() {
+    for hz in [30, 60, 144] {
+        let (mut world, mut host, forward) = runway();
+        let reverse = Input {
+            movement: [0, -1],
+            ..forward
+        };
+        let actor = Explorer::default();
+        let start = Instant::now();
+        let mut motion = Motion::default();
+        motion.receive(start, 0, host, 0, &actor, &mut world);
+        for ms in [0, 7] {
+            motion.sent(
+                start + Duration::from_millis(ms),
+                forward,
+                None,
+                &actor,
+                &mut world,
+            );
+        }
+        let turn = start + Duration::from_millis(14);
+        let before = motion.position(turn).unwrap();
+        motion.live(turn, reverse, &actor, &mut world);
+        motion.sent(turn, reverse, Some(turn), &actor, &mut world);
+
+        // Two forward samples followed by one back still have a physical
+        // destination north of the displayed point. The view turns south.
+        let physical = motion.predicted_feet().unwrap();
+        assert!(physical[2] < before.z);
+        let at = turn + Duration::from_secs_f64(1. / f64::from(hz));
+        let after = motion.position(at).unwrap();
+        assert!(after.z > before.z, "{hz}");
+        assert!(after.z - before.z <= 4.318 / hz as f32);
+        assert_eq!(motion.predicted_feet(), Some(physical));
+
+        // The host folds the first two samples. The reverse then retires
+        // normally, without any additional movement from the camera turn.
+        forward.step_player(&mut world, &mut host, &actor);
+        motion.receive(at, 1, host, 1, &actor, &mut world);
+        reverse.step_player(&mut world, &mut host, &actor);
+        motion.receive(at + TICK_DURATION, 2, host, 0, &actor, &mut world);
+        assert_eq!(
+            motion
+                .position(at + Duration::from_secs(1))
+                .unwrap()
+                .to_array(),
+            host.feet
+        );
+    }
+}
+
+#[test]
+fn reversing_after_a_fresh_forward_send_cannot_round_away_the_first_step() {
+    let (mut world, host, forward) = runway();
+    let actor = Explorer::default();
+    let reverse = Input {
+        movement: [0, -1],
+        ..forward
+    };
+    for hz in [30, 60, 144, 200] {
+        for gap in [50, 56, 67, 90, 100] {
+            let start = Instant::now();
+            let mut motion = Motion::default();
+            motion.receive(start, 0, host, 0, &actor, &mut world);
+            motion.sent(start, forward, None, &actor, &mut world);
+            let sent = start + TICK_DURATION;
+            motion.position(sent);
+            motion.sent(sent, forward, None, &actor, &mut world);
+            // An almost exact one-step lead leaves the displayed point less
+            // than a milliblock behind the predicted reversal destination.
+            let turn = sent + Duration::from_micros(100);
+            let before = motion.position(turn).unwrap().z;
+            motion.live(turn, reverse, &actor, &mut world);
+            motion.sent(turn, reverse, Some(turn), &actor, &mut world);
+            let physical = motion.predicted_feet().unwrap();
+            assert!((physical[2] - before).abs() < 0.001);
+            let after = motion
+                .position(turn + Duration::from_secs_f64(1. / f64::from(hz)))
+                .unwrap()
+                .z;
+            let speed = (after - before) * hz as f32;
+            assert!((1.5..=4.318).contains(&speed), "{hz} Hz, {speed} blocks/s");
+            assert_eq!(motion.predicted_feet(), Some(physical));
+            let mut last = after;
+            let mut frame = 2;
+            for packet in 0..3 {
+                // Include a browser wakeup delayed by a complete send interval.
+                let next_send = turn + Duration::from_millis(gap * (packet + 1));
+                loop {
+                    let at = turn + Duration::from_secs_f64(frame as f64 / f64::from(hz));
+                    if at >= next_send {
+                        break;
+                    }
+                    let shown = motion.position(at).unwrap().z;
+                    assert!(
+                        shown >= last - 0.0001,
+                        "{hz} Hz, {gap} ms, packet {packet}, {last} -> {shown}"
+                    );
+                    last = shown;
+                    frame += 1;
+                }
+                motion.sent(next_send, reverse, None, &actor, &mut world);
+            }
+        }
+    }
+}
+
+#[test]
+fn two_merged_reversals_after_a_missed_tick_cannot_drag_the_camera_back() {
+    let (mut world, mut host, walk) = runway();
+    let actor = Explorer::default();
+    let reverse = Input {
+        movement: [0, -1],
+        ..walk
+    };
+    let mut motion = Motion::default();
+    let start = Instant::now();
+    motion.receive(start, 0, host, 0, &actor, &mut world);
+    motion.sent(start, walk, None, &actor, &mut world);
+    walk.step_player(&mut world, &mut host, &actor);
+    let turn = start + TICK_DURATION;
+    let at = |us| turn + Duration::from_micros(us);
+    motion.receive(turn, 1, host, 0, &actor, &mut world);
+    let mut prev = motion.position(turn).unwrap().z;
+    motion.live(turn, reverse, &actor, &mut world);
+    motion.sent(turn, reverse, Some(turn), &actor, &mut world);
+    for us in [
+        16500, 33300, 50000, 66500, 83300, 99900, 116700, 133300, 149900, 166700,
+    ] {
+        let t = at(us);
+        if us == 50000 {
+            // The old direction ran once more while two reverse packets
+            // reached the host in a single later simulation tick.
+            walk.step_player(&mut world, &mut host, &actor);
+            reverse.step_player(&mut world, &mut host, &actor);
+            motion.receive(t, 3, host, 0, &actor, &mut world);
+        }
+        if us == 116700 {
+            reverse.step_player(&mut world, &mut host, &actor);
+            motion.receive(t, 4, host, 0, &actor, &mut world);
+        }
+        let shown = motion.position(t).unwrap().z;
+        assert!(
+            shown >= prev - 0.0001,
+            "at {us} us moved {} blocks against the held key",
+            prev - shown
+        );
+        prev = shown;
+        if [33300, 83300, 133300].contains(&us) {
+            motion.sent(t, reverse, None, &actor, &mut world);
+        }
+    }
+}
+
+#[test]
+fn a_stop_behind_a_repeat_avoids_finishing_then_undoing_the_same_stride() {
+    for merged in [true, false] {
+        let (mut world, mut host, walk) = runway();
+        let actor = Explorer::default();
+        let start = Instant::now();
+        let t = |ms| start + Duration::from_millis(ms);
+        let mut motion = Motion::default();
+        motion.receive(start, 0, host, 0, &actor, &mut world);
+        motion.sent(start, walk, None, &actor, &mut world);
+        walk.step_player(&mut world, &mut host, &actor);
+        motion.sent(t(50), walk, None, &actor, &mut world);
+        let released = motion.position(t(57)).unwrap();
+        motion.sent(t(57), Input::default(), None, &actor, &mut world);
+        let physical = motion.predicted_feet().unwrap();
+        assert!(physical[2] < released.z && released.z < host.feet[2]);
+
+        // The displayed stop cannot move the physics used for picking.
+        motion.receive(t(200), 1, host, 2, &actor, &mut world);
+        assert_eq!(motion.position(t(245)).unwrap(), released);
+        assert_eq!(motion.predicted_feet(), Some(physical));
+        if !merged {
+            walk.step_player(&mut world, &mut host, &actor);
+        }
+        motion.receive(t(250), 2, host, usize::from(!merged), &actor, &mut world);
+
+        // Move only toward the actual step. In the separate case, a later
+        // confirmation of the neutral input must not add another stride.
+        let mut previous = released;
+        for ms in (250..=500).step_by(5) {
+            if ms == 300 && !merged {
+                motion.receive(t(ms), 3, host, 0, &actor, &mut world);
+            }
+            let pos = motion.position(t(ms)).unwrap();
+            let step = (pos.z - previous.z) * if merged { 1. } else { -1. };
+            assert!((0.0..=4.317 * 0.005 + 0.00001).contains(&step));
+            previous = pos;
+        }
+        assert_eq!(previous.to_array(), host.feet);
+        assert!(motion.pending.is_empty());
+    }
+}
+
+#[test]
+fn a_new_press_resumes_from_a_pending_stop_before_the_reply() {
+    let (mut world, host, walk) = runway();
+    let actor = Explorer::default();
+    let start = Instant::now();
+    let mut motion = Motion::default();
+    motion.receive(start, 0, host, 0, &actor, &mut world);
+    motion.sent(start, walk, None, &actor, &mut world);
+    motion.sent(start + TICK_DURATION, walk, None, &actor, &mut world);
+    let release = start + Duration::from_millis(58);
+    motion.sent(release, Input::default(), None, &actor, &mut world);
+    let stopped = motion.position(release).unwrap();
+    let turn = release + Duration::from_millis(16);
+    assert_eq!(motion.position(turn), Some(stopped));
+    let reverse = Input {
+        movement: [0, -1],
+        ..walk
+    };
+    motion.live(turn, reverse, &actor, &mut world);
+    motion.sent(turn, reverse, None, &actor, &mut world);
+    assert_eq!(motion.position(turn), Some(stopped));
+    let next = motion.position(turn + Duration::from_millis(16)).unwrap();
+    assert!(next.z > stopped.z);
+}
+
+#[test]
+fn a_late_forward_tick_does_not_rewind_a_turn_at_its_endpoint() {
+    let (mut world, mut host, walk) = runway();
+    let reverse = Input {
+        movement: [0, -1],
+        ..walk
+    };
+    let actor = Explorer::default();
+    let mut motion = Motion::default();
+    let origin = Instant::now();
+    let t = |us| origin + Duration::from_micros(us);
+    motion.receive(origin, 0, host, 0, &actor, &mut world);
+    for (tick, send, ack) in [(1, 0, 33900), (2, 66600, 83500), (3, 100000, 133400)] {
+        let _ = motion.position(t(send));
+        motion.sent(t(send), walk, None, &actor, &mut world);
+        walk.step_player(&mut world, &mut host, &actor);
+        motion.receive(t(ack), tick, host, 0, &actor, &mut world);
+    }
+    let turn = t(150000);
+    let mut z = motion.position(turn).unwrap().z;
+    motion.live(turn, reverse, &actor, &mut world);
+    motion.sent(turn, reverse, Some(turn), &actor, &mut world);
+    for us in [
+        16600, 33200, 50000, 66600, 83300, 100000, 133500, 150000, 166800,
+    ] {
+        let at = turn + Duration::from_micros(us);
+        if us == 133500 {
+            // Two previous forward steps precede a coalesced reversal.
+            walk.step_player(&mut world, &mut host, &actor);
+            walk.step_player(&mut world, &mut host, &actor);
+            reverse.step_player(&mut world, &mut host, &actor);
+            motion.receive(at, 6, host, 0, &actor, &mut world);
+        }
+        let next = motion.position(at).unwrap().z;
+        assert!(next >= z - 0.0001, "{us}: {}", z - next);
+        z = next;
+        if us == 50000 || us == 133500 {
+            motion.sent(at, reverse, None, &actor, &mut world);
+        }
+    }
+}
+
+#[test]
+fn a_previous_held_step_cannot_pull_against_an_outstanding_reversal() {
+    let (mut world, mut host, walk) = runway();
+    let reverse = Input {
+        movement: [0, -1],
+        ..walk
+    };
+    let actor = Explorer::default();
+    let mut motion = Motion::default();
+    let origin = Instant::now();
+    motion.receive(origin, 0, host, 0, &actor, &mut world);
+    for us in [0, 66500, 116600, 150000] {
+        let at = origin + Duration::from_micros(us);
+        let _ = motion.position(at);
+        motion.sent(at, walk, None, &actor, &mut world);
+    }
+    let turn = origin + Duration::from_micros(164700);
+    let mut z = motion.position(turn).unwrap().z;
+    motion.live(turn, reverse, &actor, &mut world);
+    motion.sent(turn, reverse, Some(turn), &actor, &mut world);
+    for us in [
+        18600, 35300, 52000, 66800, 85300, 101900, 118800, 135300, 151700,
+    ] {
+        let at = turn + Duration::from_micros(us);
+        if us == 18600 {
+            walk.step_player(&mut world, &mut host, &actor);
+            motion.receive(at, 1, host, 4, &actor, &mut world);
+        } else if us == 118800 {
+            // The host repeated forward once. The next pair of forward
+            // samples is still awaiting a single combined receipt.
+            walk.step_player(&mut world, &mut host, &actor);
+            walk.step_player(&mut world, &mut host, &actor);
+            motion.receive(at, 3, host, 4, &actor, &mut world);
+        }
+        let next = motion.position(at).unwrap().z;
+        assert!(next >= z - 0.0001, "{us}: {}", z - next);
+        z = next;
+        if us == 52000 || us == 118800 {
+            motion.sent(at, reverse, None, &actor, &mut world);
+        }
+    }
+}
+
+#[test]
+fn release_preserves_the_last_draw_while_a_turn_is_still_in_flight() {
+    let (mut world, mut host, walk) = runway();
+    let reverse = Input {
+        movement: [0, -1],
+        ..walk
+    };
+    let actor = Explorer::default();
+    let mut motion = Motion::default();
+    let start = Instant::now();
+    let t = |ms| start + Duration::from_millis(ms);
+    motion.receive(start, 0, host, 0, &actor, &mut world);
+    motion.sent(start, walk, None, &actor, &mut world);
+    walk.step_player(&mut world, &mut host, &actor);
+    motion.receive(t(1), 1, host, 0, &actor, &mut world);
+    motion.position(t(1));
+    motion.live(t(1), reverse, &actor, &mut world);
+    motion.sent(t(1), reverse, Some(t(1)), &actor, &mut world);
+    motion.position(t(26));
+    motion.sent(t(26), reverse, None, &actor, &mut world);
+    let released = motion.position(t(77));
+    motion.sent(t(77), Input::default(), None, &actor, &mut world);
+    assert_eq!(motion.position(t(77)), released);
+}
+
+#[test]
+fn release_after_a_late_reversal_cannot_finish_an_extra_stride() {
+    let (mut world, mut host, walk) = runway();
+    let reverse = Input {
+        movement: [0, -1],
+        ..walk
+    };
+    let actor = Explorer::default();
+    let mut motion = Motion::default();
+    let origin = Instant::now();
+    let t = |us| origin + Duration::from_micros(us);
+    motion.receive(origin, 0, host, 0, &actor, &mut world);
+    motion.sent(origin, walk, None, &actor, &mut world);
+    let start = host.feet[2];
+    walk.step_player(&mut world, &mut host, &actor);
+    let stride = start - host.feet[2];
+    motion.receive(t(50_000), 1, host, 0, &actor, &mut world);
+    let turn = t(50_000);
+    let mut z = motion.position(turn).unwrap().z;
+    motion.live(turn, reverse, &actor, &mut world);
+    motion.sent(turn, reverse, Some(turn), &actor, &mut world);
+    for us in [
+        16_900, 33_400, 50_100, 66_700, 83_400, 100_100, 116_800, 133_300, 150_200, 166_800,
+    ] {
+        let at = turn + Duration::from_micros(us);
+        if us == 100_100 {
+            // The host applied the prior heading, then one merged reversal.
+            walk.step_player(&mut world, &mut host, &actor);
+            reverse.step_player(&mut world, &mut host, &actor);
+            motion.receive(at, 3, host, 0, &actor, &mut world);
+        } else if us == 150_200 {
+            reverse.step_player(&mut world, &mut host, &actor);
+            motion.receive(at, 4, host, 0, &actor, &mut world);
+        }
+        let next = motion.position(at).unwrap().z;
+        assert!(next >= z - 0.0001);
+        z = next;
+        if matches!(us, 50_100 | 100_100 | 150_200) {
+            motion.sent(at, reverse, None, &actor, &mut world);
+        }
+    }
+    let up = turn + Duration::from_micros(166_800);
+    assert!(z > host.feet[2] && z - host.feet[2] <= 2. * stride);
+    motion.sent(up, Input::default(), None, &actor, &mut world);
+    for ms in [0, 16, 32] {
+        let shown = motion.position(up + Duration::from_millis(ms)).unwrap().z;
+        assert_eq!(
+            shown,
+            z,
+            "{ms} ms, already {} blocks ahead",
+            z - host.feet[2]
+        );
+    }
+    // Neutral shares the last repeat’s tick. Recover at walking speed.
+    motion.receive(
+        up + Duration::from_millis(33),
+        5,
+        host,
+        0,
+        &actor,
+        &mut world,
+    );
+    for ms in 34..=400 {
+        let shown = motion.position(up + Duration::from_millis(ms)).unwrap().z;
+        assert!(shown <= z + 0.00001 && z - shown <= stride / 50. + 0.00001);
+        z = shown;
+    }
+    assert!((z - host.feet[2]).abs() < 0.00001);
+}
+
+#[test]
+fn a_confirmed_stop_ends_the_turn_without_a_second_easing_tail() {
+    let (mut world, mut host, walk) = runway();
+    let actor = Explorer::default();
+    let reverse = Input {
+        movement: [0, -1],
+        ..walk
+    };
+    let mut motion = Motion::default();
+    let start = Instant::now();
+    let t = |ms| start + Duration::from_millis(ms);
+    motion.receive(start, 0, host, 0, &actor, &mut world);
+    motion.sent(start, walk, None, &actor, &mut world);
+    let z = host.feet[2];
+    walk.step_player(&mut world, &mut host, &actor);
+    let stride = z - host.feet[2];
+    motion.receive(t(50), 1, host, 0, &actor, &mut world);
+    motion.live(t(50), reverse, &actor, &mut world);
+    motion.sent(t(50), reverse, Some(t(50)), &actor, &mut world);
+    motion.sent(t(100), reverse, None, &actor, &mut world);
+
+    // The host used the previous heading twice before these two
+    // reverse requests arrived together. The camera has already turned.
+    for step in [walk, walk, reverse] {
+        step.step_player(&mut world, &mut host, &actor);
+    }
+    let shown = motion.position(t(150)).unwrap();
+    assert!((shown.z - host.feet[2] - 3. * stride).abs() < 0.00001);
+    motion.receive(t(150), 4, host, 0, &actor, &mut world);
+    let stop = Input::default();
+    motion.sent(t(150), stop, None, &actor, &mut world);
+    stop.step_player(&mut world, &mut host, &actor);
+    let mut last = motion.position(t(200)).unwrap().z;
+    motion.receive(t(200), 5, host, 0, &actor, &mut world);
+    assert_eq!(motion.position(t(200)).unwrap().z, last);
+    assert_eq!(motion.predicted_feet(), Some(host.feet));
+
+    // The server has resolved the stop. Three strides should now
+    // take three ticks, without a jump or an extra turn allowance.
+    for ms in (205..=350).step_by(5) {
+        let z = motion.position(t(ms)).unwrap().z;
+        assert!((0.0..=stride / 10. + 0.00001).contains(&(last - z)));
+        last = z;
+    }
+    assert!((last - host.feet[2]).abs() < 0.00001);
 }

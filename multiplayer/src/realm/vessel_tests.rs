@@ -304,12 +304,22 @@ fn use_is_not_a_placement_receipt_and_accepted_placements_are_private() -> Resul
     r.step();
     assert_eq!(read(&r, a)?.placement, None);
     let f = read(&r, b)?;
-    let expected = Some((f.simulation_clock, Block::Cobblestone.state_id()));
+    let expected = Some(crate::EditReceipt {
+        sequence: f.resolved.through,
+        tick: f.simulation_clock,
+        state: Block::Cobblestone.state_id(),
+        cell: [0, 116, -1],
+    });
     assert_eq!(f.placement, expected);
     for _ in 0..7 {
         r.step();
         assert_eq!(read(&r, b)?.placement, expected);
     }
+    // A delayed reader must still receive its actual outcome even when
+    // the corresponding audio event has expired. A new input retires it.
+    r.step();
+    assert_eq!(read(&r, b)?.placed(), expected);
+    r.input(&b, Input::default())?;
     r.step();
     assert_eq!(read(&r, b)?.placement, None);
     Ok(())

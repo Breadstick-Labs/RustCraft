@@ -13,7 +13,7 @@ use futures_util::{
     stream::{SplitSink, SplitStream},
 };
 use rustcraft_net::{
-    Arrival, Frame, Hello, Input, MAX_FRAME, PROTOCOL, Request, Welcome,
+    Arrival, Frame, Hello, Input, MAX_WEB_PACKET, PROTOCOL, Request, Welcome,
     agent::Action,
     client::{AgentClient, Client, Frames, Requests, Target},
     identity, web_proof,
@@ -44,6 +44,9 @@ struct Options {
     /// Number of exchanges after 40 warmup frames. Use a multiple of 10.
     #[arg(long, default_value_t = 300)]
     frames: usize,
+    /// Walk the second lane of the disposable interaction fixture, alternating direction.
+    #[arg(long)]
+    walk: bool,
     /// Limit outstanding requests to one for comparison.
     #[arg(long)]
     serial: bool,
@@ -67,13 +70,16 @@ enum Rx<'a> {
 }
 
 async fn read<T: serde::de::DeserializeOwned>(rx: &mut SplitStream<Socket>) -> Result<T> {
+    let bytes = binary(rx).await?;
+    let (data, rest) = postcard::take_from_bytes(&bytes)?;
+    ensure!(rest.is_empty(), "Trailing data");
+    Ok(data)
+}
+
+async fn binary(rx: &mut SplitStream<Socket>) -> Result<tokio_tungstenite::tungstenite::Bytes> {
     loop {
         match rx.next().await.context("WebSocket ended")?? {
-            Message::Binary(bytes) => {
-                let (data, rest) = postcard::take_from_bytes(&bytes)?;
-                ensure!(rest.is_empty(), "Trailing data");
-                return Ok(data);
-            }
+            Message::Binary(bytes) => return Ok(bytes),
             Message::Ping(_) | Message::Pong(_) => continue,
             _ => anyhow::bail!("Expected binary frame"),
         }
@@ -104,8 +110,8 @@ async fn web(options: &Options, profile: &std::path::Path) -> Result<()> {
         Box::new(tcp)
     };
     let cfg = WebSocketConfig::default()
-        .max_message_size(Some(MAX_FRAME))
-        .max_frame_size(Some(MAX_FRAME));
+        .max_message_size(Some(MAX_WEB_PACKET))
+        .max_frame_size(Some(MAX_WEB_PACKET));
     let (socket, _) = tokio_tungstenite::client_async_with_config(req, stream, Some(cfg)).await?;
     let (mut tx, mut rx) = socket.split();
     let nonce = read(&mut rx).await?;
@@ -116,7 +122,7 @@ async fn web(options: &Options, profile: &std::path::Path) -> Result<()> {
         key: key.verifying_key().to_bytes(),
         signature: key.sign(&web_proof(&nonce)).to_bytes().to_vec(),
         code: String::new(),
-        ticket: vec![],
+        registry: rustcraft_survival::wire_fingerprint().to_vec(),
         skin: vec![],
     };
     tx.send(Message::binary(postcard::to_allocvec(&hello)?))
@@ -142,7 +148,7 @@ async fn measure(opts: &Options, arrival: Arrival, mut tx: Tx<'_>, mut rx: Rx<'_
         let receive = async {
             match &mut rx {
                 Rx::Native(rx) => rx.receive().await,
-                Rx::Web(rx) => Frame::from_scene(read(rx).await?).context("Invalid frame"),
+                Rx::Web(rx) => Frame::from_web_packet(&binary(rx).await?),
             }
         };
         tokio::pin!(receive);
@@ -164,7 +170,12 @@ async fn measure(opts: &Options, arrival: Arrival, mut tx: Tx<'_>, mut rx: Rx<'_
                 _ => None,
             };
             let input = Input {
-                command,
+                command: if opts.walk { None } else { command },
+                movement: if opts.walk {
+                    [0, if sent % 20 < 10 { 1 } else { -1 }]
+                } else {
+                    [0; 2]
+                },
                 yaw: arrival.player.yaw,
                 pitch: arrival.player.pitch,
                 slot: arrival.player.slot as u8,
@@ -185,8 +196,8 @@ async fn measure(opts: &Options, arrival: Arrival, mut tx: Tx<'_>, mut rx: Rx<'_
                 now,
                 SampledInput {
                     input,
-                    turned: None,
                     sequence: sent as u64 + 1,
+                    ..Default::default()
                 },
             );
             pending.push_back((now, pending.len() + 1));
@@ -200,10 +211,14 @@ async fn measure(opts: &Options, arrival: Arrival, mut tx: Tx<'_>, mut rx: Rx<'_
         pace.acknowledge_batch(now, rtt, frame.acknowledged)?;
         for _ in 0..frame.acknowledged {
             let (at, depth) = pending.pop_front().context("Orphan frame")?;
-            let action = match seq % 10 {
-                0 => "open",
-                5 => "close",
-                _ => "-",
+            let action = if opts.walk {
+                if seq % 20 < 10 { "forward" } else { "back" }
+            } else {
+                match seq % 10 {
+                    0 => "open",
+                    5 => "close",
+                    _ => "-",
+                }
             };
             let station = match frame.explorer.station {
                 Station::Pack => "open",

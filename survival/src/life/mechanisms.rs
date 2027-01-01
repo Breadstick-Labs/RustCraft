@@ -1037,6 +1037,9 @@ impl Life {
         }
         self.fleet.ignite_from_blast(w, &blast, self.time);
         let mut trophy = None;
+        let seed = w.seed();
+        let may_generate = blast.body_rays_may_generate(w);
+        let mut impact = blast.impact_sampler(w);
         for entity in &mut self.entities {
             // A pending shot represents a contact already decided during this
             // tick. The resulting blast cannot cancel the defender's turn.
@@ -1055,7 +1058,18 @@ impl Life {
             {
                 continue;
             }
-            let damage = blast.damage(w, entity.at);
+            // A drop destroyed by an earlier explosion in this tick still
+            // occupies its slot until cleanup. Its only possible remaining
+            // effect here is generating terrain along an exposure ray.
+            if entity.health == 0
+                && matches!(entity.body, Body::Drop(_))
+                && !may_generate
+                && entity.at.iter().all(|n| n.is_finite())
+                && !self.horses.contains_key(&entity.id)
+            {
+                continue;
+            }
+            let (damage, _) = impact(entity.at);
             if damage > 0
                 && self.families.launch_cube(
                     entity,
@@ -1074,6 +1088,9 @@ impl Life {
                 .horses
                 .get_mut(&entity.id)
                 .map_or(damage, |h| h.physical_damage(damage));
+            if damage == 0 {
+                continue;
+            }
             let before = entity.health;
             let (damage, landed) = self
                 .alchemy
@@ -1094,15 +1111,14 @@ impl Life {
                 && let Some(head) = kind.head_item()
                 && entity.zombie_villager().is_none()
             {
-                let rank = crate::environment::mix(
-                    w.seed() ^ self.time ^ source.rotate_left(29) ^ entity.id,
-                );
+                let rank =
+                    crate::environment::mix(seed ^ self.time ^ source.rotate_left(29) ^ entity.id);
                 if trophy.is_none_or(|(best, _, _)| rank < best) {
                     trophy = Some((rank, entity.at, head));
                 }
             }
         }
-        self.blast_carts(w, &blast);
+        self.blast_carts(impact);
         if let Some((_, at, head)) = trophy {
             self.drop_stack(at, Stack::one(head));
         }

@@ -180,3 +180,76 @@ async fn owner_and_remote_share_time_permissions_and_one_restorable_inventory() 
     assert!(host.player_names().await.is_empty());
     host.shutdown().await
 }
+
+#[tokio::test]
+async fn a_suspended_slot_owner_stays_neutral_while_a_lan_guest_moves_and_opens_a_pack()
+-> Result<()> {
+    use rustcraft_survival::life::{Explorer, Station};
+    use rustcraft_voxel::player::Player;
+    use tokio::time::{Duration, interval, timeout};
+
+    let root = tempfile::tempdir()?;
+    let mut world = World::new(91);
+    let mut slot = SlotState {
+        player: &mut Player::at_spawn(&mut world),
+        world: &mut world,
+        life: &mut Life::default(),
+        explorer: &mut Explorer::default(),
+        parked: &mut BTreeMap::new(),
+        other_life: &mut BTreeMap::new(),
+    };
+    slot.explorer.owner = 716;
+    let mut driver = slot.open()?;
+    slot.advance(&mut driver);
+    let feet = slot.player.feet;
+    let paused = driver.tick();
+    let press = Input {
+        movement: [0, 1],
+        ..Default::default()
+    };
+    let open = Input {
+        command: Some(Command::Inventory),
+        ..Default::default()
+    };
+    // Opening the menu suspends local input. A private slot stays frozen
+    // until resumed. Invite to LAN must retain the same owner and clock.
+    driver.submit(press)?;
+    driver.submit(open)?;
+    driver.suspend();
+    driver.start_sharing(&root.path().join("host"), "127.0.0.1:0".parse()?, 2, vec![])?;
+    assert_eq!(driver.tick(), paused);
+    let invite = driver.sharing().unwrap().invitation();
+    let mut target = Target::direct(invite.address, invite.code.clone());
+    target.fingerprint = Some(invite.fingerprint);
+    let guest = async {
+        let (mut client, arrival) =
+            Client::connect(target, "Guest", &root.path().join("guest")).await?;
+        let moved = client.exchange(press).await?;
+        assert!(moved.player.feet[2] < arrival.player.feet[2]);
+        let bag = client.exchange(open).await?;
+        assert!(bag.tick > moved.tick && moved.tick > arrival.tick);
+        assert!(matches!(bag.explorer.station, Station::Pack));
+        assert_eq!(bag.peers.len(), 1);
+        assert_eq!(bag.peers[0].feet, feet);
+        Ok::<_, anyhow::Error>(client)
+    };
+    // Same neutral tick path as the shared pause menu. No owner redraw
+    // supplies held movement or another inventory request.
+    let mut clock = interval(rustcraft_net::TICK_DURATION);
+    let guest = timeout(Duration::from_secs(10), async {
+        tokio::pin!(guest);
+        loop {
+            tokio::select! {
+                joined = &mut guest => break joined,
+                _ = clock.tick() => { slot.advance(&mut driver); }
+            }
+        }
+    })
+    .await??;
+    assert!(driver.tick() > paused);
+    assert_eq!(slot.player.feet, feet);
+    assert!(matches!(slot.explorer.station, Station::Closed));
+    drop(guest);
+    slot.stop_sharing(&mut driver);
+    Ok(())
+}

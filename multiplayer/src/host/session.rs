@@ -8,7 +8,7 @@ mod recovery;
 
 use super::{
     BrowserConfig, GameHost, HostState,
-    link::{Link, Packet},
+    link::{InputClosed, Link, Packet},
 };
 use crate::{
     identity,
@@ -52,11 +52,6 @@ impl Admissions {
     }
 
     pub(super) fn authorize(&mut self, addr: IpAddr, hello: &Hello) -> Result<()> {
-        // Keep the legacy wire field for protocol compatibility. Never accept a lookup ticket.
-        ensure!(
-            hello.ticket.is_empty(),
-            "Join directly using the game address."
-        );
         let now = Instant::now();
         self.failures
             .retain(|_, (start, _)| now.duration_since(*start) < FAILURE_WINDOW);
@@ -80,6 +75,10 @@ pub(super) fn verify_identity(proof: &[u8], h: &Hello, native: bool) -> Result<(
         h.protocol == PROTOCOL || native && h.protocol == wire::AGENT_PROTOCOL,
         "RustCraft version mismatch. Use the same RustCraft {} build on the client and server.",
         env!("CARGO_PKG_VERSION")
+    );
+    ensure!(
+        h.registry == rustcraft_survival::wire_fingerprint(),
+        "RustCraft registry mismatch. Use matching client and server game definitions."
     );
     validate_profile(&h.skin, &h.name)?;
     let player = VerifyingKey::from_bytes(&h.key)?;
@@ -237,18 +236,22 @@ async fn play(
         let mut inputs = Inputs::new(packets);
         #[cfg(feature = "interaction-trace")]
         let session_id = rand::random::<u32>();
-        loop {
-            inputs.begin().await?;
-            let frame =
-                exchange(&state, id, &session, &mut tick, &mut baseline, &mut inputs).await?;
-            #[cfg(feature = "interaction-trace")]
-            let (tick_id, view) = (frame.tick, super::stamp());
-            time::timeout(WRITE_TIMEOUT, writer.send(frame, compact)).await??;
-            #[cfg(feature = "interaction-trace")]
-            inputs
-                .meter
-                .report(session_id, &mut seq, inputs.count, tick_id, view);
+        let result = async {
+            loop {
+                inputs.begin().await?;
+                let frame =
+                    exchange(&state, id, &session, &mut tick, &mut baseline, &mut inputs).await?;
+                #[cfg(feature = "interaction-trace")]
+                let (tick_id, view) = (frame.tick, super::stamp());
+                time::timeout(WRITE_TIMEOUT, writer.send(frame, compact)).await??;
+                #[cfg(feature = "interaction-trace")]
+                inputs
+                    .meter
+                    .report(session_id, &mut seq, inputs.count, tick_id, view);
+            }
         }
+        .await;
+        time::timeout(WRITE_TIMEOUT, writer.finish(result)).await?
     };
     let result = tokio::select! {
         _ = kicked.changed() => Ok(()),
@@ -270,6 +273,8 @@ async fn play(
 pub(super) struct Inputs {
     incoming: Option<mpsc::Receiver<Packet>>,
     next: Option<Packet>,
+    walk: [i8; 2],
+    onset: Option<(u8, Option<u64>)>,
     pub count: u8,
     #[cfg(feature = "interaction-trace")]
     start: u64,
@@ -296,6 +301,7 @@ impl Inputs {
 
     pub async fn begin(&mut self) -> Result<()> {
         self.count = 0;
+        self.onset = None;
         if self.next.is_none() {
             time::timeout(Duration::from_secs(10), self.read_next()).await??;
         }
@@ -308,7 +314,7 @@ impl Inputs {
             self.start = super::stamp();
         }
         let incoming = self.incoming.as_mut().expect("remote input");
-        self.next = Some(incoming.recv().await.context("Game stream ended")?);
+        self.next = Some(incoming.recv().await.context(InputClosed)?);
         #[cfg(feature = "interaction-trace")]
         {
             self.read = super::stamp();
@@ -320,9 +326,39 @@ impl Inputs {
         self.next.as_ref()?.request.chat.as_deref()
     }
 
+    // Two short opposing taps can both reach the same tick. Give a
+    // fresh start its first step and keep the reversal in the existing
+    // one-packet slot. A backlog must still drain in this tick, and an
+    // action or a slot change must never wait behind a movement sample.
+    fn defer_turn(&self) -> bool {
+        let Some((slot, epoch)) = self.onset else {
+            return false;
+        };
+        let Some(next) = self.next.as_ref() else {
+            return false;
+        };
+        let input = next.request.input;
+        input.movement == self.walk.map(|v| -v)
+            && input.epoch == epoch
+            && input.slot == slot
+            && !input.jump
+            && input.edit.is_none()
+            && input.command.is_none()
+            && next.request.chat.is_none()
+            && self.incoming.as_ref().is_some_and(mpsc::Receiver::is_empty)
+    }
+
     fn admit<S>(&mut self, simulation: &crate::Simulation<S>, id: &Id) -> Result<bool> {
         let packet = self.next.take().expect("pending request");
-        let (_, edge) = simulation.submit(id, packet.request.input)?;
+        let input = packet.request.input;
+        let (_, edge) = simulation.submit(id, input)?;
+        self.onset = (self.walk == [0, 0]
+            && input.movement != [0, 0]
+            && !edge
+            && input.edit.is_none()
+            && !input.jump)
+            .then_some((input.slot, input.epoch));
+        self.walk = input.movement;
         #[cfg(feature = "interaction-trace")]
         self.meter
             .admitted(self.count, packet.arrival, self.start, self.read);
@@ -353,7 +389,7 @@ impl Inputs {
                 .expect("LAN connection")
                 .try_recv()
                 .ok();
-            if self.next.is_none() {
+            if self.next.is_none() || self.defer_turn() {
                 return Ok(None);
             }
         }
@@ -371,6 +407,10 @@ async fn exchange(
     inputs: &mut Inputs,
 ) -> Result<wire::Frame> {
     loop {
+        if inputs.defer_turn() {
+            tick.changed().await.context("World stopped")?;
+            break;
+        }
         let stop = if let Some(chat) = inputs.chat() {
             let mut state = state.write().await;
             ensure!(state.active(&id, session), "Session ended");

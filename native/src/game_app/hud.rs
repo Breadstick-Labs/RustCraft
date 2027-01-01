@@ -226,6 +226,10 @@ fn fps_counts_elapsed_time_including_slow_frames() {
 
 impl Desktop {
     pub(super) fn hud(&mut self, ctx: &egui::Context, target: Option<[i32; 3]>) {
+        self.with_private_window(|app| app.paint_hud(ctx, target));
+    }
+
+    fn paint_hud(&mut self, ctx: &egui::Context, target: Option<[i32; 3]>) {
         if self.book.is_some() && self.book_hud(ctx, target) {
             return;
         }
@@ -555,7 +559,7 @@ impl Desktop {
             chest,
         )
         .map(|cmd| {
-            if self.online.playing && !self.input.inventory_pending() {
+            if !self.input.inventory_pending() {
                 self.remote.pack.guard(&self.explorer, cmd)
             } else {
                 cmd

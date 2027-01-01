@@ -21,6 +21,8 @@ pub const MAX_PENDING: usize = rustcraft_net::MAX_ACKNOWLEDGED as usize;
 pub struct SampledInput {
     pub input: Input,
     pub turned: Option<Instant>,
+    // An older stationary action can be sent while a newer stride is on screen.
+    pub before_motion: bool,
     pub sequence: u64,
 }
 
@@ -33,6 +35,7 @@ pub struct Controls {
     suppressed: bool,
     jump_held: bool,
     jump_pending: bool,
+    last_jump: bool,
     last_sent: [i8; 2],
     mining: Option<[i32; 3]>,
     sent_mining: Option<[i32; 3]>,
@@ -40,6 +43,15 @@ pub struct Controls {
     turned: Option<Instant>,
 }
 impl Controls {
+    pub fn reset(&mut self, neutral: Input) {
+        let mut input = std::mem::take(&mut self.input);
+        input.reset(neutral);
+        *self = Self {
+            input,
+            ..Default::default()
+        };
+    }
+
     pub fn push_frame(
         &mut self,
         mut input: Input,
@@ -57,9 +69,15 @@ impl Controls {
         {
             input.command = None;
         }
-        self.suppressed = jump_press.is_none();
+        // Closing a menu before a send slot opens must not resurrect a
+        // tap from before it opened. Only a fresh direction supersedes it.
+        self.suppressed = jump_press.is_none() || (self.suppressed && input.movement == [0, 0]);
+        if jump_press.is_none() {
+            self.input.cancel_tap();
+        }
         self.jump_pending = jump_press.is_some_and(|pressed| pressed || self.jump_pending);
-        self.push(input)
+        let transition = self.jump_held != input.jump || jump_press == Some(true);
+        self.push(input) || transition
     }
 
     pub fn push(&mut self, input: Input) -> bool {
@@ -73,6 +91,15 @@ impl Controls {
         let already_urgent = self.urgent();
         self.mining = mine_cell(input);
         self.input.push_remote(input);
+        // Capture a completed step before a fresh action takes its own aim.
+        // Movement after the action belongs to a later sample.
+        if input.movement == [0, 0]
+            && self
+                .input
+                .finish_approach(self.last_sent, self.jump_pending || input.jump)
+        {
+            self.jump_pending = false;
+        }
         wake || !already_urgent && self.urgent()
     }
 
@@ -80,35 +107,61 @@ impl Controls {
         self.input.latest_sequence()
     }
 
+    fn pending_tap(&self) -> bool {
+        !self.suppressed && self.input.has_movement_tap()
+    }
+
+    fn movement_changed(&self) -> bool {
+        self.last_sent != self.latest
+            || self.jump_pending
+            || self.last_jump != self.jump_held
+            || self.pending_tap()
+    }
+
     pub fn urgent(&self) -> bool {
-        self.input.has_edges() || self.sent_mining != self.mining
+        self.movement_changed() || self.input.has_edges() || self.sent_mining != self.mining
     }
 
     pub fn sample(&mut self, now: Instant, deadline: Instant) -> Option<SampledInput> {
-        if now < deadline && self.last_sent == self.latest && !self.urgent() {
+        if now < deadline && !self.urgent() {
             return None;
         }
+        let queued = self.input.take_stationary();
+        let (input, turned) = if let Some(press) = queued {
+            (press, None)
+        } else {
+            (self.live_sample(), self.turned.take())
+        };
+        self.last_sent = input.movement;
+        self.last_jump = input.jump;
+        self.sent_mining = mine_cell(input);
+        Some(SampledInput {
+            input,
+            turned,
+            // A queued jump can be the visible motion itself. Only
+            // resample a stride behind it when a later step is waiting.
+            before_motion: queued.is_some()
+                && input.movement == [0, 0]
+                && (!input.jump || self.latest != [0, 0] || self.pending_tap()),
+            sequence: self.input.sampled_sequence(),
+        })
+    }
+
+    fn live_sample(&mut self) -> Input {
         let mut input = self.input.sample();
-        // A tap from rest can finish before the next send. A stop after
-        // actual travel, or a modal frame, must still be sent immediately.
-        if self.suppressed || self.last_sent != [0, 0] {
+        // A tap or reversal can finish before the next send. Retain
+        // that new direction for one sample, then send the actual stop.
+        // Modal input and a repeated held direction never extend a walk.
+        if self.suppressed || self.last_sent == input.movement {
             input.movement = self.latest;
         }
-        self.last_sent = input.movement;
-        self.sent_mining = mine_cell(input);
+        // A fresh press survives key-up until the next real sample.
+        // Never replay a queued command's old jump state.
+        input.jump = std::mem::take(&mut self.jump_pending) || self.jump_held;
         if self.brush_slot == Some(input.slot) && input.command.is_none() && input.edit.is_none() {
             input.command = Some(rustcraft_survival::life::Command::RepeatUse);
         }
-        Some(SampledInput {
-            input: Input {
-                // A fresh press survives key-up until the next real sample.
-                // Never replay a queued command's old jump state.
-                jump: std::mem::take(&mut self.jump_pending) || self.jump_held,
-                ..input
-            },
-            turned: self.turned.take(),
-            sequence: self.input.sampled_sequence(),
-        })
+        input
     }
 }
 
@@ -121,7 +174,7 @@ fn mine_cell(input: Input) -> Option<[i32; 3]> {
 
 pub struct Pace {
     next: Instant,
-    moving: bool,
+    heading: Option<[i8; 2]>,
     sent: VecDeque<(Instant, u64)>,
     pub acknowledged: u64,
     limit: usize,
@@ -134,7 +187,7 @@ impl Pace {
     pub fn new(now: Instant) -> Self {
         Self {
             next: now,
-            moving: false,
+            heading: None,
             sent: VecDeque::new(),
             acknowledged: 0,
             limit: MAX_PENDING,
@@ -148,23 +201,40 @@ impl Pace {
         (self.sent.len() < self.limit).then_some(self.next)
     }
 
+    // A moving client can fill the adaptive window just before a reply
+    // stalls. Use remaining space in the same bounded transport for turns
+    // and releases, never for repeated movement or idle catch-up.
+    pub fn deadline_for(&self, controls: &Controls) -> Option<Instant> {
+        self.deadline().or_else(|| {
+            (self.sent.len() < MAX_PENDING && controls.movement_changed()).then_some(self.next)
+        })
+    }
+
     pub fn sent(&mut self, now: Instant, sample: SampledInput) -> Update {
         // Keep the clock across small timer delays. Never issue a burst of
         // old controls to catch up after a stalled connection or paused tab.
         if now.saturating_duration_since(self.next) >= TICK_DURATION {
             self.next = now;
         }
-        let at = self.next.min(now);
         let input = sample.input;
-        let moving = input.movement != [0, 0] || input.jump || input.descend;
-        if moving || now < self.next {
+        let heading =
+            (input.movement != [0, 0] || input.jump || input.descend).then_some(input.movement);
+        // A late draw must not spend part of a new heading's first
+        // stride on the previous heading's clock. Otherwise even a tap
+        // shorter than a tick can send two movement samples.
+        let at = if heading.is_some() && heading != self.heading {
+            now
+        } else {
+            self.next.min(now)
+        };
+        if heading.is_some() || now < self.next {
             self.next = at;
-        } else if self.moving && self.sent.len() + 1 == self.limit {
+        } else if self.heading.is_some() && self.sent.len() + 1 >= self.limit {
             // A full window can keep one stale input queued indefinitely.
             // After the stop, let one tick drain. A fresh press still wakes us.
             self.next = now + TICK_DURATION;
         }
-        self.moving = moving;
+        self.heading = heading;
         self.next += TICK_DURATION;
         self.sent.push_back((now, sample.sequence));
         Update::Sent(at, sample)
@@ -277,6 +347,527 @@ mod tests {
             let next = controls.sample(now, now).unwrap().input;
             assert!(next.command.is_none());
             assert_eq!((next.descend, next.pitch), (!sneak, 0.6));
+        }
+    }
+
+    #[test]
+    fn a_turn_after_a_stop_cannot_redirect_the_unsent_step() {
+        use rustcraft_net::Edit;
+        use rustcraft_survival::life::Command;
+
+        let now = Instant::now();
+        let cell = [15, 119, -1];
+        for (edit, command) in [
+            (None, None),
+            (Some(Edit::Place(cell)), Some(Command::Use)),
+            (Some(Edit::Mine(cell)), Some(Command::Attack)),
+            (Some(Edit::Mine(cell)), None),
+            (None, Some(Command::Attack)),
+            (None, Some(Command::Use)),
+            (None, Some(Command::RepeatUse)),
+        ] {
+            for side in [-1., 1.] {
+                for (sneak, jump) in [(true, false), (false, false), (false, true)] {
+                    let along = Input {
+                        movement: [0, 1],
+                        yaw: side * std::f32::consts::FRAC_PI_2,
+                        sprint: !sneak,
+                        descend: sneak,
+                        jump,
+                        ..Default::default()
+                    };
+                    let facing = Input {
+                        pitch: -1.2,
+                        edit,
+                        command,
+                        ..Default::default()
+                    };
+                    let mut keys = Controls::default();
+                    keys.push_frame(along, Some(jump), false);
+                    keys.push_frame(
+                        Input {
+                            movement: [0, 0],
+                            jump: false,
+                            ..along
+                        },
+                        Some(false),
+                        false,
+                    );
+                    keys.push_frame(facing, Some(false), false);
+                    let step = keys.sample(now, now).unwrap().input;
+                    assert_eq!((step.movement, step.yaw), (along.movement, along.yaw));
+                    assert_eq!(
+                        (step.sprint, step.descend, step.jump),
+                        (!sneak, sneak, jump)
+                    );
+                    assert!(step.command.is_none() && step.edit.is_none());
+                    let press = keys.sample(now, now).unwrap().input;
+                    assert_eq!((press.movement, press.jump), ([0, 0], false));
+                    assert_eq!((press.yaw, press.pitch), (facing.yaw, facing.pitch));
+                    assert_eq!(
+                        press.command.as_ref().map(std::mem::discriminant),
+                        command.as_ref().map(std::mem::discriminant)
+                    );
+                    assert_eq!(press.is_use(), facing.is_use());
+                    assert_eq!(mine_cell(press), mine_cell(facing));
+                    assert!(!keys.urgent());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn turning_while_holding_a_mine_target_keeps_one_step_and_one_release() {
+        use rustcraft_net::Edit;
+        use rustcraft_survival::life::Command;
+
+        let now = Instant::now();
+        let next = now + TICK_DURATION;
+        let mut keys = Controls::default();
+        let held = Input {
+            edit: Some(Edit::Mine([0, 0, 1])),
+            ..Default::default()
+        };
+        let along = Input {
+            movement: [0, 1],
+            yaw: -0.75,
+            ..held
+        };
+        // The first step and attack share an aim. Neither needs to wait
+        // for an extra send slot.
+        keys.push_frame(
+            Input {
+                edit: None,
+                ..along
+            },
+            Some(false),
+            false,
+        );
+        keys.push_frame(
+            Input {
+                command: Some(Command::Attack),
+                yaw: along.yaw,
+                ..held
+            },
+            Some(false),
+            false,
+        );
+        let press = keys.sample(now, next).unwrap().input;
+        assert!(matches!(press.command, Some(Command::Attack)));
+        assert_eq!((press.movement, press.yaw), (along.movement, along.yaw));
+        assert_eq!(keys.sample(now, next).unwrap().input.movement, [0, 0]);
+        assert!(!keys.urgent());
+
+        // Holding Mine over the second step does not generate a new attack.
+        keys.push_frame(along, Some(false), false);
+        for _ in 0..5 {
+            keys.push_frame(held, Some(false), false);
+        }
+        for expected in [along, held] {
+            let packet = keys.sample(now, next).unwrap().input;
+            assert_eq!(
+                (packet.movement, packet.yaw),
+                (expected.movement, expected.yaw)
+            );
+            assert_eq!(mine_cell(packet), mine_cell(held));
+            assert!(packet.command.is_none());
+        }
+        assert!(!keys.urgent());
+        keys.push_frame(Input::default(), Some(false), false);
+        assert!(keys.sample(now, next).unwrap().input.edit.is_none());
+        assert!(!keys.urgent());
+    }
+
+    #[test]
+    fn a_queued_approach_keeps_its_modifiers_and_leaves_all_click_slots_available() {
+        use rustcraft_net::Edit;
+        use rustcraft_survival::life::Command;
+
+        let now = Instant::now();
+        let mut keys = Controls::default();
+        let idle = Input {
+            sprint: true,
+            ..Default::default()
+        };
+        for n in 0..64 {
+            let walk = Input {
+                movement: [0, 1],
+                descend: true,
+                sprint: false,
+                yaw: 0.25,
+                ..idle
+            };
+            keys.push_frame(walk, Some(false), false);
+            keys.push_frame(
+                Input {
+                    descend: true,
+                    ..idle
+                },
+                Some(false),
+                false,
+            );
+            keys.push_frame(
+                Input {
+                    edit: Some(Edit::Place([15, 119, -1])),
+                    command: Some(Command::Use),
+                    pitch: -(n as f32) / 64.,
+                    ..idle
+                },
+                Some(false),
+                false,
+            );
+        }
+        // A new jump and direction must stay behind every queued click.
+        keys.push_frame(
+            Input {
+                jump: true,
+                movement: [1, 0],
+                ..idle
+            },
+            Some(true),
+            false,
+        );
+        for n in 0..64 {
+            let step = keys.sample(now, now).unwrap();
+            assert_eq!(step.sequence, 3 * n + 1);
+            assert_eq!((step.input.movement, step.input.yaw), ([0, 1], 0.25));
+            assert!(step.input.descend && !step.input.sprint && !step.input.jump);
+            assert!(step.input.command.is_none() && step.input.edit.is_none());
+            let click = keys.sample(now, now).unwrap();
+            assert_eq!(click.sequence, 3 * n + 3);
+            assert!(click.input.is_use() && !click.input.descend && !click.input.jump);
+            assert_eq!((click.input.movement, click.input.slot), ([0, 0], 0));
+            assert_eq!(click.input.pitch, -(n as f32) / 64.);
+        }
+        let fresh = keys.sample(now, now).unwrap().input;
+        assert_eq!((fresh.movement, fresh.slot), ([1, 0], 0));
+        assert!(fresh.jump && !fresh.is_use());
+    }
+
+    #[test]
+    fn delayed_placements_preserve_the_order_of_earlier_taps_and_actions() {
+        use rustcraft_net::Edit;
+        use rustcraft_survival::life::Command;
+        let at = Instant::now();
+        let idle = Input::default();
+        let walk = Input {
+            movement: [0, 1],
+            descend: true,
+            yaw: 0.6,
+            ..idle
+        };
+        let click = Input {
+            edit: Some(Edit::Place([15, 119, -1])),
+            ..idle
+        };
+        let attack = Input {
+            command: Some(Command::Attack),
+            ..idle
+        };
+        for frames in [[attack, walk, click], [walk, attack, click]] {
+            let mut keys = Controls::default();
+            for input in frames {
+                keys.push(input);
+            }
+            for (n, original) in frames.iter().enumerate() {
+                let sent = keys.sample(at, at).unwrap();
+                assert_eq!(sent.sequence, (n + 1) as u64);
+                assert_eq!(sent.input.movement, original.movement);
+                assert_eq!(sent.input.descend, original.descend);
+                assert_eq!(sent.input.yaw, original.yaw);
+                assert_eq!(sent.input.command.is_some(), original.command.is_some());
+                assert_eq!(sent.input.is_use(), original.is_use());
+            }
+            assert!(!keys.urgent());
+        }
+        // The first press releases an already sent walk. A subsequent
+        // short step in that same direction is fresh.
+        let mut keys = Controls::default();
+        keys.push(walk);
+        keys.sample(at, at).unwrap();
+        for input in [click, walk, click] {
+            keys.push(input);
+        }
+        for original in [click, walk, click] {
+            let sent = keys.sample(at, at).unwrap().input;
+            assert_eq!(sent.movement, original.movement);
+            assert_eq!(sent.is_use(), original.is_use());
+        }
+        assert!(!keys.urgent());
+    }
+
+    #[test]
+    fn a_stalled_approach_can_use_spare_credit_or_be_canceled_by_a_menu() {
+        use rustcraft_net::Edit;
+        let now = Instant::now();
+        for cancel in [false, true] {
+            let mut pace = Pace::new(now);
+            send(&mut pace, now);
+            pace.acknowledge(now + Duration::from_millis(16), None)
+                .unwrap();
+            send(&mut pace, now + TICK_DURATION);
+            send(&mut pace, now + TICK_DURATION * 2);
+            assert!(pace.deadline().is_none());
+            let mut keys = Controls::default();
+            let idle = Input::default();
+            keys.push_frame(
+                Input {
+                    movement: [0, 1],
+                    descend: true,
+                    ..idle
+                },
+                Some(false),
+                false,
+            );
+            keys.push_frame(idle, Some(false), false);
+            keys.push_frame(
+                Input {
+                    edit: Some(Edit::Place([15, 119, -1])),
+                    ..idle
+                },
+                Some(false),
+                false,
+            );
+            let at = now + TICK_DURATION * 2;
+            if cancel {
+                keys.push_frame(idle, None, false);
+                keys.push_frame(idle, Some(false), false);
+                assert!(pace.deadline_for(&keys).is_none());
+                pace.acknowledge(at, None).unwrap();
+            } else {
+                let step = keys.sample(at, pace.deadline_for(&keys).unwrap()).unwrap();
+                assert!(step.input.descend && !step.input.is_use());
+                assert_eq!(step.input.movement, [0, 1]);
+                pace.sent(at, step);
+            }
+            let click = keys.sample(at, pace.deadline_for(&keys).unwrap()).unwrap();
+            assert!(click.input.is_use() && !click.input.descend);
+            assert_eq!(click.input.movement, [0, 0]);
+            assert!(!keys.urgent());
+        }
+    }
+
+    #[test]
+    fn a_queued_placement_precedes_the_step_onto_it() {
+        use rustcraft_net::Edit;
+        use rustcraft_survival::life::Command;
+        let now = Instant::now();
+        let idle = Input {
+            sprint: true,
+            ..Default::default()
+        };
+        let claim = Input {
+            edit: Some(Edit::Place([15, 119, -1])),
+            command: Some(Command::Use),
+            pitch: -2.12_f32.atan2(0.75),
+            ..idle
+        };
+        for size in [2, MAX_PENDING] {
+            for release in [false, true] {
+                let mut pace = Pace::new(now);
+                let mut keys = Controls::default();
+                if size == 2 {
+                    send(&mut pace, now);
+                    pace.acknowledge(now + Duration::from_millis(16), None)
+                        .unwrap();
+                }
+                for i in 1..=size {
+                    send(&mut pace, now + TICK_DURATION * i as u32);
+                }
+                keys.push_frame(claim, Some(false), false);
+                let click = keys.sequence();
+                keys.push_frame(idle, Some(false), false);
+                assert!(pace.deadline_for(&keys).is_none());
+
+                let turn = Input {
+                    yaw: 0.4,
+                    slot: 1,
+                    ..idle
+                };
+                keys.push(Input {
+                    movement: [0, 1],
+                    ..turn
+                });
+                let at = now + TICK_DURATION * size as u32 + Duration::from_millis(43);
+                if size == MAX_PENDING {
+                    assert!(pace.deadline_for(&keys).is_none());
+                    if release {
+                        keys.push_frame(turn, Some(false), false);
+                    }
+                    pace.acknowledge_batch(at, None, size as u8).unwrap();
+                }
+                let mut take = |keys: &mut Controls| {
+                    let packet = keys.sample(at, pace.deadline_for(keys).unwrap()).unwrap();
+                    let input = packet.input;
+                    let sequence = packet.sequence;
+                    pace.sent(at, packet);
+                    (input, sequence)
+                };
+                let (press, sequence) = take(&mut keys);
+                assert_eq!(sequence, click);
+                assert!(matches!(press.command, Some(Command::Use)));
+                assert!(matches!(press.edit, Some(Edit::Place([15, 119, -1]))));
+                assert_eq!((press.pitch, press.slot), (claim.pitch, 0));
+                assert_eq!(press.movement, [0, 0]);
+                if release && size < MAX_PENDING {
+                    keys.push_frame(turn, Some(false), false);
+                }
+                let (step, _) = take(&mut keys);
+                assert_eq!((step.yaw, step.slot, step.movement), (turn.yaw, 1, [0, 1]));
+                assert!(step.command.is_none() && step.edit.is_none());
+                if !release {
+                    keys.push_frame(turn, Some(false), false);
+                }
+                let (stop, _) = take(&mut keys);
+                assert_eq!(stop.movement, [0, 0]);
+                assert!(stop.command.is_none() && stop.edit.is_none());
+                assert!(!keys.urgent());
+            }
+        }
+    }
+
+    #[test]
+    fn a_tap_canceled_by_a_menu_cannot_merge_a_later_step_into_a_placement() {
+        use rustcraft_net::Edit;
+        use rustcraft_survival::life::Command;
+        let now = Instant::now();
+        let next = now + TICK_DURATION;
+        let idle = Input::default();
+        let walk = Input {
+            movement: [0, 1],
+            ..idle
+        };
+        let click = Input {
+            edit: Some(Edit::Place([15, 119, -1])),
+            command: Some(Command::Use),
+            ..idle
+        };
+        let mut keys = Controls::default();
+        // Replies stall before the first tap. Nothing leaves until after
+        // the menu closes and the player steps onto the requested block.
+        keys.push_frame(walk, Some(false), false);
+        keys.push_frame(idle, None, false);
+        keys.push_frame(idle, Some(false), false);
+        assert!(!keys.urgent());
+        keys.push_frame(click, Some(false), false);
+        keys.push_frame(walk, Some(false), false);
+        keys.push_frame(idle, Some(false), false);
+        let press = keys.sample(now, next).unwrap().input;
+        assert!(matches!(press.command, Some(Command::Use)));
+        assert_eq!(press.movement, [0, 0]);
+        assert_eq!(keys.sample(now, next).unwrap().input.movement, [0, 1]);
+        assert_eq!(keys.sample(now, next).unwrap().input.movement, [0, 0]);
+        assert!(!keys.urgent());
+    }
+
+    #[test]
+    fn a_jump_before_a_click_never_pulls_a_later_step_in_front_of_it() {
+        use rustcraft_survival::life::Command;
+        let now = Instant::now();
+        for slot in [0, 2] {
+            let idle = Input {
+                slot,
+                ..Default::default()
+            };
+            let jump = Input { jump: true, ..idle };
+            let step = Input {
+                yaw: std::f32::consts::FRAC_PI_2,
+                movement: [0, 1],
+                ..idle
+            };
+            for held in [false, true] {
+                for (walk, menu) in [(false, false), (true, false), (true, true)] {
+                    let mut keys = Controls::default();
+                    keys.push_frame(idle, Some(false), false);
+                    keys.push_frame(jump, Some(true), false);
+                    let click = Input {
+                        jump: held,
+                        command: Some(Command::Use),
+                        ..idle
+                    };
+                    keys.push_frame(click, Some(false), false);
+                    if walk {
+                        keys.push_frame(step, Some(false), false);
+                    }
+                    keys.push_frame(idle, (!menu).then_some(false), false);
+                    let first = keys.sample(now, now).unwrap();
+                    assert_eq!(first.input.slot, slot);
+                    assert_eq!(first.input.jump, !menu);
+                    assert_eq!(first.input.movement, [0, 0]);
+                    assert_eq!(first.before_motion, menu || walk);
+                    let press = if slot == 0 {
+                        first.input
+                    } else {
+                        assert!(first.input.command.is_none());
+                        let next = keys.sample(now, now).unwrap().input;
+                        assert!(!next.jump);
+                        next
+                    };
+                    assert!(matches!(press.command, Some(Command::Use)));
+                    assert_eq!((press.yaw, press.movement), (idle.yaw, [0, 0]));
+                    if walk && !menu {
+                        let sent = keys.sample(now, now).unwrap().input;
+                        assert_eq!((sent.yaw, sent.movement), (step.yaw, step.movement));
+                        assert!(sent.command.is_none() && !sent.jump);
+                    }
+                    let stop = keys.sample(now, now).unwrap().input;
+                    assert_eq!(stop.movement, [0, 0]);
+                    assert!(stop.command.is_none() && !stop.jump && !keys.urgent());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_click_only_defers_motion_that_follows_it() {
+        use rustcraft_net::Edit;
+        use rustcraft_survival::life::Command;
+        let now = Instant::now();
+        let next = now + TICK_DURATION;
+        let idle = Input {
+            slot: 1,
+            ..Default::default()
+        };
+        let click = Input {
+            edit: Some(Edit::Place([15, 119, -1])),
+            command: Some(Command::Use),
+            ..idle
+        };
+        for (dx, jump) in [(1, false), (0, true), (1, true)] {
+            for first in [true, false] {
+                let mut keys = Controls::default();
+                keys.push_frame(idle, Some(false), false);
+                let tap = Input {
+                    movement: [dx, 0],
+                    jump,
+                    ..idle
+                };
+                for input in if first { [tap, click] } else { [click, tap] } {
+                    keys.push_frame(input, Some(input.jump), false);
+                }
+                keys.push_frame(idle, Some(false), false);
+                let select = keys.sample(now, next).unwrap().input;
+                assert_eq!(select.slot, 1);
+                assert_eq!(select.jump, first && jump);
+                assert_eq!(
+                    select.movement,
+                    if first { tap.movement } else { idle.movement }
+                );
+                let place = keys.sample(now, next).unwrap().input;
+                assert!(matches!(place.command, Some(Command::Use)));
+                assert!(!place.jump);
+                assert_eq!(place.movement, [0, 0]);
+                if !first {
+                    let step = keys.sample(now, next).unwrap().input;
+                    assert_eq!(step.movement, tap.movement);
+                    assert_eq!(step.jump, jump);
+                    assert!(step.command.is_none());
+                    let stop = keys.sample(now, next).unwrap().input;
+                    assert_eq!(stop.movement, [0, 0]);
+                    assert!(!stop.jump);
+                }
+                assert!(!keys.urgent());
+            }
         }
     }
 
@@ -471,6 +1062,104 @@ mod tests {
         assert!(c.sample(now, next).is_none());
     }
 
+    fn stall_during(changes: impl IntoIterator<Item = Input>) -> VecDeque<SampledInput> {
+        use rustcraft_net::Edit;
+        use rustcraft_survival::life::Command;
+        let now = Instant::now();
+        let mut c = Controls::default();
+        let mut pace = Pace::new(now);
+        for _ in 0..MAX_PENDING {
+            c.push(Input::default());
+            pace.sent(now, c.sample(now, now).unwrap());
+        }
+        let place = Input {
+            command: Some(Command::Use),
+            edit: Some(Edit::Place([15, 119, -1])),
+            yaw: 1.25,
+            ..Default::default()
+        };
+        c.push_frame(place, Some(false), false);
+        let press = c.sequence();
+        for change in changes {
+            c.push_frame(change, Some(change.jump && !c.jump_held), false);
+        }
+        let use_item = Input {
+            slot: 4,
+            edit: None,
+            ..place
+        };
+        c.push_frame(use_item, Some(false), false);
+        assert!(pace.deadline_for(&c).is_none());
+        let resumed = now + Duration::from_secs(2);
+        pace.acknowledge_batch(resumed, None, MAX_PENDING as u8)
+            .unwrap();
+        assert_eq!(pace.acknowledged, press - 1);
+        let first = c.sample(resumed, resumed).unwrap();
+        assert_eq!(first.sequence, press, "lost placement to {:?}", first.input);
+        assert!(matches!(first.input.command, Some(Command::Use)));
+        assert!(matches!(first.input.edit, Some(Edit::Place([15, 119, -1]))));
+        assert_eq!((first.input.yaw, first.input.slot), (place.yaw, place.slot));
+
+        let mut rest = VecDeque::new();
+        while let Some(sent) = c.sample(resumed, resumed + TICK_DURATION) {
+            rest.push_back(sent);
+            assert!(rest.len() < MAX_PENDING);
+        }
+        let last = rest.pop_back().unwrap();
+        assert_eq!((last.sequence, last.input.slot), (c.sequence(), 4));
+        assert!(matches!(last.input.command, Some(Command::Use)));
+        rest
+    }
+
+    #[test]
+    fn a_mining_sweep_keeps_the_clicks_interruption_and_release() {
+        use rustcraft_net::Edit;
+        use rustcraft_survival::life::Command;
+        for jump in [false, true] {
+            let sweep = (0..=120).map(|i| Input {
+                jump,
+                command: (i == 0).then_some(Command::Attack),
+                edit: Some(Edit::Mine([i % 5, 2, 3])),
+                yaw: i as f32 / 100.,
+                ..Default::default()
+            });
+            let mut sent = stall_during(sweep.chain([Input::default()]));
+            let start = sent.pop_front().unwrap().input;
+            assert!(matches!(start.command, Some(Command::Attack)));
+            assert!(matches!(start.edit, Some(Edit::Mine([0, 2, 3]))));
+            let release = sent.pop_back().unwrap().input;
+            assert!(release.command.is_none() && release.edit.is_none() && !release.jump);
+            assert_eq!(start.jump, jump);
+            assert!(sent.len() <= 3);
+            assert!(
+                sent.iter()
+                    .all(|s| s.input.command.is_none() && s.input.jump == jump)
+            );
+            assert!(matches!(
+                sent.front().unwrap().input.edit,
+                Some(Edit::Mine([1, 2, 3]))
+            ));
+            let end = sent.back().unwrap().input;
+            assert!(matches!(end.edit, Some(Edit::Mine([0, 2, 3]))));
+            assert_eq!(end.yaw, 1.2);
+        }
+    }
+
+    #[test]
+    fn fast_scrolling_keeps_the_clicks_and_the_switch_away_and_back() {
+        let sent = stall_during((1..=120).map(|i| Input {
+            slot: i % 2,
+            ..Default::default()
+        }));
+        assert!(
+            sent.iter()
+                .all(|s| s.input.command.is_none() && s.input.edit.is_none())
+        );
+        assert!(sent.len() <= 3);
+        assert_eq!(sent.front().unwrap().input.slot, 1);
+        assert_eq!(sent.back().unwrap().input.slot, 0);
+    }
+
     #[test]
     fn retire_only_the_input_sequences_sent_in_this_batch() {
         let now = Instant::now();
@@ -545,6 +1234,126 @@ mod tests {
         let idle = controls.sample(deadline, deadline).unwrap();
         assert!(idle.turned.is_none());
         assert!(idle.input.command.is_none());
+    }
+
+    #[test]
+    fn a_delayed_reply_cannot_hold_the_earlier_direction_past_a_tap_and_release() {
+        let now = Instant::now();
+        let mut pace = Pace::new(now);
+        pace.limit = 4;
+        let mut controls = Controls::default();
+        for step in 0..3 {
+            send(&mut pace, now + TICK_DURATION * step);
+        }
+        let start = now + 3 * TICK_DURATION;
+        for (index, axis) in [1, -1, 0].into_iter().enumerate() {
+            let at = start + Duration::from_millis(index as u64 * 34);
+            let input = Input {
+                movement: [0, axis],
+                ..Default::default()
+            };
+            assert!(controls.push(input));
+            let deadline = pace.deadline_for(&controls).unwrap();
+            let sample = controls.sample(at, deadline).unwrap();
+            assert_eq!(sample.input.movement, input.movement);
+            pace.sent(at, sample);
+            // Neither stable controls nor a stalled timer create extra sends.
+            assert!(!controls.push(input));
+            assert!(pace.deadline_for(&controls).is_none());
+        }
+        assert_eq!(pace.sent.len(), 6);
+        assert_eq!(pace.limit, 4);
+        assert_eq!(
+            pace.acknowledge_batch(start + 3 * TICK_DURATION, None, 6)
+                .unwrap(),
+            0
+        );
+    }
+
+    #[test]
+    fn a_whole_tap_in_one_draw_can_wake_a_paced_sender_but_a_menu_cancels_it() {
+        let now = Instant::now();
+        for suppressed in [false, true] {
+            let mut pace = Pace::new(now);
+            let mut controls = Controls::default();
+            pace.limit = 2;
+            send(&mut pace, now);
+            send(&mut pace, now + TICK_DURATION);
+            let walk = Input {
+                movement: [1, 0],
+                ..Default::default()
+            };
+            controls.push_frame(walk, Some(false), false);
+            controls.push_frame(Input::default(), (!suppressed).then_some(false), false);
+            let at = now + TICK_DURATION + Duration::from_millis(4);
+            if suppressed {
+                controls.push_frame(Input::default(), Some(false), false);
+            } else {
+                for axis in [1, 0] {
+                    let deadline = pace.deadline_for(&controls).unwrap();
+                    let sample = controls.sample(at, deadline).unwrap();
+                    assert_eq!(sample.input.movement, [axis, 0]);
+                    pace.sent(at, sample);
+                }
+            }
+            assert!(pace.deadline_for(&controls).is_none());
+            assert_eq!(controls.sample(at, at).unwrap().input.movement, [0, 0]);
+        }
+    }
+
+    #[test]
+    fn an_exhausted_transport_retains_a_reversal_followed_by_neutral_input() {
+        let now = Instant::now();
+        let mut pace = Pace::new(now);
+        let mut controls = Controls::default();
+        let walk = |direction| Input {
+            movement: [0, direction],
+            ..Default::default()
+        };
+        for step in 0..MAX_PENDING {
+            let at = now + TICK_DURATION * step as u32;
+            controls.push(walk(1));
+            pace.sent(at, controls.sample(at, at).unwrap());
+        }
+        controls.push(walk(-1));
+        controls.push(walk(0));
+        assert!(pace.deadline_for(&controls).is_none());
+        let resumed = now + TICK_DURATION * MAX_PENDING as u32;
+        pace.acknowledge_batch(resumed, None, 2).unwrap();
+        for direction in [-1, 0] {
+            let at = pace.deadline_for(&controls).unwrap();
+            let sample = controls.sample(resumed, at).unwrap();
+            assert_eq!(sample.input.movement, [0, direction]);
+            pace.sent(resumed, sample);
+        }
+        assert_eq!(pace.sent.len(), MAX_PENDING);
+        assert!(pace.deadline_for(&controls).is_none());
+        assert!(!controls.urgent());
+    }
+
+    #[test]
+    fn a_jump_and_its_release_use_spare_capacity_once() {
+        let now = Instant::now();
+        let mut pace = Pace::new(now);
+        let mut controls = Controls::default();
+        pace.limit = 2;
+        send(&mut pace, now);
+        send(&mut pace, now + TICK_DURATION);
+        for jump in [true, false] {
+            let input = Input {
+                jump,
+                ..Default::default()
+            };
+            assert!(controls.push_frame(input, Some(jump), false));
+            let at = now + 2 * TICK_DURATION;
+            let sample = controls
+                .sample(at, pace.deadline_for(&controls).unwrap())
+                .unwrap();
+            assert_eq!(sample.input.jump, jump);
+            pace.sent(at, sample);
+            assert!(!controls.push_frame(input, Some(false), false));
+            assert!(pace.deadline_for(&controls).is_none());
+        }
     }
 
     #[test]
@@ -690,22 +1499,70 @@ mod tests {
     }
 
     #[test]
-    fn a_browser_drawing_at_32_hz_still_sends_twenty_inputs_per_second() {
+    fn a_new_heading_never_inherits_an_overdue_repeat_deadline() {
         let start = Instant::now();
-        let mut pace = Pace::new(start);
-        let mut samples = 0;
-        for draw in 0..32 {
-            let now = start + Duration::from_secs_f64(draw as f64 / 32.);
-            if !pace.sent.is_empty() {
-                pace.acknowledge(now, None).unwrap();
-            }
-            if pace.deadline().is_some_and(|at| at <= now) {
-                send(&mut pace, now);
-                samples += 1;
+        for (jump, descend) in [(false, false), (true, false), (false, true)] {
+            let mut pace = Pace::new(start);
+            let mut controls = Controls::default();
+            let held = Input {
+                jump,
+                descend,
+                ..Default::default()
+            };
+            controls.push_frame(held, Some(jump), false);
+            pace.sent(start, controls.sample(start, start).unwrap());
+            pace.acknowledge(start + Duration::from_millis(10), None)
+                .unwrap();
+
+            // The browser drew late. A tap arrives after the previous
+            // sample was due. An old deadline could repeat it before key-up.
+            for axis in [1, -1] {
+                let deadline = pace.deadline().unwrap();
+                let now = deadline + Duration::from_millis(17);
+                let walk = Input {
+                    movement: [0, axis],
+                    ..held
+                };
+                assert!(controls.push(walk));
+                pace.sent(now, controls.sample(now, deadline).unwrap());
+                pace.acknowledge(now + Duration::from_millis(10), None)
+                    .unwrap();
+                assert!(!controls.push(walk));
+                let draw = now + Duration::from_millis(34);
+                assert!(controls.sample(draw, pace.deadline().unwrap()).is_none());
+                assert_eq!(pace.deadline(), Some(now + TICK_DURATION));
             }
         }
-        assert_eq!(samples, 20);
-        assert_eq!(pace.deadline(), Some(start + Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn a_browser_drawing_at_32_hz_still_sends_twenty_inputs_per_second() {
+        let start = Instant::now();
+        for movement in [[0, 0], [0, 1]] {
+            let mut pace = Pace::new(start);
+            let mut samples = 0;
+            for draw in 0..32 {
+                let now = start + Duration::from_secs_f64(draw as f64 / 32.);
+                if !pace.sent.is_empty() {
+                    pace.acknowledge(now, None).unwrap();
+                }
+                if pace.deadline().is_some_and(|at| at <= now) {
+                    pace.sent(
+                        now,
+                        SampledInput {
+                            input: Input {
+                                movement,
+                                ..Default::default()
+                            },
+                            ..Default::default()
+                        },
+                    );
+                    samples += 1;
+                }
+            }
+            assert_eq!(samples, 20);
+            assert_eq!(pace.deadline(), Some(start + Duration::from_secs(1)));
+        }
     }
 
     #[test]
