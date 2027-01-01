@@ -1,4 +1,5 @@
 use super::*;
+use rustcraft_survival::life::Form;
 use std::ffi::OsString;
 
 const BASIC: &str =
@@ -232,7 +233,7 @@ fn nightfall_charge_keeps_both_ranks_in_motion() -> Result<()> {
     let mut scene = Scene::new(charge)?;
     step(&film, charge, &mut scene, 0)?;
     let allies: Vec<_> = scene.peers.iter().map(|p| p.feet[2]).collect();
-    let foes: Vec<_> = scene.life.entities.iter().map(|e| e.at[2]).collect();
+    let foes: Vec<_> = scene.entities.iter().map(|e| e.at[2]).collect();
     for frame in 0..charge.length {
         if frame > 0 {
             step(&film, charge, &mut scene, frame)?;
@@ -240,7 +241,6 @@ fn nightfall_charge_keeps_both_ranks_in_motion() -> Result<()> {
         // Flying projectiles and blazes have their own overhead paths.
         let ground = scene.peers.iter().map(|p| p.feet).chain(
             scene
-                .life
                 .entities
                 .iter()
                 .filter(|e| matches!(e.body, Body::Creature(_)) && e.at[1] == scene.origin.y as f32)
@@ -272,7 +272,6 @@ fn nightfall_charge_keeps_both_ranks_in_motion() -> Result<()> {
         .filter(|(p, z)| p.feet[2] < *z - 2.)
         .count();
     let oncoming = scene
-        .life
         .entities
         .iter()
         .zip(foes)
@@ -386,7 +385,7 @@ pose foal 1,0,0
     for frame in 0..shot.length {
         let shown = step(&film, shot, &mut scene, frame)?;
         assert_eq!(shown.digest, step(&film, shot, &mut replay, frame)?.digest);
-        let cast = &scene.life.entities;
+        let cast = &scene.entities;
         let foal = cast.last().unwrap();
         assert_eq!(foal.id, 2);
         assert!(matches!(
@@ -400,9 +399,18 @@ pose foal 1,0,0
             assert_eq!(fern.id, 1);
             assert_eq!(fern.health, 10);
             match frame {
-                7 => assert_ne!(Some(fern.fleece), coat),
-                8 => assert_eq!(fern.fleece, 3),
-                _ => assert_eq!(fern.fleece, *coat.get_or_insert(fern.fleece)),
+                7 => assert_ne!(fern.form.horse(), coat),
+                8 => assert_eq!(
+                    fern.form,
+                    Form::Wool {
+                        dye: 3,
+                        shorn: false
+                    }
+                ),
+                _ => assert_eq!(
+                    fern.form.horse().unwrap(),
+                    *coat.get_or_insert(fern.form.horse().unwrap())
+                ),
             }
         }
         assert!(serde_json::to_value(&scene.life)?.get("horses").is_none());
@@ -430,12 +438,12 @@ at 9 recast opal young GlowSquid
     for frame in 0..shot.length {
         let shown = step(&film, shot, &mut scene, frame)?;
         assert_eq!(shown.digest, step(&film, shot, &mut replay, frame)?.digest);
-        let [opal, reef] = scene.life.entities.as_slice() else {
+        let [opal, reef] = scene.entities.as_slice() else {
             panic!("expected two squid")
         };
         assert_eq!((opal.id, reef.id), (1, 2));
         assert!(matches!(reef.body, Body::Creature(Squid)));
-        assert_eq!((reef.fleece, reef.ink_age()), (0, None));
+        assert_eq!((reef.form, reef.ink_age()), (Form::Natural, None));
         assert!(matches!(
             (frame, opal.body),
             (0..5, Body::Creature(GlowSquid)) | (5.., Body::Young(GlowSquid))
@@ -469,7 +477,7 @@ at 3 recast drop young Slime
     let mut scene = Scene::new(shot)?;
     for n in 0..4 {
         step(&film, shot, &mut scene, n)?;
-        let cube = &scene.life.entities[0];
+        let cube = &scene.entities[0];
         assert_eq!(cube.id, 1);
         assert_eq!(cube.cube_size(), Some(4 - n as u8));
     }
@@ -493,8 +501,14 @@ at 8 recast fern mob Sheep dye 14
         let a = step(&film, shot, &mut scene, frame)?;
         let b = step(&film, shot, &mut replay, frame)?;
         assert_eq!(a.digest, b.digest);
-        let e = &scene.life.entities[0];
-        assert_eq!(e.fleece, if (4..8).contains(&frame) { 30 } else { 14 });
+        let e = &scene.entities[0];
+        assert_eq!(
+            e.form,
+            Form::Wool {
+                dye: 14,
+                shorn: (4..8).contains(&frame)
+            }
+        );
         assert_eq!(
             e.rainbow_wool_tick(),
             (frame < 8).then_some(frame * 20 / film.fps)
@@ -530,7 +544,7 @@ pose second -1,0,-1
         let a = step(&film, shot, &mut first, n)?;
         let b = step(&film, shot, &mut replay, n)?;
         assert_eq!(a.digest, b.digest);
-        let cast = &first.life.entities;
+        let cast = &first.entities;
         assert_eq!(cast.last().unwrap().id, 2);
         assert_eq!(first.encounter.eyes.len(), usize::from(n == 11));
         if n == 3 || n == 11 {
@@ -540,21 +554,27 @@ pose second -1,0,-1
         let pip = &cast[0];
         assert_eq!(pip.id, 1);
         assert_eq!(
-            pip.fleece,
+            pip.form,
             match n {
-                6 => 30,
-                7 => 3,
-                _ => 0,
+                6 => Form::Wool {
+                    dye: 14,
+                    shorn: true
+                },
+                7 => Form::Wool {
+                    dye: 3,
+                    shorn: false
+                },
+                _ => Form::Natural,
             }
         );
         match (n, pip.body) {
             (0 | 4, Body::Thrown { velocity, .. }) => assert_eq!(velocity, [1., 0., 0.]),
             (1 | 2, Body::Thrown { velocity, .. }) => assert_eq!(velocity, [0., 0., 0.5]),
-            (5, Body::Young(_))
-            | (6 | 7, Body::Creature(_))
-            | (8, Body::ChargedCreeper)
-            | (9, Body::SaddledPig)
-            | (10, Body::Drop(_)) => (),
+            (5, Body::Young(_)) | (6 | 7, Body::Creature(_)) | (10, Body::Drop(_)) => (),
+            (8, Body::Creature(rustcraft_survival::life::Creature::Creeper)) => {
+                assert!(pip.powered())
+            }
+            (9, Body::Creature(rustcraft_survival::life::Creature::Pig)) => assert!(pip.saddled()),
             _ => panic!("Unexpected actor at {n}: {pip:?}"),
         }
     }
@@ -581,7 +601,7 @@ at 10 show e off
     for n in 0..12 {
         let frame = step(&film, shot, &mut scene, n)?;
         last = frame.digest;
-        assert!(scene.life.entities.is_empty());
+        assert!(scene.entities.is_empty());
         assert_eq!(scene.encounter.eyes.len(), usize::from(n < 10));
         assert_eq!(scene.encounter.dragon.is_some(), n < 9);
         if let Some(d) = &scene.encounter.dragon {
@@ -955,7 +975,7 @@ fn stage_cast_and_script_scale_independently_of_server_limits() -> Result<()> {
         let frame = step(&film, shot, &mut scene, n)?;
         assert_eq!(frame.cameras[0].clock, 159);
         assert_eq!(scene.peers.len(), 64 - n as usize);
-        assert_eq!(scene.life.entities.len(), 1024 - n as usize);
+        assert_eq!(scene.entities.len(), 1024 - n as usize);
         assert_eq!(scene.skins.len(), 1);
         assert_eq!(scene.layers, vec![2; scene.peers.len()]);
     }
@@ -1410,7 +1430,7 @@ fn passenger_examples_follow_the_hull_across_cuts_and_reverse_seeks() -> Result<
         let mut samples = vec![];
         for f in 0..shot.length {
             scene.advance(&film, shot, f, &mut || Ok(()))?;
-            let hull = &scene.life.entities[0];
+            let hull = &scene.entities[0];
             let Body::Vehicle(kind, yaw) = hull.body else {
                 panic!("missing hull")
             };
@@ -1431,7 +1451,7 @@ fn passenger_examples_follow_the_hull_across_cuts_and_reverse_seeks() -> Result<
             }
             if n < 2 {
                 assert!(
-                    Vec3::from(view.seat(1).unwrap()).distance(scene.life.entities[1].at.into())
+                    Vec3::from(view.seat(1).unwrap()).distance(scene.entities[1].at.into())
                         < 0.0002
                 );
                 assert_eq!(player.held.map(|s| s.id), Some(280));
@@ -1479,10 +1499,10 @@ fn passenger_presets_and_vehicle_variants_build_real_scripts() -> Result<()> {
                 for frame in [0, 99, 36, 0] {
                     assert_eq!(shot.cast[1].ride(frame), Some((0, seat)));
                 }
-                let mut life = Life::default();
+                let mut life = crate::avatars::Cast::default();
                 let mut peers = Vec::new();
                 seats::stage(
-                    &mut life,
+                    &mut life.entities,
                     &mut peers,
                     kind,
                     super::super::Controls {
@@ -1504,8 +1524,18 @@ fn passenger_presets_and_vehicle_variants_build_real_scripts() -> Result<()> {
                     .map(|p| p.feet)
                     .unwrap_or_else(|| life.entities[1].at);
                 assert_eq!(Some(feet), view.seat(seat));
-                assert_eq!(hull.fleece & 3, if seat == 0 { 1 } else { 3 });
-                assert_eq!(hull.fleece & 0x30 != 0, kind.boat() && seat == 0);
+                assert_eq!(
+                    hull.ride().seats,
+                    if seat == 0 {
+                        rustcraft_voxel::vehicles::Seats::FRONT
+                    } else {
+                        rustcraft_voxel::vehicles::Seats::REAR
+                    }
+                );
+                assert_eq!(
+                    hull.ride().paddles() == rustcraft_voxel::vehicles::Paddles::Forward,
+                    kind.boat() && seat == 0
+                );
             }
         }
     }

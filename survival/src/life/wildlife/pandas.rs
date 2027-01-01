@@ -66,8 +66,12 @@ impl family::Families {
         self.pandas
             .get(&parent.id)
             .copied()
-            .filter(|&g| express(g) as u8 == parent.fleece)
-            .unwrap_or_else(|| [ALL.get(parent.fleece as usize).copied().unwrap_or(Normal); 2])
+            .filter(|&g| express(g) as u8 == parent.form.coat())
+            .unwrap_or_else(|| {
+                [ALL.get(parent.form.coat() as usize)
+                    .copied()
+                    .unwrap_or(Normal); 2]
+            })
     }
 
     pub(super) fn cub(&self, a: &Entity, b: &Entity, roll: u64) -> [Gene; 2] {
@@ -81,7 +85,7 @@ impl family::Families {
         ));
         self.pandas.insert(e.id, genes);
         let coat = express(genes);
-        e.fleece = coat as u8;
+        e.paint(coat as u8);
         if coat == Weak {
             e.health = 10;
         }
@@ -92,16 +96,16 @@ impl family::Families {
     }
 }
 
-impl Entity {
+impl crate::life::Actor {
     pub(in crate::life) fn weak_panda(&self) -> bool {
         matches!(
             self.body,
             Body::Creature(Creature::Panda) | Body::Young(Creature::Panda)
-        ) && self.fleece == Weak as u8
+        ) && self.form.coat() == Weak as u8
     }
 
     pub(super) fn panda_speed(&self) -> f32 {
-        if self.fleece == Lazy as u8 {
+        if self.form.coat() == Lazy as u8 {
             7. / 15.
         } else {
             1.
@@ -137,7 +141,7 @@ mod tests {
                 Brown | Weak if hidden != main => Normal,
                 other => other,
             };
-            assert_eq!(e.fleece, visible as u8);
+            assert_eq!(e.form.coat(), visible as u8);
             assert_eq!(e.panda_speed(), if visible == Lazy { 7. / 15. } else { 1. });
             let cap = crate::life::splash::vitality_cap(
                 e,

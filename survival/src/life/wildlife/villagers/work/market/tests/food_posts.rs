@@ -71,11 +71,13 @@ fn all_smoker_and_barrel_orders_charge_the_quoted_cost_and_advance_the_right_sto
             };
             let id = merchant(job, i);
             let (mut world, mut life) = food_stall(id, start, post, job);
-            life.entities[0].fleece = Outfit {
-                profession: job,
-                origin: Origin::Plains,
-            }
-            .code();
+            life.entities[0].form = Form::Villager {
+                outfit: Outfit {
+                    profession: job,
+                    origin: Origin::Plains,
+                },
+                exhausted: false,
+            };
             let fish = matches!(goods, 350 | 517).then_some(stack(item, count));
             let held = if fish.is_some() {
                 Stack::one(EMERALD)

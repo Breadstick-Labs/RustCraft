@@ -4,7 +4,7 @@ use brain::Focus;
 fn hunter(life: &mut Life, snow: bool, kit: bool) -> u64 {
     let id = add(life, Fox, 0, 0);
     let fox = life.entities.last_mut().unwrap();
-    fox.fleece = u8::from(snow);
+    fox.paint(u8::from(snow));
     fox.health = Fox.max_hp();
     if kit {
         fox.body = Body::Young(Fox);
@@ -362,7 +362,7 @@ fn fox_den_interruptions_include_animals_and_visitors_behind_a_wall() {
             }
         }
         assert!(view(&l, id).fox_sleeping());
-        assert!(!mob(&l, id).fox_sleeping());
+        assert!(!mob(&l, id).as_view().fox_sleeping());
         match case {
             "tame" | "wolf" => {
                 let dog = add(&mut l, Wolf, 2, 0);

@@ -1,6 +1,6 @@
 //! One visible group per actor. Independent of opacity, block light, and
 //! previous frames so rewind, reconnection and Studio all share the effect.
-use super::{Body, Entity, Vertex};
+use super::{ActorView, Body, Vertex};
 use glam::Vec3;
 use std::f32::consts::TAU;
 
@@ -76,7 +76,7 @@ fn rescue_sparks_are_bounded_and_repeatable() {
     }
 }
 
-pub(super) fn particles(out: &mut Vec<Vertex>, e: &Entity, tick: u64, eye: [f32; 3]) {
+pub(super) fn particles(out: &mut Vec<Vertex>, e: &ActorView, tick: u64, eye: [f32; 3]) {
     let at = Vec3::from(e.at);
     if e.health == 0 || at.distance_squared(eye.into()) > 64. * 64. {
         return;
@@ -127,11 +127,11 @@ pub(super) fn particles(out: &mut Vec<Vertex>, e: &Entity, tick: u64, eye: [f32;
 
 #[test]
 fn crystals_replay_and_squirt_disappears_without_leaking_to_distant_views() {
-    use rustcraft_survival::life::{Creature::GlowSquid, Life};
-    let mut life = Life::default();
+    use rustcraft_survival::life::Creature::GlowSquid;
+    let mut life = crate::avatars::Cast::default();
     life.entity([0.; 3], Body::Creature(GlowSquid), 10);
     let mut e = life.entities.pop().unwrap();
-    let render = |e: &Entity, tick| {
+    let render = |e: &ActorView, tick| {
         let mut out = Vec::new();
         particles(&mut out, e, tick, [0., 0., 4.]);
         assert!(
@@ -143,7 +143,7 @@ fn crystals_replay_and_squirt_disappears_without_leaking_to_distant_views() {
     let mut squid = e.clone();
     squid.body = Body::Creature(rustcraft_survival::life::Creature::Squid);
     assert!(render(&squid, 0).is_empty());
-    squid.fleece = 2;
+    squid.set_ink_age(Some(1));
     let mut ink = Vec::new();
     particles(&mut ink, &squid, 0, [0., 0., 4.]);
     assert_eq!(ink.len(), 16 * 24);
@@ -152,7 +152,10 @@ fn crystals_replay_and_squirt_disappears_without_leaking_to_distant_views() {
     assert_eq!(idle.len(), 3 * 24);
     assert_eq!(render(&e, 40), idle);
     assert_ne!(render(&e, 7), idle);
-    e.fleece = 128 + 100;
+    e.form = rustcraft_survival::life::Form::GlowSquid {
+        dark_ticks: 100,
+        ink: true,
+    };
     let burst = render(&e, 0);
     assert_eq!(burst.len(), 19 * 24);
     assert_eq!(burst, render(&e, 0));
@@ -161,7 +164,10 @@ fn crystals_replay_and_squirt_disappears_without_leaking_to_distant_views() {
         (Body::Young(GlowSquid), 0.5),
     ] {
         e.body = body;
-        e.fleece = 128 + 94;
+        e.form = rustcraft_survival::life::Form::GlowSquid {
+            dark_ticks: 94,
+            ink: true,
+        };
         let points = render(&e, 0);
         // A complete visible burst should sit in open water, including
         // when small residents take the same attack.
@@ -177,7 +183,10 @@ fn crystals_replay_and_squirt_disappears_without_leaking_to_distant_views() {
         assert!(exterior >= 12, "{exterior} droplets outside the mantle");
     }
     e.body = Body::Creature(GlowSquid);
-    e.fleece = 80;
+    e.form = rustcraft_survival::life::Form::GlowSquid {
+        dark_ticks: 80,
+        ink: false,
+    };
     assert_eq!(render(&e, 0), idle);
     let mut out = vec![];
     particles(&mut out, &e, 0, [0., 0., 65.]);

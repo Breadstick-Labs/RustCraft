@@ -3,10 +3,6 @@
 use super::*;
 use Creature::Creaking;
 
-const ROOTED: u8 = 1;
-const STILL: u8 = 2;
-const AWAKE: u8 = 4;
-
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(in crate::life::wildlife) struct Grove {
     heart: Option<Cell>,
@@ -18,24 +14,44 @@ pub(in crate::life::wildlife) struct Grove {
     gaze: Option<Point>,
 }
 
-impl Entity {
+impl crate::life::Actor {
+    fn link_heart(&mut self, linked: bool) {
+        if let Form::Creaking { rooted, .. } = &mut self.form {
+            *rooted = linked;
+        } else if linked {
+            self.form = Form::Creaking {
+                rooted: true,
+                still: false,
+                awake: false,
+            };
+        }
+    }
     pub(in crate::life::wildlife) fn pause_creaking(&mut self) {
-        self.fleece &= ROOTED;
+        self.form = Form::Creaking {
+            rooted: self.linked_creaking(),
+            still: false,
+            awake: false,
+        };
     }
 
     pub(in crate::life) fn linked_creaking(&self) -> bool {
-        matches!(self.body, Body::Creature(Creaking)) && self.fleece & ROOTED != 0
+        matches!(self.body, Body::Creature(Creaking))
+            && matches!(self.form, Form::Creaking { rooted: true, .. })
     }
     /// The body holds still under observation, even during an interrupted swing.
     pub fn creaking_frozen(&self) -> bool {
-        matches!(self.body, Body::Creature(Creaking)) && self.fleece & STILL != 0
+        matches!(self.body, Body::Creature(Creaking))
+            && matches!(self.form, Form::Creaking { still: true, .. })
     }
 
     /// Eye glow continues while stalking, including brief breaks in sight.
     pub fn creaking_awake(&self) -> bool {
         matches!(self.body, Body::Creature(Creaking))
             && self.health > 0
-            && self.fleece & (STILL | AWAKE) != 0
+            && matches!(
+                self.form,
+                Form::Creaking { still: true, .. } | Form::Creaking { awake: true, .. }
+            )
     }
 }
 
@@ -181,9 +197,11 @@ impl Brain {
             }
         };
         grove.frozen = frozen;
-        e.fleece = (u8::from(grove.heart.is_some()) * ROOTED)
-            | (u8::from(frozen) * STILL)
-            | (u8::from(grove.active) * AWAKE);
+        e.form = Form::Creaking {
+            rooted: grove.heart.is_some(),
+            still: frozen,
+            awake: grove.active,
+        };
         self.grove = Some(grove);
         plan
     }
@@ -198,7 +216,7 @@ impl Life {
                 && self.brains.get(&e.id).and_then(Brain::heart) == Some(p)
             {
                 e.health = 0;
-                e.fleece = 0;
+                e.form = Form::Natural;
                 self.brains.remove(&e.id);
             }
         }
@@ -216,15 +234,15 @@ impl Life {
             let root = self.brains.get(&e.id).and_then(Brain::heart);
             if let Some(root) = root {
                 if self.environment.heart_links.insert(root) {
-                    e.fleece |= ROOTED;
+                    e.link_heart(true);
                 } else {
                     // A duplicate claim from an edited save cannot double the crop.
                     e.health = 0;
-                    e.fleece = 0;
+                    e.form = Form::Natural;
                     self.brains.remove(&e.id);
                 }
             } else {
-                e.fleece &= !ROOTED;
+                e.link_heart(false);
             }
         }
     }
@@ -276,7 +294,11 @@ impl Life {
             if let Some(at) = self.grove_site(w, root, players) {
                 self.entity(at, Body::Creature(Creaking), Creaking.max_hp());
                 let e = self.entities.last_mut().unwrap();
-                e.fleece = ROOTED;
+                e.form = Form::Creaking {
+                    rooted: true,
+                    still: false,
+                    awake: false,
+                };
                 let mut body = Mob::unowned(Creaking, at, false);
                 body.id = e.id;
                 let mut brain = Brain::new(body, self.time);

@@ -64,7 +64,11 @@ fn young_model_edges_can_be_aimed_at_as_the_animal_turns() {
         ] {
             let mut life = Life::default();
             life.entity([0., 116., 0.], Body::Young(kind), 4);
-            life.entities[0].fleece = fleece;
+            if kind == Sheep {
+                life.entities[0].set_shorn(fleece == 16);
+            } else {
+                life.entities[0].paint(fleece);
+            }
             let vertices = mesh(ornate, CreatureModel::Young(kind, fleece));
             // Both X faces contain all eight corners. Sample each once at rest
             // and at both extremes of the stride, through a complete turn.
@@ -139,18 +143,21 @@ fn feet_touch_the_ground_and_ears_clear_the_courtship_marker() {
 #[test]
 fn rainbow_wool_only_tints_fleece_and_uses_one_mesh_per_shape() {
     for body in [Body::Creature(Sheep), Body::Young(Sheep)] {
-        let mut life = Life::default();
+        let mut life = crate::avatars::Cast::default();
         life.entity([0.; 3], body, 8);
         let e = &mut life.entities[0];
         for shorn in [false, true] {
-            e.fleece = 14 | (u8::from(shorn) << 4);
+            e.form = rustcraft_survival::life::Form::Wool { dye: 14, shorn };
             e.set_rainbow_wool(None);
             let ordinary = CreatureModel::of(e).unwrap();
             e.set_rainbow_wool(Some(0));
             let cycling = CreatureModel::of(e).unwrap();
             assert!(ordinary != cycling);
             for tick in 1..=400 {
-                e.fleece = (tick % 16) as u8 | (u8::from(shorn) << 4);
+                e.form = rustcraft_survival::life::Form::Wool {
+                    dye: (tick % 16) as u8,
+                    shorn,
+                };
                 e.set_rainbow_wool(Some(tick));
                 assert!(CreatureModel::of(e) == Some(cycling));
             }
@@ -293,13 +300,18 @@ fn classic_shearing_removes_hood_and_cuffs_without_moving_the_animal() {
 #[test]
 fn pig_coats_keep_their_head_ears_and_tack_across_voice_changes() {
     for ornate in [false, true] {
-        for body in [Body::Creature(Pig), Body::SaddledPig, Body::Young(Pig)] {
-            let mut life = Life::default();
+        for (body, saddled) in [
+            (Body::Creature(Pig), false),
+            (Body::Creature(Pig), true),
+            (Body::Young(Pig), false),
+        ] {
+            let mut life = crate::avatars::Cast::default();
             life.entity([0.; 3], body, 10);
             let e = life.entities.first_mut().unwrap();
+            e.set_saddled(saddled);
             let mut shapes = std::collections::HashSet::new();
             for coat in 0..=2 {
-                e.fleece = coat;
+                e.paint(coat);
                 let baseline = CreatureModel::of(e).unwrap();
                 let vertices = mesh(ornate, baseline);
                 let tags: Vec<_> = vertices.iter().map(|v| v.tile & 255).collect();
@@ -307,10 +319,10 @@ fn pig_coats_keep_their_head_ears_and_tack_across_voice_changes() {
                 assert!(tags.contains(&if ornate { 82 } else { 95 }));
                 assert!(shapes.insert(bytemuck::cast_slice::<_, u8>(&vertices).to_vec()));
                 for voice in 0..=7 {
-                    e.fleece = coat | 16 | voice << 5;
+                    e.form = rustcraft_survival::life::Form::breed(Pig, coat, voice);
                     assert!(CreatureModel::of(e) == Some(baseline));
                 }
-                if matches!(body, Body::SaddledPig) {
+                if saddled {
                     let pig = mesh(ornate, CreatureModel::Adult(Pig, coat));
                     assert!(vertices.len() > pig.len());
                     assert_eq!(
@@ -319,10 +331,10 @@ fn pig_coats_keep_their_head_ears_and_tack_across_voice_changes() {
                     );
                 }
             }
-            e.fleece = 0;
+            e.form = rustcraft_survival::life::Form::Natural;
             let default = CreatureModel::of(e);
             for coat in 3..=15 {
-                e.fleece = coat;
+                e.paint(coat);
                 assert!(CreatureModel::of(e) == default);
             }
         }
@@ -350,7 +362,7 @@ fn regional_coats_and_shearing_change_the_mesh_without_voice_aliases() {
                         "{kind:?} {code} young={young} ornate={ornate}"
                     );
                     for voice in 0..kind.voices().len().max(1) as u8 {
-                        let mut life = Life::default();
+                        let mut life = crate::avatars::Cast::default();
                         life.entity(
                             [0.; 3],
                             if young {
@@ -360,7 +372,8 @@ fn regional_coats_and_shearing_change_the_mesh_without_voice_aliases() {
                             },
                             10,
                         );
-                        life.entities[0].fleece = code | voice << 5;
+                        life.entities[0].form =
+                            rustcraft_survival::life::Form::breed(kind, code, voice);
                         assert!(CreatureModel::of(&life.entities[0]) == Some(model));
                     }
                 }

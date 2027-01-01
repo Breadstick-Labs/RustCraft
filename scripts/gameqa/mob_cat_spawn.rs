@@ -51,7 +51,7 @@ fn cat_spawn_needs_five_claims_and_a_free_place_before_rolling_the_moon() {
                         Body::Creature(Creature::Cat) | Body::Young(Creature::Cat)
                     )
                 })
-                .map(|e| (e.id, e.fleece))
+                .map(|e| (e.id, e.form))
                 .collect::<Vec<_>>()
         };
         g.wait(1);
@@ -68,7 +68,7 @@ fn cat_spawn_needs_five_claims_and_a_free_place_before_rolling_the_moon() {
         assert_eq!(g.life.time, 1200);
         assert_eq!(&after[..cats], &prior);
         assert_eq!(
-            after.get(cats).map(|&(_, coat)| coat & 31),
+            after.get(cats).map(|&(_, coat)| coat.coat()),
             added,
             "{beds} {residents} {cats} {day}"
         );
@@ -114,7 +114,7 @@ fn cat_spawn_eggs_distinguish_a_workroom_from_an_imitation_floor() {
         let cat = &g.life.entities[0];
         assert_eq!(cat.at, [-2967.5, 66., 1048.5]);
         assert!(matches!(cat.body, Body::Creature(Creature::Cat)));
-        assert_eq!(cat.fleece & 31 == 1, hut);
+        assert_eq!(cat.form.coat() == 1, hut);
     }
 }
 
@@ -127,7 +127,7 @@ fn cat_spawn_replaces_a_lost_resident_only_on_a_loaded_return() {
             .entities
             .iter()
             .filter(|e| matches!(e.body, Body::Creature(Creature::Cat)))
-            .map(|e| (e.id, e.fleece))
+            .map(|e| (e.id, e.form))
             .collect::<Vec<_>>()
     };
     // Sharpness V settles the encounter with one fully charged hit.
@@ -139,7 +139,7 @@ fn cat_spawn_replaces_a_lost_resident_only_on_a_loaded_return() {
     let resident = cats(&g);
     assert_eq!(resident.len(), 1);
     let (id, coat) = resident[0];
-    assert_eq!(coat & 31, 1);
+    assert_eq!(coat.coat(), 1);
     g.reload();
     g.wait(19);
     assert_eq!(cats(&g), resident);
@@ -172,7 +172,7 @@ fn cat_spawn_replaces_a_lost_resident_only_on_a_loaded_return() {
     let replacement = cats(&g);
     assert_eq!(replacement.len(), 1);
     assert_ne!(replacement[0].0, id);
-    assert_eq!(replacement[0].1 & 31, 1);
+    assert_eq!(replacement[0].1.coat(), 1);
     g.reload();
     g.wait(20);
     assert_eq!(cats(&g), replacement);

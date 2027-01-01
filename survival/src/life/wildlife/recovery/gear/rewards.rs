@@ -31,8 +31,7 @@ impl Recovery {
             Body::Young(k @ (Zombie | Drowned | Husk | Frostbite | Pigman)) => (k, 12),
             Body::Young(Hoglin) => return 3,
             Body::Young(k @ (Zoglin | Piglin)) => (k, 5),
-            Body::SaddledPig => return Encounter::creature_xp(Pig, seed),
-            Body::ChargedCreeper => return 5,
+
             Body::Creature(kind) => (kind, Encounter::creature_xp(kind, seed)),
             _ => return 0,
         };
@@ -163,8 +162,8 @@ mod tests {
             (Body::Young(Frog), 0, 0),
             (Body::Young(ZombieHorse), 0, 0),
             (Body::Young(SulfurCube), 0, 0),
-            (Body::ChargedCreeper, 5, 5),
-            (Body::SaddledPig, 1, 3),
+            (Body::Creature(Creature::Creeper), 5, 5),
+            (Body::Creature(Creature::Pig), 1, 3),
         ] {
             assert_eq!(
                 awards(body, MobKit::default()),

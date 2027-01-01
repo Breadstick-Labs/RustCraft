@@ -4,6 +4,8 @@
 use super::*;
 use crate::alchemy::{Dose, Effect};
 use attention::Mark;
+#[cfg(test)]
+mod history_tests;
 mod spear;
 mod zombie;
 
@@ -18,8 +20,27 @@ pub(in crate::life::wildlife) struct Pursuit {
     style: Style,
     locked: u16,
     throw: Option<(ShotKind, u16)>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "crate::migration::present",
+        skip_serializing_if = "Option::is_none"
+    )]
     spear: Option<spear::Charge>,
+    // Paired until 1.5.3. Only the checkpoint reader can supply these.
+    #[serde(
+        default,
+        rename = "retreat",
+        deserialize_with = "crate::migration::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    legacy_retreat: Option<u64>,
+    #[serde(
+        default,
+        rename = "second",
+        deserialize_with = "crate::migration::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    legacy_second: Option<bool>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     zombie_arrived: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -58,6 +79,8 @@ impl Pursuit {
             locked: 0,
             throw: None,
             spear: None,
+            legacy_retreat: None,
+            legacy_second: None,
             zombie_arrived: false,
             zombie_endpoint: None,
             frozen: false,
@@ -376,7 +399,9 @@ impl Brain {
         self.barrage = None;
         self.bow = None;
         if matches!(me.kind, Spider | CaveSpider)
-            && let Some(m) = s.visible_mob(w, 6., |m| m.kind == Armadillo && m.appearance & 3 == 0)
+            && let Some(m) = s.visible_mob(w, 6., |m| {
+                m.kind == Armadillo && m.form.armor().roll == form::Roll::Open
+            })
         {
             self.pursuit = None;
             return Plan::escape(me, m.at, 0.19);

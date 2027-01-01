@@ -14,13 +14,13 @@ const SETTLE: u8 = 40;
 const FINISH: u16 = 600;
 const TIMEOUT: u16 = 48_000;
 
-impl Entity {
+impl crate::life::Actor {
     /// A banner indicates rank. Event membership belongs to the host.
     pub fn raid_captain(&self) -> bool {
         matches!(
             self.body,
             Body::Creature(Creature::Vindicator | Creature::Pillager)
-        ) && self.fleece & 15 == 1
+        ) && self.form == Form::Captain
     }
 }
 
@@ -232,8 +232,22 @@ impl Village {
 }
 
 impl Raids {
+    pub(in crate::life) fn check_records(
+        &self,
+        ids: crate::life::identity::Issued,
+    ) -> std::io::Result<()> {
+        for raid in &self.0 {
+            ids.set(&raid.members)?;
+        }
+        Ok(())
+    }
+
     pub(in crate::life) fn empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    pub(super) fn members(&self) -> impl Iterator<Item = u64> {
+        self.0.iter().flat_map(|r| r.members.iter().copied())
     }
 
     pub(in crate::life) fn contains(&self, id: u64) -> bool {

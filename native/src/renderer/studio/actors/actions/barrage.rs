@@ -85,8 +85,8 @@ pub(super) fn pose(actor: Actor, frame: u32) -> MobSignal {
     }
 }
 
-fn axis(fleece: u8) -> Vec3 {
-    match ShulkerShell::decode(fleece).face {
+fn axis(shell: ShulkerShell) -> Vec3 {
+    match shell.face {
         1 => -Vec3::Y,
         2 => Vec3::Z,
         3 => -Vec3::Z,
@@ -103,7 +103,7 @@ pub(in super::super) fn bounds(actor: Actor) -> (Vec3, f32) {
             let Actor::Mob(mob) = actor else {
                 unreachable!()
             };
-            (Vec3::Y * 0.5 + axis(mob.fleece()) * 0.5, 1.53)
+            (Vec3::Y * 0.5 + axis(mob.form().shell()) * 0.5, 1.53)
         }
         SnowGolem | Llama | TraderLlama => (Vec3::new(0., 1.02, -0.83), 2.08),
         Witch => (Vec3::new(0., 1.25, -0.43), 1.62),
@@ -111,22 +111,22 @@ pub(in super::super) fn bounds(actor: Actor) -> (Vec3, f32) {
     }
 }
 
-pub(super) fn enact(actor: Actor, signal: MobSignal, life: &mut Life) {
+pub(super) fn enact(actor: Actor, signal: MobSignal, cast: &mut Cast) {
     let k = caster(actor).unwrap();
-    let e = &mut life.entities[0];
+    let e = &mut cast.entities[0];
     let young = matches!(e.body, Body::Young(_));
     let pitch = (1.62 - k.species().dimensions(young)[2]).atan2(6.);
     *e = e.clone().with_mob_pose(signal, 0., pitch, false);
     if k == Shulker && matches!(signal, Draw(_) | Strike(_)) {
-        let mut shell = ShulkerShell::decode(e.fleece);
+        let mut shell = e.form.shell();
         shell.open = true;
-        e.fleece = shell.encode();
+        e.form = rustcraft_survival::life::Form::Shulker(shell);
     }
     let Strike(age) = signal else { return };
     let at = Vec3::from(e.at);
     let mut start = at;
     let (body, last) = if k == Shulker {
-        let up = axis(e.fleece);
+        let up = axis(e.form.shell());
         let dir = if up.z != 0. { Vec3::X } else { -Vec3::Z };
         // Straight first segment of the guided shot. At release its
         // velocity is zero, then it closes on a growing target speed.
@@ -188,10 +188,15 @@ pub(super) fn enact(actor: Actor, signal: MobSignal, life: &mut Life) {
     };
     if age <= last {
         // Stable IDs allow the same sub-tick interpolation after a scrub.
-        let mut shot = rustcraft_survival::life::Entity::staged(e.id + 1, start.into(), body, 0);
+        let mut shot = rustcraft_survival::life::ActorView::staged(
+            e.id + 1,
+            start.into(),
+            body,
+            rustcraft_survival::life::Form::Natural,
+        );
         for _ in 0..age {
             shot.stage_bow_step();
         }
-        life.entities.push(shot);
+        cast.entities.push(shot);
     }
 }

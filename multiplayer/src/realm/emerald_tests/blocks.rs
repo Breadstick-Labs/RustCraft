@@ -28,6 +28,29 @@ async fn natural_saves_keep_their_generator_on_both_transports() -> Result<()> {
     host.shutdown().await
 }
 
+#[test]
+fn incomplete_trial_terrain_is_refused_before_start_or_publication() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let path = root.join("bare.rcvox");
+    for trial in [
+        Block::EmptySpawner.trial_pose(true, 1),
+        Block::TrialSlowSkeletonSpawner.trial_pose(false, 2),
+    ] {
+        let mut world = World::with_generator(51, Generator::EmeraldHighlands);
+        world.set(9, 108, 13, trial);
+        world.save(&path)?;
+        let bytes = std::fs::read(&path)?;
+        let error = Realm::open(&root.join("world"), "51", Some(&path))
+            .err()
+            .unwrap();
+        assert!(error.to_string().contains("[9, 108, 13]"), "{error}");
+        assert!(!root.join("world/level.rcnet").exists());
+        assert_eq!(std::fs::read(&path)?, bytes);
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn added_blocks_cross_chunk_seams_on_native_and_browser_after_restart() -> Result<()> {
     let dir = tempfile::tempdir()?;
@@ -148,8 +171,69 @@ async fn added_blocks_cross_chunk_seams_on_native_and_browser_after_restart() ->
     for i in 1..=6 {
         design = rustcraft_survival::stations::preview([design, Stack::one(351)], i).unwrap();
     }
-    for (first, import) in [(true, Some(world)), (false, None)] {
-        let host = start(root, import, Mode::Creative).await?;
+    // This palette includes every encounter phase. Unlike a bare terrain
+    // import, the fixture must own the players, clocks and selected eggs.
+    {
+        use serde_json::json;
+        let mut cages = Vec::new();
+        let mut waves = Vec::new();
+        let mut issued = 0;
+        for &(p, block) in &cells {
+            let Some((selector, ominous, phase)) = block.trial_state() else {
+                continue;
+            };
+            if selector == Block::EmptySpawner {
+                cages.push(json!([p, {"Trial": {"occupant": {"Adult": "Skeleton"}}}]));
+            }
+            if phase >= 2 {
+                let players = if phase == 5 { vec![] } else { vec![1] };
+                // Active cages are waiting for their first birth. Every
+                // payout and cooldown must account for a whole solo wave.
+                use Block::*;
+                let spawned = match selector {
+                    _ if phase == 2 => 0,
+                    TrialBreezeSpawner => 2,
+                    TrialSpiderSpawner
+                    | TrialCaveSpiderSpawner
+                    | TrialSilverfishSpawner
+                    | TrialSlimeSpawner
+                        if ominous =>
+                    {
+                        12
+                    }
+                    _ => 6,
+                };
+                issued += spawned;
+                waves.push(json!([p, {
+                    "players": players, "living": [], "spawned": spawned, "next": 40,
+                    "reward": 40, "cooldown": 36000, "potato_rewards": true
+                }]));
+            }
+        }
+        assert_eq!((cages.len(), waves.len()), (10, 120));
+        assert_eq!(issued, 588);
+        let mut life = serde_json::to_value(Life::default())?;
+        life["next_id"] = json!(issued);
+        life["cages"] = json!(cages);
+        life["relics"] = json!({"waves": waves, "claims": [], "vaults": [], "omens": {}});
+        let terrain = root.join("uplands.rcvox");
+        World::with_generator(51, Generator::EmeraldHighlands).save(&terrain)?;
+        let mut realm = Realm::open_with_rules(
+            &root.join("world"),
+            "51",
+            Some(&terrain),
+            Mode::Creative,
+            true,
+        )?;
+        crate::identity::HostKey::open(&root.join("world"))?;
+        realm.layers.insert(
+            Dimension::Overworld,
+            Layer::new(world, serde_json::from_value(life)?),
+        );
+        realm.checkpoint().write()?;
+    }
+    for first in [true, false] {
+        let host = start(root, None, Mode::Creative).await?;
         // Paired with the live support test below. Read the saved IDs before
         // neighbors, gravity, power, or water can change the fixture.
         host.with_realm(|r| r.palette_snapshot = true).await;

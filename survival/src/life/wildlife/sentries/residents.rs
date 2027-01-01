@@ -119,7 +119,10 @@ mod tests {
         assert_eq!(l.entities.len(), 1);
         let guard = &l.entities[0];
         assert!(matches!(guard.body, Body::Creature(Creature::IronGolem)));
-        assert_eq!((guard.at, guard.health, guard.fleece), (at, 100, 0));
+        assert_eq!(
+            (guard.at, guard.health, guard.form),
+            (at, 100, Form::Natural)
+        );
         assert!(l.sentries.occupied.contains(&marker));
         l.entities.clear();
         l = reload(&l);

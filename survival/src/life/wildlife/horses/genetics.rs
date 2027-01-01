@@ -1,6 +1,6 @@
 use super::*;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
 #[repr(u8)]
 pub enum Color {
     White,
@@ -24,7 +24,7 @@ impl Color {
     ];
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
 #[repr(u8)]
 pub enum Marking {
     Plain,
@@ -45,7 +45,7 @@ impl Marking {
 }
 
 /// Stable dense numbering for the appearance byte, independent of age and tack.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Coat {
     pub color: Color,
     pub marking: Marking,
@@ -125,6 +125,7 @@ pub(in crate::life) struct Traits {
 }
 
 impl Traits {
+    pub(in crate::life) const MAX_HEALTH: u16 = 30;
     pub(in crate::life::wildlife) fn wild_health(roll: u64) -> u16 {
         15 + (mix(roll ^ 0xbc1a_9675) % 8) as u16 + (mix(roll ^ 0x6bf2_490a) % 9) as u16
     }
@@ -138,7 +139,7 @@ impl Traits {
     }
 
     pub(super) fn valid(self) -> bool {
-        (15..=30).contains(&self.health)
+        (15..=Self::MAX_HEALTH).contains(&self.health)
             && (0.1125..=0.3375).contains(&self.speed)
             && (0.4..=1.).contains(&self.jump)
     }

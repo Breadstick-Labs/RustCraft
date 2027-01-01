@@ -7,7 +7,10 @@ fn fatal_zombie_bite_on_hard_changes_the_victim_in_place() {
     add(&mut life, Creature::Zombie, 0, 0);
     let id = add(&mut life, Creature::Villager, 1, 0);
     life.entities[1].health = 1;
-    life.entities[1].fleece = 45;
+    life.entities[1].form = Form::Villager {
+        outfit: Outfit::from_code(45, false),
+        exhausted: false,
+    };
     // Keep the resident within reach through the first attack cooldown.
     for (x, z) in [(-1, 0), (2, 0), (0, -1), (0, 1), (1, -1), (1, 1)] {
         for y in Y..Y + 3 {
@@ -17,7 +20,7 @@ fn fatal_zombie_bite_on_hard_changes_the_victim_in_place() {
     ticks(&mut life, &mut w, point(8, 0), 7);
     let e = mob(&life, id);
     assert!(matches!(e.body, Body::Creature(Creature::Zombie)));
-    assert_eq!(e.fleece, 45);
+    assert_eq!(e.zombie_villager().unwrap().code(), 45);
     assert_eq!(e.health, 20);
 }
 use crate::{alchemy::BrewingStand, progress::Mode};
@@ -50,7 +53,7 @@ fn bottle(l: &mut Life, at: Point, meta: u16) {
 }
 
 fn snapshot(l: &Life, id: u64) -> crate::life::recovery::Patient {
-    *l.village_view(point(0, 2), 0, &l.entities)
+    *l.village_view(point(0, 2), 0, &l.resident_views())
         .patient(id)
         .unwrap()
 }
@@ -63,7 +66,7 @@ fn a_tag_cannot_start_or_block_a_weakened_patients_apple_cure() {
         ..Default::default()
     };
     let id = add(&mut l, Creature::Zombie, 0, 0);
-    l.entities[0].fleece = 37;
+    l.entities[0].form = Form::Infected(Outfit::from_code(37, false));
     bottle(&mut l, point(0, 0), 16392);
     let tag = l
         .library
@@ -84,7 +87,7 @@ fn a_tag_cannot_start_or_block_a_weakened_patients_apple_cure() {
         l.tend_patients(&w, &[(0, resident)]);
     }
     assert!(mob(&l, id).villager().is_some());
-    let view = l.village_view(point(0, 1), a.owner, &l.entities);
+    let view = l.village_view(point(0, 1), a.owner, &l.resident_views());
     assert_eq!(view.name_for(id), Some("Ari"));
     assert_eq!(view.grateful, [id]);
 }
@@ -101,7 +104,7 @@ fn untreated_splash_expiry_occlusion_and_competing_rescues_use_one_plain_apple()
         ..Default::default()
     };
     let id = add(&mut l, Creature::Zombie, 0, 0);
-    l.entities[0].fleece = 37;
+    l.entities[0].form = Form::Infected(Outfit::from_code(37, false));
     let apple = Stack {
         count: 2,
         ..Stack::one(322)
@@ -148,12 +151,28 @@ fn untreated_splash_expiry_occlusion_and_competing_rescues_use_one_plain_apple()
     let e = mob(&l, id);
     assert!(e.villager().is_some());
     assert_eq!(l.recovery.attack(&l.alchemy, id, 3), 3);
-    assert!(l.village_view(e.at, 42, &l.entities).grateful.contains(&id));
-    assert!(l.village_view(e.at, 17, &l.entities).grateful.is_empty());
-    assert!(l.village_view(e.at, 42, &l.entities).dizzy.contains(&id));
+    assert!(
+        l.village_view(e.at, 42, &l.resident_views())
+            .grateful
+            .contains(&id)
+    );
+    assert!(
+        l.village_view(e.at, 17, &l.resident_views())
+            .grateful
+            .is_empty()
+    );
+    assert!(
+        l.village_view(e.at, 42, &l.resident_views())
+            .dizzy
+            .contains(&id)
+    );
     let pos = e.at;
     l.time += 200;
-    assert!(l.village_view(pos, 42, &l.entities).dizzy.is_empty());
+    assert!(
+        l.village_view(pos, 42, &l.resident_views())
+            .dizzy
+            .is_empty()
+    );
 }
 
 #[test]
@@ -175,7 +194,7 @@ fn brewed_weakness_projectile_works_in_creative_and_does_not_kill_the_patient() 
         ..Default::default()
     };
     let id = add(&mut l, Creature::Zombie, 0, 0);
-    l.entities[0].fleece = 8;
+    l.entities[0].form = Form::Infected(Outfit::from_code(8, false));
     assert_eq!(press(&mut l, &mut w, &mut a, splash), Some(splash));
     for _ in 0..12 {
         l.tick(&mut w, &[point(0, 2)]);
@@ -192,7 +211,7 @@ fn brewed_weakness_projectile_works_in_creative_and_does_not_kill_the_patient() 
     l.tick(&mut w, &[point(0, 2)]);
     assert!(l.entities.is_empty());
     assert!(
-        l.village_view(point(0, 2), 0, &l.entities)
+        l.village_view(point(0, 2), 0, &l.resident_views())
             .patients
             .is_empty()
     );
@@ -243,8 +262,8 @@ fn cage_reconfiguration_between_equal_block_ids_survives_reload_and_clears_on_re
         ..aim(0.)
     };
     for meta in [27, 27, 54, 27] {
-        let old = l.configured_egg(p, Block::ZombieSpawner).unwrap();
-        l.spawner_ticks.insert(p, Countdown::Ordinary(13));
+        let old = l.configured_egg(p, w.block_state(p)).unwrap();
+        l.cages.insert(p, cages::Cage::timed(old, 13));
         let hand = Stack {
             meta,
             ..Stack::one(383)
@@ -253,25 +272,31 @@ fn cage_reconfiguration_between_equal_block_ids_survives_reload_and_clears_on_re
         l.act(&mut w, &mut a, aim, false, Some(Command::Use));
         let unchanged = meta == u64::from(old.meta);
         assert_eq!(a.pack.items.belt[0].is_some(), unchanged);
-        assert_eq!(l.spawner_ticks.contains_key(&p), unchanged);
+        assert_eq!(l.cages[&p].ticks(), if unchanged { 13 } else { 20 });
         l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
         assert_eq!(
-            u64::from(l.configured_egg(p, Block::ZombieSpawner).unwrap().meta),
+            u64::from(l.configured_egg(p, w.block_state(p)).unwrap().meta),
             meta
         );
         assert_eq!(
-            l.village_view(aim.feet, 0, &[]).cages.contains(&p),
+            l.cage_views(&w, aim.feet)[0].occupant == SpawnSpec::ZombieVillager,
             meta == 27
         );
-        assert!(l.village_view(point(19, 0), 0, &[]).cages.is_empty());
+        assert!(l.cage_views(&w, point(19, 0)).is_empty());
     }
     assert!(l.change(&mut w, p, Block::Air));
     assert!(l.change(&mut w, p, Block::ZombieSpawner));
-    assert_eq!(l.configured_egg(p, Block::ZombieSpawner).unwrap().meta, 54);
-    l.recovery.cages.insert(p);
+    assert_eq!(l.configured_egg(p, w.block_state(p)).unwrap().meta, 54);
+    l.cages.insert(
+        p,
+        cages::Cage::Timed {
+            occupant: SpawnSpec::ZombieVillager,
+            ticks: 13,
+        },
+    );
     let blast = l.machines.detonate(&mut w, p, 4, l.time);
     l.apply_blast(&mut w, blast);
-    assert!(l.recovery.cages.is_empty());
+    assert!(l.cages.is_empty());
 }
 
 #[test]
@@ -289,7 +314,7 @@ fn egg_on_a_matching_adult_produces_a_child_of_that_origin_only() {
     };
     l.rules.spawn_monsters = true;
     assert_eq!(press(&mut l, &mut w, &mut a, egg(27)), Some(egg(27)));
-    l.entities[0].fleece = look.code();
+    l.entities[0].form = Form::Infected(look);
     assert_eq!(press(&mut l, &mut w, &mut a, egg(54)), Some(egg(54)));
     l.rules.difficulty = Difficulty::Peaceful;
     assert_eq!(press(&mut l, &mut w, &mut a, egg(27)), Some(egg(27)));
@@ -400,7 +425,10 @@ mod validation {
                 let id = add(&mut l, Creature::Villager, 0, 0);
                 let e = l.entities.last_mut().unwrap();
                 e.health = 1;
-                e.fleece = outfit.code();
+                e.form = Form::Villager {
+                    outfit,
+                    exhausted: false,
+                };
                 if young {
                     e.body = Body::Young(Creature::Villager);
                 }
@@ -456,7 +484,7 @@ mod validation {
                 assert_eq!(e.age, 0);
                 assert!(l.defeated.is_empty());
                 assert_eq!(l.entities.len(), 1);
-                let rescued = l.village_view(point(0, 1), a.owner, &l.entities);
+                let rescued = l.village_view(point(0, 1), a.owner, &l.resident_views());
                 assert_eq!(rescued.grateful, [id]);
                 assert_eq!(rescued.dizzy, [id]);
                 let recovered = e.villager().unwrap();

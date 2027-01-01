@@ -285,7 +285,7 @@ fn observed_springs_have_short_lived_edges_without_altering_body_or_saves() {
             };
             assert_eq!(e.cube_pulse(), pulse, "{kind:?} {n} tick {t} at {:?}", e.at);
             assert_eq!(e.cube_size(), size);
-            assert_eq!(mob(&l, id).cube_pulse(), None);
+            assert_eq!(mob(&l, id).as_view().cube_pulse(), None);
             if t == 1 || t == air {
                 assert_eq!(seen(&reload(&l)).cube_pulse(), None);
             }

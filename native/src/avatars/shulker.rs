@@ -93,8 +93,8 @@ pub(super) fn draw(out: &mut Vec<Vertex>, at: [f32; 3], state: u8, ornate: bool)
 #[test]
 fn shulker_shell_tracks_support_and_reuses_the_undyed_box_panels() {
     use super::CreatureModel;
-    use rustcraft_survival::life::{Body, Creature, Life};
-    let mut life = Life::default();
+    use rustcraft_survival::life::{Body, Creature};
+    let mut life = crate::avatars::Cast::default();
     let at = Vec3::new(-4.5, 10., 15.5);
     life.entity(at.into(), Body::Creature(Creature::Shulker), 30);
     let e = &mut life.entities[0];
@@ -103,7 +103,12 @@ fn shulker_shell_tracks_support_and_reuses_the_undyed_box_panels() {
         .enumerate()
     {
         for open in [0, 8] {
-            e.fleece = face as u8 | open | 0xf0;
+            e.form =
+                rustcraft_survival::life::Form::Shulker(rustcraft_survival::life::ShulkerShell {
+                    face: face as u8,
+                    open: open != 0,
+                    dye: None,
+                });
             let model = CreatureModel::of(e).unwrap();
             assert!(model == CreatureModel::Adult(Creature::Shulker, face as u8 | open));
             for ornate in [false, true] {

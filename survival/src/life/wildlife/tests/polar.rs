@@ -60,7 +60,7 @@ fn bear(l: &mut Life, x: i32, z: i32, cub: bool) -> u64 {
     e.id
 }
 
-fn seen(l: &Life, id: u64) -> Entity {
+fn seen(l: &Life, id: u64) -> ActorView {
     l.visible(point(0, 0))
         .into_iter()
         .find(|e| e.id == id)
@@ -158,7 +158,7 @@ fn a_close_bear_warns_rises_strikes_and_recovers_on_the_host_clock() {
         }
         assert_eq!(hits, [1, 21, 41, 61]);
         assert_eq!(cues, [11, 51]);
-        assert_eq!(mob(&l, id).fleece, 0);
+        assert_eq!(mob(&l, id).form, Form::Natural);
     }
 }
 

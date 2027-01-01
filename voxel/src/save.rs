@@ -213,6 +213,12 @@ fn decode(mut reader: impl Read, size: u64) -> io::Result<(World, [u8; 32])> {
                 x: i32::from_le_bytes(first[..4].try_into().unwrap()),
                 z: i32::from_le_bytes(first[4..8].try_into().unwrap()),
             };
+            if [pos.x, pos.z]
+                .iter()
+                .any(|c| c.checked_mul(WIDTH as i32).is_none())
+            {
+                return Err(invalid("voxel edit outside addressable terrain"));
+            }
             let column = Arc::make_mut(edits.entry(pos).or_default());
             while let Some(record) = records.next_if(|r| r[..8] == first[..8]) {
                 let (index, offset) = if format == WIDE {

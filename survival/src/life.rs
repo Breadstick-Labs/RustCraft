@@ -10,6 +10,13 @@ use rustcraft_voxel::{
 use serde::{Deserialize, Serialize};
 
 mod activity;
+mod actor;
+pub mod form;
+pub use form::Form;
+mod creepers;
+pub use actor::{Actor, ActorView};
+mod identity;
+pub use identity::ActorKey;
 mod apiary;
 mod rescue;
 pub use apiary::MovingHomes;
@@ -20,7 +27,9 @@ mod mob_kit;
 pub use mob_kit::{ArmorMaterial, MobKit, Weapon};
 mod brewing;
 pub use brewing::{BrewingView, StandSound};
+mod cages;
 mod campfires;
+pub use cages::{CageView, SpawnSpec};
 mod cargo;
 mod channels;
 mod chorus;
@@ -41,7 +50,8 @@ mod shulkers;
 mod signals;
 pub mod species;
 pub use signals::{
-    BOW_DRAW_TICKS, CubePulse, DEATH_TICKS, FelinePose, MobSignal, PandaPose, ParrotCall, Spell,
+    AllayPose, BOW_DRAW_TICKS, CubePulse, DEATH_TICKS, FelinePose, GoatPose, MobSignal, PandaPose,
+    ParrotCall, Spell,
 };
 pub mod equipment;
 mod farming;
@@ -394,97 +404,7 @@ pub struct Explorer {
     #[serde(default)]
     pub weapon_pose: Option<u8>,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum Creature {
-    Zombie,
-    Sheep,
-    Cow,
-    Pig,
-    Chicken,
-    Mooshroom,
-    Spider,
-    Creeper,
-    Wolf,
-    Squid,
-    Villager,
-    SnowGolem,
-    Skeleton,
-    CaveSpider,
-    Silverfish,
-    Slime,
-    Enderman,
-    Blaze,
-    Ghast,
-    Pigman,
-    MagmaCube,
-    Horse,
-    TropicalFish,
-    Cod,
-    Salmon,
-    Pufferfish,
-    GlowSquid,
-    Bee,
-    Husk,
-    Stray,
-    Bogged,
-    Breeze,
-    HappyGhast,
-    Frog,
-    Sniffer,
-    Turtle,
-    Shulker,
-    Allay,
-    Armadillo,
-    Axolotl,
-    Bat,
-    Camel,
-    CamelHusk,
-    Cat,
-    CopperGolem,
-    Creaking,
-    Dolphin,
-    Donkey,
-    Drowned,
-    ElderGuardian,
-    Endermite,
-    Evoker,
-    Fox,
-    Frostbite,
-    Giant,
-    Goat,
-    Guardian,
-    Hoglin,
-    Illusioner,
-    IronGolem,
-    Llama,
-    Mule,
-    Nautilus,
-    Ocelot,
-    Panda,
-    Parched,
-    Parrot,
-    Phantom,
-    Piglin,
-    PiglinBrute,
-    Pillager,
-    PolarBear,
-    Rabbit,
-    Ravager,
-    SkeletonHorse,
-    Strider,
-    SulfurCube,
-    TraderLlama,
-    Vex,
-    Vindicator,
-    WanderingTrader,
-    Warden,
-    Witch,
-    Wither,
-    WitherSkeleton,
-    Zoglin,
-    ZombieHorse,
-    ZombieNautilus,
-}
+pub use species::Creature;
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Body {
     Drop(Stack),
@@ -499,8 +419,6 @@ pub enum Body {
         velocity: Point,
         item: u16,
     },
-    SaddledPig,
-    ChargedCreeper,
     /// Render-only views. The simulation keeps these out of the creature,
     /// pickup, and projectile lists.
     FallingBlock {
@@ -533,16 +451,17 @@ pub enum ShotKind {
     DragonFireball,
     Spit,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// A resident's growth clock and birth key belong only to the simulation.
+#[derive(Clone, Debug, Serialize)]
 pub struct Entity {
-    #[serde(default)]
-    pub kit: MobKit,
-    #[serde(default)]
-    pub fleece: u8,
-    pub id: u64,
-    pub at: Point,
-    pub body: Body,
-    pub health: u16,
+    #[serde(flatten)]
+    actor: Actor,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    birth: Option<ActorKey>,
+    // Health already held at import, never a healing or attack bonus.
+    // Carry it with the resident, including across a change of local ID.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    carried_hp: Option<u16>,
     age: u32,
 }
 
@@ -562,9 +481,11 @@ impl Entity {
         }
         Ok(())
     }
+}
 
+impl Actor {
     pub fn valid_egg_color(&self) -> bool {
-        !matches!(self.body, Body::Thrown { item: 344, .. }) || self.fleece <= 2
+        !matches!(self.body, Body::Thrown { item: 344, .. }) || self.form.egg_color() <= 2
     }
 }
 
@@ -579,21 +500,12 @@ fn restore_entities<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Entity
     Ok(entities)
 }
 
-#[cfg(feature = "studio")]
-impl Entity {
-    /// A shot supplies its own stable identities and appearances. Staging
-    /// a new frame must not register animals in the simulation.
-    pub fn staged(id: u64, at: Point, body: Body, fleece: u8) -> Self {
-        Self {
-            id,
-            at,
-            body,
-            kit: MobKit::default(),
-            fleece,
-            health: 10,
-            age: 0,
-        }
-    }
+#[derive(Clone, Debug)]
+struct Defeated {
+    until: u64,
+    resident: Entity,
+    recoil: Option<Point>,
+    powered: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -726,7 +638,7 @@ pub struct Life {
     pickups: pickups::Motions,
     #[serde(skip)]
     pub(crate) receipts: collection::Receipts,
-    // Private, authoritative state. Only Entity snapshots travel on the wire.
+    // Private, authoritative state. Only ActorView travels on the wire.
     #[serde(default)]
     brains: std::collections::BTreeMap<u64, wildlife::Brain>,
     #[serde(default, skip_serializing_if = "wildlife::Horde::empty")]
@@ -744,7 +656,7 @@ pub struct Life {
     #[serde(default, skip_serializing_if = "recovery::Recovery::is_empty")]
     recovery: recovery::Recovery,
     #[serde(skip)]
-    defeated: Vec<(u64, Entity, Option<Point>)>,
+    defeated: Vec<Defeated>,
     #[serde(skip)]
     defeated_patterns: std::collections::BTreeMap<u64, (u64, crate::fish::Pattern)>,
     #[serde(deserialize_with = "station_table")]
@@ -805,10 +717,20 @@ pub struct Life {
     // for spectators whose next network frame skips the exact tick.
     #[serde(skip)]
     recent_blasts: std::collections::VecDeque<(u64, Cell)>,
-    #[serde(default)]
-    charged_creepers: std::collections::BTreeSet<u64>,
-    #[serde(default)]
-    creeper_fuses: std::collections::BTreeMap<u64, u8>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    creepers: std::collections::BTreeMap<u64, creepers::Charge>,
+    #[serde(
+        rename = "charged_creepers",
+        default,
+        skip_serializing_if = "std::collections::BTreeSet::is_empty"
+    )]
+    legacy_charged: std::collections::BTreeSet<u64>,
+    #[serde(
+        rename = "creeper_fuses",
+        default,
+        skip_serializing_if = "std::collections::BTreeMap::is_empty"
+    )]
+    legacy_fuses: std::collections::BTreeMap<u64, u8>,
     #[serde(default)]
     pub gates: Vec<Cell>,
     #[serde(default)]
@@ -840,14 +762,19 @@ pub struct Life {
         skip_serializing_if = "std::collections::BTreeMap::is_empty"
     )]
     furnace_xp: std::collections::BTreeMap<Cell, u16>,
-    // Only the host owns countdowns. The occupant is part of the voxel
-    // state so ordinary world saves and late join patches carry it too.
     #[serde(
         default,
         with = "crate::environment::entries",
         skip_serializing_if = "std::collections::BTreeMap::is_empty"
     )]
-    spawner_ticks: std::collections::BTreeMap<Cell, wildlife::Countdown>,
+    cages: std::collections::BTreeMap<Cell, cages::Cage>,
+    // Only populated while reading the pre-1.6 cage vocabulary.
+    #[serde(
+        default,
+        with = "crate::environment::entries",
+        skip_serializing_if = "std::collections::BTreeMap::is_empty"
+    )]
+    spawner_ticks: std::collections::BTreeMap<Cell, cages::Countdown>,
     #[serde(
         default,
         with = "crate::environment::entries",
@@ -1188,9 +1115,8 @@ impl Life {
         if old.brush_host().is_some() || b.brush_host().is_some() {
             self.excavations.remove(&p);
         }
-        if old.configured_spawner() {
-            self.spawner_ticks.remove(&p);
-            self.recovery.cages.remove(&p);
+        if matches!(old.launch_id(), 52 | 4318) {
+            self.cages.remove(&p);
         }
         if old == Block::EndPortalFrame || b == Block::EndPortalFrame {
             self.forget_frame(p);
@@ -1298,7 +1224,7 @@ impl Life {
     pub fn entity(&mut self, at: Point, body: Body, health: u16) {
         if matches!(body, Body::Creature(Creature::Bat)) {
             self.append_entity(at, body, health.min(Creature::Bat.max_hp()));
-            self.entities.last_mut().unwrap().fleece = wildlife::bat::HANGING;
+            self.entities.last_mut().unwrap().form = Form::Hanging;
             return;
         }
         if matches!(
@@ -1334,7 +1260,7 @@ impl Life {
             // ones. A requested health value never raises the species cap.
             let roll = self.next_id.rotate_left(31) ^ self.time;
             let mut traits = horses::Traits::wild(roll);
-            traits.health = traits.health.max(health.min(30));
+            traits.health = traits.health.max(health.min(horses::Traits::MAX_HEALTH));
             self.horse_arrival(
                 at,
                 matches!(body, Body::Young(_)),
@@ -1348,7 +1274,7 @@ impl Life {
     }
 
     fn append_entity(&mut self, at: Point, body: Body, health: u16) {
-        self.next_id = self.next_id.wrapping_add(1);
+        self.next_id = self.next_handle().expect("validated actor counter");
         // Apply carried goods or genes only after the animal receives
         // its ID. Ignore records left for unallocated IDs in older saves.
         match body {
@@ -1386,12 +1312,9 @@ impl Life {
             self.alchemy.clear_witch(self.next_id);
         }
         self.entities.push(Entity {
-            id: self.next_id,
-            kit: Default::default(),
-            fleece: 0,
-            at,
-            body,
-            health,
+            actor: Actor::new(self.next_id, at, body, health),
+            birth: None,
+            carried_hp: None,
             age: 0,
         });
     }
@@ -1401,7 +1324,7 @@ impl Life {
     pub const VIEW_LIMIT: usize = 512;
     const VIEW_RADIUS_SQUARED: f32 = 96. * 96.;
 
-    fn view_candidates(&self, feet: Point) -> impl Iterator<Item = Entity> + '_ {
+    fn view_candidates(&self, feet: Point) -> impl Iterator<Item = ActorView> + '_ {
         // A removed block must not vanish mid-fall or mid-countdown when
         // a busy farm has already filled the snapshot with loose items.
         let moving = self
@@ -1424,15 +1347,13 @@ impl Life {
             )
             .filter(move |(at, _, _)| dist(*at, feet) < Self::VIEW_RADIUS_SQUARED)
             .enumerate()
-            .map(|(index, (at, body, variant))| Entity {
-                // The existing appearance byte carries the pigment in flight.
-                kit: Default::default(),
-                fleece: variant,
-                id: u64::MAX - index as u64,
-                at,
-                body,
-                health: 1,
-                age: 0,
+            .map(|(index, (at, body, variant))| {
+                let mut view = ActorView::staged(u64::MAX - index as u64, at, body, Form::Natural);
+                if matches!(view.body, Body::FallingBlock { .. }) {
+                    view.set_falling_variant(variant);
+                }
+                view.health = 1;
+                view
             });
         let residents = self
             .entities
@@ -1446,32 +1367,18 @@ impl Life {
                             .is_some_and(|f| f.pending.is_some()))
             })
             .map(|e| (None, e))
-            .chain(self.defeated.iter().map(|(until, e, _)| (Some(*until), e)))
+            .chain(
+                self.defeated
+                    .iter()
+                    .map(|fallen| (Some(fallen), &fallen.resident)),
+            )
             .filter(move |(_, e)| dist(e.at, feet) < Self::VIEW_RADIUS_SQUARED)
             .map(move |(until, resident)| {
-                let mut e = resident.clone();
-                if matches!(e.body, Body::Creature(Creature::Pig))
-                    && self.saddles.contains_key(&e.id)
-                {
-                    e.body = Body::SaddledPig;
-                } else if matches!(e.body, Body::Creature(Creature::Sheep))
-                    && self.environment.shorn.contains(&e.id)
-                {
-                    // Older saves can have the shearing record without the
-                    // appearance byte. Both peers must see the missing coat.
-                    e.fleece |= 16;
-                } else if self.charged_creepers.contains(&e.id) {
-                    e.body = Body::ChargedCreeper;
+                let mut e = resident.as_view();
+                self.signal_view(&mut e, resident.age, until.map(|dead| dead.until));
+                if until.is_some_and(|dead| dead.powered) {
+                    e.set_powered(true);
                 }
-                if matches!(e.body, Body::Creature(Creature::Allay)) && e.health > 0 {
-                    e.fleece = self.allay_flags(e.id);
-                }
-                // Live flame duration is private. Only lodged arrows use the
-                // snapshot marker, assigned separately below.
-                if e.arrow_sample().is_some() {
-                    e.fleece = 0;
-                }
-                self.signal_view(&mut e, until);
                 e
             })
             .chain(self.shoulder_views(feet))
@@ -1499,21 +1406,22 @@ impl Life {
                 self.fleet
                     .occupied_views()
                     .filter(move |(v, _)| dist(v.at, feet) < Self::VIEW_RADIUS_SQUARED)
-                    .map(|(v, occupied)| Entity {
-                        // Body-specific visual data, like wool colour on sheep.
-                        kit: Default::default(),
-                        fleece: occupied,
-                        id: v.id,
-                        at: v.at,
-                        body: Body::Vehicle(v.kind, v.yaw),
-                        health: 1,
-                        age: 0,
+                    .map(|(v, occupied)| {
+                        let mut view = ActorView::staged(
+                            v.id,
+                            v.at,
+                            Body::Vehicle(v.kind, v.yaw),
+                            Form::Natural,
+                        );
+                        view.set_ride(occupied);
+                        view.health = 1;
+                        view
                     }),
             );
         moving.chain(residents)
     }
 
-    fn view_priority(&self, feet: Point, e: &Entity) -> (u8, u32, u64, bool) {
+    fn view_priority(&self, feet: Point, e: &ActorView) -> (u8, u32, u64, bool) {
         let d = dist(e.at, feet);
         let class = match e.body {
             // A mount and its rider travel in the same snapshot.
@@ -1526,12 +1434,8 @@ impl Life {
                 0
             }
             Body::Creature(Creature::Parrot) if e.parrot_shoulder().is_some() => 0,
-            Body::Vehicle(..) if e.fleece & 3 != 0 => 0,
-            Body::Creature(_) | Body::Young(_) | Body::SaddledPig
-                if self.passengers.contains_key(&e.id) =>
-            {
-                0
-            }
+            Body::Vehicle(..) if e.ride().seats.count() != 0 => 0,
+            Body::Creature(_) | Body::Young(_) if self.passengers.contains_key(&e.id) => 0,
             Body::PrimedTnt(_) | Body::FallingBlock { .. } => 1,
             Body::Creature(Creature::SkeletonHorse)
                 if e.health > 0 && self.horses.get(&e.id).is_some_and(|h| h.jockey.is_some()) =>
@@ -1576,11 +1480,7 @@ impl Life {
             {
                 2
             }
-            Body::Creature(_) | Body::Young(_) | Body::ChargedCreeper | Body::SaddledPig
-                if e.health > 0 =>
-            {
-                3
-            }
+            Body::Creature(_) | Body::Young(_) if e.health > 0 => 3,
             _ => 4,
         };
         (
@@ -1591,11 +1491,11 @@ impl Life {
         )
     }
 
-    pub fn visible(&self, feet: Point) -> Vec<Entity> {
+    pub fn visible(&self, feet: Point) -> Vec<ActorView> {
         self.visible_for(feet, &Station::Closed)
     }
 
-    pub fn visible_for(&self, feet: Point, station: &Station) -> Vec<Entity> {
+    pub fn visible_for(&self, feet: Point, station: &Station) -> Vec<ActorView> {
         // Keep the ordinary frame in insertion order. On overflow, protect
         // moving blocks, attacks in progress and bodies within reach.
         // Prefer living actors to excess loot even outside interaction
@@ -1603,7 +1503,7 @@ impl Life {
         const LIMIT: usize = Life::VIEW_LIMIT;
         // Keep the inventory's vehicle or mount visible to its viewer.
         // Vehicle and creature IDs are separate namespaces.
-        let priority = |e: &Entity| {
+        let priority = |e: &ActorView| {
             let selected = matches!(station, Station::HopperCart(id) | Station::ChestCart(id) if *id == e.id)
                 && matches!(e.body, Body::Vehicle(k, _) if k.fixed_slots())
                 || matches!(station, Station::Horse(id) if *id == e.id)
@@ -1907,9 +1807,7 @@ impl Life {
         self.tick_stands(w);
         self.tick_homes(w, players);
         if self.rules.difficulty == Difficulty::Peaceful {
-            self.entities
-                .retain(|e| !matches!(e.body,Body::Creature(k)|Body::Young(k) if k.monster() && !matches!(k, Creature::Shulker | Creature::ZombieNautilus | Creature::ZombieHorse | Creature::CamelHusk)));
-            self.prune_recovery(None);
+            self.retire_monsters();
         }
         self.step_spells(w, observers);
         self.release_bottles(w);
@@ -2532,7 +2430,7 @@ impl Life {
                                 }
                             }
                         }
-                        let lit = e.fleece != 0
+                        let lit = e.form.fire_ticks() != 0
                             && matches!(
                                 e.body,
                                 Body::Missile { arrow: true, .. } | Body::Thrown { item: 262, .. }
@@ -2728,7 +2626,10 @@ impl Life {
         }
         // Spines sting for the first four ticks only, even though the
         // fallen body remains visible for the rest of the animation.
-        for (until, e, _) in &self.defeated {
+        for Defeated {
+            until, resident: e, ..
+        } in &self.defeated
+        {
             if until.saturating_sub(self.time) > u64::from(DEATH_TICKS - 4)
                 && a.vitals.health != 0
                 && matches!(e.body, Body::Creature(Creature::Pufferfish))
@@ -2955,14 +2856,14 @@ impl Life {
             );
         } else if charge.is_none() && impact && knock > 0 {
             let extra = f32::from(knock) * push;
-            e.knockback(
+            e.actor.knockback(
                 w,
                 [
-                    e.at[0] + aim.direction[0] * extra,
-                    e.at[1],
-                    e.at[2] + aim.direction[2] * extra,
+                    e.actor.at[0] + aim.direction[0] * extra,
+                    e.actor.at[1],
+                    e.actor.at[2] + aim.direction[2] * extra,
                 ],
-                damage >= e.health,
+                damage >= e.actor.health,
             );
         }
         if spells.level(20) > 0

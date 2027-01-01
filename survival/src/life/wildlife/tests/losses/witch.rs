@@ -48,7 +48,7 @@ fn a_villager_of_either_age_becomes_one_persistent_adult_witch_even_when_wounded
                 matches!(e.body, Body::Creature(Witch)),
                 "{difficulty:?} baby{baby} {e:?}"
             );
-            assert_eq!((e.at, e.health, e.fleece), (point(0, 0), 26, 0));
+            assert_eq!((e.at, e.health, e.form), (point(0, 0), 26, Form::Natural));
             assert_eq!(l.entities.len(), 1);
             assert_eq!(e.weapon(), crate::life::Weapon::Potion);
             assert_eq!(l.names.get(&id).map(String::as_str), baby.then_some("Bea"));
@@ -119,11 +119,13 @@ fn a_paid_farmers_trade_ends_with_conversion_for_both_observers() {
     use villagers::{Career, Origin, Outfit, Profession};
     let (mut l, mut w) = arena();
     let id = add(&mut l, Villager, 0, 0);
-    l.entities[0].fleece = Outfit {
-        origin: Origin::Desert,
-        profession: Profession::Farmer,
-    }
-    .code();
+    l.entities[0].form = Form::Villager {
+        outfit: Outfit {
+            origin: Origin::Desert,
+            profession: Profession::Farmer,
+        },
+        exhausted: false,
+    };
     l.careers.insert(id, Career::legacy(&l.entities[0]));
     let (mut a, p) = player(37, 5);
     let (b, q) = player(52, 7);

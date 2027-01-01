@@ -102,6 +102,8 @@ fn egg_on_surface_is_adult_but_matching_parent_creates_young_without_inheriting_
     assert!(matches!(l.entities[1].body, Body::Young(GlowSquid)));
     assert_eq!(l.pick_egg(1), Some(egg()));
     assert_eq!(l.entities[1].dark_ticks(), 0);
+    assert!(l.entities[1].valid_form());
+    assert_eq!(l.entities[1].ink_age(), None);
     assert_eq!(l.entities[1].health, 10);
     assert_eq!(l.entities[0].glow_size(), 0.8);
     assert_eq!(l.entities[1].glow_size(), 0.5);
@@ -125,9 +127,14 @@ fn attack_marks_twenty_ticks_of_ink_and_five_seconds_of_darkness() {
     let mut l = Life::default();
     l.spawn_creature(HERE, GlowSquid);
     l.spawn_creature(WATCH, Creature::Squid);
-    l.entities[1].fleece = 228;
+    l.entities[1].form = Form::GlowSquid {
+        dark_ticks: 100,
+        ink: true,
+    };
     assert_eq!(l.entities[1].ink_age(), None);
     assert_eq!(l.entities[1].dark_ticks(), 0);
+    assert!(!l.entities[1].valid_form());
+    l.entities[1].form = Form::Natural;
     l.entities[0].health -= 1;
     l.entities[0].squirt();
     for t in 0..=100 {
@@ -186,10 +193,13 @@ fn reject_invalid_clocks_or_missing_swimmers_and_retain_unmodified_worlds() {
         assert!(from_value::<Life>(bad).is_err());
     }
     for clock in [101, 127, 128, 208, 229, 255] {
-        l.entities[0].fleece = clock;
+        l.entities[0].form = Form::GlowSquid {
+            dark_ticks: clock & 127,
+            ink: clock >= 128,
+        };
         assert!(!l.valid_fish());
     }
-    l.entities[0].fleece = 0;
+    l.entities[0].form = Form::Natural;
     let mut bad = reload(&l);
     bad.glow_squids.clear();
     assert!(!bad.valid_fish());

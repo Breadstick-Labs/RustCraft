@@ -69,7 +69,7 @@ fn all_shipments_are_distinct_and_stack_safe() {
                     ..Default::default()
                 };
                 buyer.pack.items.belt[slot] = Some(o.cost);
-                let view = l.village_view(aim(slot).feet, buyer.owner, &l.entities);
+                let view = l.village_view(aim(slot).feet, buyer.owner, &l.resident_views());
                 assert!(view.valid());
                 assert_eq!(
                     view.trader_offer(&l.entities[0], slot),
@@ -172,11 +172,11 @@ fn views_show_only_visible_traders_and_nine_bits_of_shared_availability() {
     };
     let feet = aim(0).feet;
     assert_eq!(
-        l.village_view(feet, 1, &l.entities[..1]).traders,
+        l.village_view(feet, 1, &l.resident_views()[..1]).traders,
         vec![mask(2)]
     );
     l.entities.reverse();
-    let mut view = l.village_view(feet, 1, &l.entities);
+    let mut view = l.village_view(feet, 1, &l.resident_views());
     assert_eq!(view.traders, vec![mask(2), mask(3)]);
     assert!(view.valid());
     let e = &l.entities[1];
@@ -305,7 +305,7 @@ fn the_counter_follows_the_customer_and_releases_on_interruption() {
             ..Default::default()
         };
         let see = |l: &Life, buyer: &Explorer| {
-            l.village_view(aim(0).feet, buyer.owner, &l.entities)
+            l.village_view(aim(0).feet, buyer.owner, &l.resident_views())
                 .traders[0]
                 .browsing
         };

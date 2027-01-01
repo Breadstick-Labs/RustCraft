@@ -50,14 +50,14 @@ impl Brain {
             me.kind = Creature::Stray;
             e.body = Body::Creature(me.kind);
             e.health = me.kind.max_hp();
-            e.fleece &= !1;
-            me.appearance = e.fleece;
+            e.set_transforming(false);
+            me.form = e.form;
             *self = Self::new(*me, now);
             return;
         }
         let shaking = self.freeze_ticks.is_some_and(|ticks| ticks >= SHAKE);
-        e.fleece = (e.fleece & !1) | u8::from(shaking);
-        me.appearance = e.fleece;
+        e.set_transforming(shaking);
+        me.form = e.form;
         self.freeze_ticks = me
             .touches_powder(w)
             .then_some(self.freeze_ticks.unwrap_or(0));

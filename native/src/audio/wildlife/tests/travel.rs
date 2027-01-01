@@ -98,7 +98,7 @@ fn hoofbeats_follow_saddled_strides_even_on_alternate_frames() {
             .teleport
             .unwrap();
         let tame = |life: &Life, rider: &Explorer, feet| {
-            life.horse_view(feet, &life.entities, rider, [])
+            life.horse_view(feet, &life.visible(feet), rider, [])
                 .animal(1)
                 .unwrap()
                 .tame

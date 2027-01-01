@@ -194,7 +194,7 @@ impl<'a> Area<'a> {
         for e in &life.entities {
             let kind = match e.body {
                 Body::Creature(k) | Body::Young(k) => k,
-                Body::ChargedCreeper => Creature::Creeper,
+
                 _ => continue,
             };
             if e.health == 0
@@ -318,7 +318,7 @@ impl Life {
                         || self.recovery.jockey_chickens.contains(&e.id)
                         || Category::of(k).is_some_and(Category::can_despawn)
                 }
-                Body::ChargedCreeper => true,
+
                 _ => false,
             };
             if !eligible

@@ -81,7 +81,7 @@ fn lightning_keeps_the_passenger_but_loses_the_saddle_without_loot() {
         assert!(
             life.visible(near().feet)
                 .iter()
-                .any(|e| e.id == id && matches!(e.body, Body::SaddledPig))
+                .any(|e| e.id == id && e.saddled())
         );
         life.burning.insert(id, 600);
         if reload_first {
@@ -131,7 +131,7 @@ fn a_named_piglet_converts_under_a_one_block_ceiling_and_stays_young() {
     life.entity(point(0, 0), Body::Young(Pig), Pig.max_hp());
     let id = life.next_id;
     life.entities[0].age = Pig.growth_ticks() - 1;
-    life.entities[0].fleece = 34;
+    life.entities[0].form = Form::breed(Pig, 2, 1);
     life.names.insert(id, "Plum".into());
     w.set(0, Y + 1, 0, Block::Stone);
     life = reload(&life);
@@ -141,7 +141,7 @@ fn a_named_piglet_converts_under_a_one_block_ceiling_and_stays_young() {
     let piglet = mob(&life, id);
     assert!(matches!(piglet.body, Body::Young(Pigman)));
     assert_eq!(piglet.health, Pigman.max_hp());
-    assert_eq!(piglet.fleece, 0);
+    assert_eq!(piglet.form, Form::Natural);
     assert_eq!(life.names[&id], "Plum");
     assert!(
         life.visible(near().feet)
@@ -281,7 +281,7 @@ fn a_fatal_strike_returns_the_saddle_once_through_the_world_removal_path() {
     assert_eq!(items(&life, 319), 0);
     assert!(life.saddles.is_empty());
     assert_eq!(life.defeated.len(), 1);
-    assert_eq!(life.defeated[0].1.id, id);
+    assert_eq!(life.defeated[0].resident.id, id);
     life = reload(&life);
     ticks(&mut life, &mut w, point(10, 0), 4);
     assert_eq!(items(&life, 329), 1);
@@ -309,7 +309,7 @@ fn cube_children_share_the_original_clearance_in_a_tight_corridor() {
             let count = life.entities.len();
             assert!((2..=4).contains(&count));
             assert_eq!(life.defeated.len(), 1);
-            assert_eq!(life.defeated[0].1.id, id);
+            assert_eq!(life.defeated[0].resident.id, id);
             let mut positions = Vec::new();
             for e in &life.entities {
                 assert!(matches!(e.body,Body::Young(k) if k==kind));
@@ -612,7 +612,7 @@ fn mooshroom_lightning_flips_each_age_and_coat_once_per_bolt_across_saves() {
             life.time = 7;
             life.entity(point(1, 0), body, 2);
             let id = life.next_id;
-            life.entities[0].fleece = coat;
+            life.entities[0].paint(coat);
             for (new_bolt, expected) in [(true, coat ^ 1), (false, coat ^ 1), (true, coat)] {
                 if new_bolt {
                     strike(&mut life, &mut w);
@@ -628,7 +628,7 @@ fn mooshroom_lightning_flips_each_age_and_coat_once_per_bolt_across_saves() {
                 }
                 life = reload(&life);
                 let animal = mob(&life, id);
-                assert_eq!(animal.fleece, expected);
+                assert_eq!(animal.form.coat(), expected);
                 assert_eq!(animal.health, 2);
                 assert!(matches!(
                     (body, animal.body),
@@ -657,11 +657,11 @@ fn mooshroom_lightning_respects_exposure_and_leaves_other_fire_alone() {
             tick: life.time,
         },
     );
-    assert_eq!(mob(&life, exposed).fleece, 1);
+    assert_eq!(mob(&life, exposed).form.coat(), 1);
     assert_eq!(mob(&life, exposed).health, 20);
     assert_eq!(life.burning[&exposed], 100);
     for id in [outside, covered] {
-        assert_eq!(mob(&life, id).fleece, 0);
+        assert_eq!(mob(&life, id).form.coat(), 0);
         assert_eq!(mob(&life, id).health, 20);
         assert!(!life.burning.contains_key(&id));
     }

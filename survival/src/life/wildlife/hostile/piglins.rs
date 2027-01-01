@@ -6,7 +6,7 @@ use Creature::{Hoglin, Piglin, PiglinBrute, Pigman, Wither, WitherSkeleton, Zogl
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(in crate::life::wildlife) struct Instinct {
     wait: Option<u16>,
-    retreat: Option<(u64, u16)>,
+    pub(in crate::life::wildlife) retreat: Option<(u64, u16)>,
     avoid: Option<Cell>,
     check: u8,
 }

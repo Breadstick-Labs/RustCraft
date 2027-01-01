@@ -14,6 +14,29 @@ mod wild;
 mod worn;
 
 pub use creatures::CreatureModel;
+use rustcraft_survival::life::{ActorView, Body};
+
+/// A turntable needs subjects and a light clock, never a simulation,
+/// resident allocator, spawn rolls or the actor's AI.
+#[derive(Default)]
+pub(crate) struct Cast {
+    pub(crate) entities: Vec<ActorView>,
+    #[cfg(all(test, feature = "item-studio"))]
+    pub(crate) time: u64,
+}
+
+impl Cast {
+    pub(crate) fn entity(&mut self, at: [f32; 3], body: Body, health: u16) {
+        let mut subject = ActorView::staged(
+            self.entities.len() as u64 + 1,
+            at,
+            body,
+            rustcraft_survival::life::Form::Natural,
+        );
+        subject.health = health;
+        self.entities.push(subject);
+    }
+}
 
 use crate::terrain::{BRIGHT, Vertex};
 use glam::Vec3;
@@ -710,7 +733,7 @@ pub(crate) fn cuboid(
 
 pub fn append_entity(
     vertices: &mut Vec<Vertex>,
-    e: &rustcraft_survival::life::Entity,
+    e: &rustcraft_survival::life::ActorView,
     ornate: bool,
 ) {
     use rustcraft_survival::life::Body;
@@ -729,7 +752,7 @@ pub fn append_entity(
             let start = vertices.len();
             let mut stack = rustcraft_survival::Stack::one(id);
             if id == 252 {
-                stack.meta = u64::from(e.fleece);
+                stack.meta = u64::from(e.falling_variant());
             }
             miniature(vertices, [0.; 3], 0., stack);
             for vertex in &mut vertices[start..] {
@@ -742,7 +765,7 @@ pub fn append_entity(
         }
         Body::Drop(s) => miniature(vertices, [e.at[0], e.at[1] + 0.2, e.at[2]], 0.6, s),
 
-        Body::Creature(_) | Body::Young(_) | Body::SaddledPig | Body::ChargedCreeper => {
+        Body::Creature(_) | Body::Young(_) => {
             CreatureModel::of(e)
                 .expect("creature body")
                 .append_with_style(vertices, e.at, ornate);
@@ -753,7 +776,7 @@ pub fn append_entity(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rustcraft_survival::life::{Body, Creature, Entity};
+    use rustcraft_survival::life::{ActorView, Body, Creature};
     use std::collections::HashMap;
 
     #[test]
@@ -797,11 +820,13 @@ mod tests {
 
     #[test]
     fn shared_creature_models_preserve_shape_and_fleece() {
-        let mut e: Entity = serde_json::from_value(serde_json::json!({
-            "body": {"Creature":"Sheep"}, "id": 1, "health": 8,
-            "at": [0., 0., 0.], "age": 0
-        }))
-        .unwrap();
+        let mut e = ActorView::staged(
+            1,
+            [0.; 3],
+            rustcraft_survival::life::Body::Creature(rustcraft_survival::life::Creature::Sheep),
+            rustcraft_survival::life::Form::Natural,
+        );
+        e.health = 8;
         let mut models = HashMap::<CreatureModel, Vec<Vertex>>::new();
         for body in [
             Body::Creature(Creature::Sheep),
@@ -812,13 +837,37 @@ mod tests {
             Body::Young(Creature::MagmaCube),
             Body::Creature(Creature::Pig),
             Body::Young(Creature::Pig),
-            Body::SaddledPig,
             Body::Creature(Creature::Creeper),
-            Body::ChargedCreeper,
-        ] {
+        ]
+        .into_iter()
+        .map(|b| (b, false))
+        .chain([
+            (Body::Creature(Creature::Pig), true),
+            (Body::Creature(Creature::Creeper), true),
+        ]) {
+            let (body, special) = body;
             e.body = body;
-            for fleece in 0..=u8::MAX {
-                e.fleece = fleece;
+            e.set_saddled(special);
+            e.set_powered(special);
+            use rustcraft_survival::life::Form;
+            let forms: Vec<_> = match body {
+                Body::Creature(Creature::Sheep) | Body::Young(Creature::Sheep) => (0..16)
+                    .flat_map(|dye| [false, true].map(|shorn| Form::Wool { dye, shorn }))
+                    .collect(),
+                Body::Creature(Creature::Pig) | Body::Young(Creature::Pig) => (0..3)
+                    .flat_map(|coat| {
+                        (0..3).map(move |voice| Form::breed(Creature::Pig, coat, voice))
+                    })
+                    .collect(),
+                Body::Creature(k @ (Creature::Slime | Creature::MagmaCube))
+                | Body::Young(k @ (Creature::Slime | Creature::MagmaCube)) => (1..=4)
+                    .filter(|&n| n != 3 || k == Creature::Slime)
+                    .map(|units| Form::Cube { units })
+                    .collect(),
+                _ => vec![Form::Natural],
+            };
+            for form in forms {
+                e.form = form;
                 e.at = [5.25, 64.125, -8.5];
                 let mut direct = Vec::new();
                 append_entity(&mut direct, &e, false);

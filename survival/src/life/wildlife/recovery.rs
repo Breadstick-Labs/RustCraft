@@ -27,6 +27,7 @@ pub(in crate::life) struct Recovery {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     opinions: BTreeMap<u64, BTreeMap<u64, reputation::Opinion>>,
     dizzy: BTreeMap<u64, u64>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub(in crate::life) cages: BTreeSet<Cell>,
 }
 
@@ -50,10 +51,18 @@ struct Cure {
 }
 
 impl Recovery {
-    pub(super) fn transfer_gear(&mut self, id: u64, destination: &mut Self, new_id: u64) {
-        if let Some(gear) = self.scavengers.remove(&id) {
-            destination.scavengers.insert(new_id, gear);
-        }
+    pub(in crate::life) fn check_records(
+        &self,
+        ids: crate::life::identity::Issued,
+    ) -> std::io::Result<()> {
+        ids.map(&self.patients)?;
+        ids.map(&self.emerging)?;
+        ids.map(&self.scavengers)?;
+        ids.map(&self.grateful)?;
+        ids.map(&self.opinions)?;
+        ids.map(&self.dizzy)?;
+        ids.set(&self.jockey_chickens)?;
+        Ok(())
     }
 
     pub(super) fn admit(&mut self, id: u64) {
@@ -151,17 +160,17 @@ impl Recovery {
     }
 }
 
-impl Entity {
+impl crate::life::Actor {
     pub fn zombie_villager(&self) -> Option<Outfit> {
         let young = match self.body {
             Body::Creature(Creature::Zombie) => false,
             Body::Young(Creature::Zombie) => true,
             _ => return None,
         };
-        let look = Outfit::from_code(self.fleece, young);
-        // Reject zero, future codes, a living seller's exhausted flag and
-        // professions on children, even on a malformed old snapshot.
-        (look.code() == self.fleece).then_some(look)
+        let Form::Infected(look) = self.form else {
+            return None;
+        };
+        (!young || look.profession == Profession::Unemployed).then_some(look)
     }
 }
 
@@ -212,7 +221,7 @@ impl Life {
         };
         self.entity(mob.at, body, 20);
         let e = self.entities.last_mut().unwrap();
-        e.fleece = look.code();
+        e.form = Form::Infected(look);
         self.recovery.patients.insert(
             e.id,
             Infection {
@@ -392,12 +401,7 @@ impl Life {
                 return;
             }
         }
-        if e.health == 0
-            && matches!(
-                e.body,
-                Body::Creature(Creature::Creeper) | Body::ChargedCreeper
-            )
-        {
+        if e.health == 0 && matches!(e.body, Body::Creature(Creature::Creeper)) {
             let point = e.at;
             self.creeper_record(w, id, point, source.kind);
             return;
@@ -598,8 +602,17 @@ impl Life {
         }
         let young_nitwit = matches!(e.body, Body::Young(_))
             && self.recovery.cured(id)
-            && Outfit::from_code(e.fleece, false).profession == Profession::Nitwit;
-        e.fleece = look.code();
+            && matches!(
+                e.form,
+                Form::Villager {
+                    outfit: Outfit {
+                        profession: Profession::Nitwit,
+                        ..
+                    },
+                    ..
+                }
+            );
+        e.form = Form::Infected(look);
         e.body = if matches!(e.body, Body::Young(_)) {
             Body::Young(Creature::Zombie)
         } else {
@@ -710,23 +723,22 @@ impl Life {
             self.alchemy.armor_wounds.remove(&id);
             e.age = 0;
             e.body = if m.young {
-                if *young_nitwit {
-                    // Villager outfits expose only the origin until adulthood.
-                    e.fleece = Outfit {
-                        profession: Profession::Nitwit,
-                        ..look
-                    }
-                    .code();
-                }
                 Body::Young(Creature::Villager)
             } else {
                 Body::Creature(Creature::Villager)
             };
+            let outfit = if m.young && *young_nitwit {
+                Outfit {
+                    profession: Profession::Nitwit,
+                    ..look
+                }
+            } else {
+                look
+            };
+            let exhausted = look.profession.offer().is_some()
+                && self.careers.entry(id).or_default().exhausted();
+            e.form = Form::Villager { outfit, exhausted };
             self.recovery.thank(id, owner, self.time);
-            if look.profession.offer().is_some() && self.careers.entry(id).or_default().exhausted()
-            {
-                e.fleece |= villagers::EXHAUSTED;
-            }
             self.brains.remove(&id);
             self.creature_recovery.remove(&id);
             self.recent_hits.forget(id);

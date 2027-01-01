@@ -3,13 +3,11 @@
 use super::*;
 use Creature::*;
 
-// Infected villagers use valid outfit codes (1..=105). This one lies
-// outside the outfit range and only has meaning on ordinary undead.
-const SHAKING: u8 = 128;
+// Infected villagers carry an outfit instead of this exposure cue.
 
-impl Entity {
+impl crate::life::Actor {
     pub fn undead_shaking(&self) -> bool {
-        self.zombie_family() && self.fleece == SHAKING
+        self.zombie_family() && self.form == Form::Transforming
     }
 }
 
@@ -54,11 +52,11 @@ impl Brain {
             let shaking = self.drown_ticks.is_some_and(|t| t >= 601)
                 || self.freeze_ticks.is_some_and(|t| t >= 141);
             if shaking {
-                e.fleece = SHAKING;
+                e.form = Form::Transforming;
             } else if e.undead_shaking() {
-                e.fleece = 0;
+                e.form = Form::Natural;
             }
-            me.appearance = e.fleece;
+            me.form = e.form;
             return;
         }
 
@@ -76,10 +74,10 @@ impl Brain {
             Body::Creature(next)
         };
         e.age = 0;
-        e.fleece = 0;
+        e.form = Form::Natural;
         e.health = next.max_hp();
         me.kind = next;
-        me.appearance = 0;
+        me.form = Form::Natural;
         *self = Self::new(*me, now);
     }
 }

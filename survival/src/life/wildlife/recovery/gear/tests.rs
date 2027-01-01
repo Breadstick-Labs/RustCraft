@@ -120,7 +120,7 @@ fn patient_acquired_spears_preserve_wear_and_return_exactly_once() {
         let mut l = Life::default();
         l.entity([1.5, 116., 1.5], Body::Creature(Creature::Zombie), 20);
         let mut e = l.entities.pop().unwrap();
-        e.fleece = 2;
+        e.form = Form::Infected(crate::life::villagers::Outfit::from_code(2, false));
         let p = l.recovery.patients.entry(e.id).or_default();
         let item = Stack {
             meta: 4,
@@ -163,7 +163,7 @@ fn acquired_gear_upgrades_once_and_preserves_wear_and_enchantments_on_return() {
         let mut l = Life::default();
         l.entity([0., 116., 0.], Body::Creature(Creature::Zombie), 20);
         let mut e = l.entities.pop().unwrap();
-        e.fleece = 2;
+        e.form = Form::Infected(crate::life::villagers::Outfit::from_code(2, false));
         l.recovery.patients.insert(
             e.id,
             Infection {
@@ -215,7 +215,7 @@ fn only_credited_deaths_can_release_worn_generated_patient_items() {
         let mut life = Life::default();
         life.entity([0.; 3], Body::Creature(Creature::Zombie), 1);
         let mut e = life.entities.pop().unwrap();
-        e.fleece = 1;
+        e.form = Form::Infected(crate::life::villagers::Outfit::from_code(1, false));
         e.kit = e.kit.with_weapon(Weapon::IronSword);
         let p = life.recovery.patients.entry(e.id).or_default();
         p.gear.items[0] = Some(Stack::one(267));
@@ -259,7 +259,7 @@ fn only_spawned_items_roll_looting_and_experience_and_cures_cannot_mint_them() {
         for acquired in [false, true] {
             l.entity([0.; 3], age, 20);
             let mut e = l.entities.pop().unwrap();
-            e.fleece = 1;
+            e.form = Form::Infected(crate::life::villagers::Outfit::from_code(1, false));
             let p = l.recovery.patients.entry(e.id).or_default();
             p.gear.items[0] = Some(Stack::one(267));
             p.gear.taken = u8::from(acquired);
@@ -296,7 +296,7 @@ fn pickup_delay_and_one_winner_are_respected_in_a_group() {
         l.entity(feet, Body::Creature(Creature::Zombie), 20);
         let e = l.entities.last_mut().unwrap();
         e.id = id;
-        e.fleece = 2;
+        e.form = Form::Infected(crate::life::villagers::Outfit::from_code(2, false));
         let mut m = infected(feet, 1);
         m.id = id;
         mobs.push((mobs.len(), m));
@@ -313,7 +313,7 @@ fn pickup_delay_and_one_winner_are_respected_in_a_group() {
     l.rules.difficulty = Difficulty::Hard;
     l.scavenge(&mut w, &mobs, &mut BTreeSet::new());
     assert_eq!(l.entities[2].health, 0);
-    let view = l.village_view(feet, 0, &l.entities);
+    let view = l.village_view(feet, 0, &l.resident_views());
     assert_eq!(view.patients.iter().filter(|p| p.gear[0] == 276).count(), 1);
     assert!(view.valid());
     let mut invalid = view.clone();
@@ -333,7 +333,7 @@ fn rare_iron_requires_a_player_or_tamed_wolf_and_a_real_death() {
         let mut l = Life::default();
         l.entity([0.; 3], Body::Young(Creature::Zombie), 1);
         let e = &mut l.entities[0];
-        e.fleece = 3;
+        e.form = Form::Infected(crate::life::villagers::Outfit::from_code(3, false));
         let id = e.id;
         l.recovery.admit(id);
         l.time = (0..)
@@ -455,7 +455,7 @@ fn copper_plate_patient_spawns_and_scavenged_sets_keep_distinct_rewards() {
             let mut l = Life::default();
             l.entity([1.5, 116., 1.5], Body::Creature(Creature::Zombie), 20);
             let e = &mut l.entities[0];
-            e.fleece = 2;
+            e.form = Form::Infected(crate::life::villagers::Outfit::from_code(2, false));
             let p = l.recovery.patients.entry(e.id).or_default();
             if acquired {
                 for piece in gear.items.into_iter().flatten() {
@@ -574,7 +574,7 @@ fn an_infected_resident_uses_one_layer_of_iron_and_restores_old_gear_debt_once()
         let mut l = Life::default();
         l.entity([0.; 3], Body::Creature(Creature::Zombie), 20);
         let e = &mut l.entities[0];
-        e.fleece = 2;
+        e.form = Form::Infected(crate::life::villagers::Outfit::from_code(2, false));
         let id = e.id;
         let p = l.recovery.patients.entry(id).or_default();
         for item in 306..=309 {

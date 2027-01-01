@@ -3,67 +3,31 @@
 use super::{ActorFrame, Actors, Columns, Creature, CreatureModel, Instance, Vertex};
 use glam::Vec3;
 
-// Keep the nearest cages in dense Creative play. Studio budgets all of them.
-pub(super) const LIMIT: usize = 24;
+use rustcraft_survival::life::{CageView, SpawnSpec};
 
-fn preview_model(egg: rustcraft_survival::eggs::Egg) -> CreatureModel {
-    if egg.tadpole() || egg.spawner == rustcraft_voxel::Block::TrialBabyZombieSpawner {
-        CreatureModel::Young(egg.kind, 0)
-    } else {
-        CreatureModel::Adult(egg.kind, u8::from(egg.infected()))
-    }
+pub(super) const LIMIT: usize = CageView::LIMIT;
+
+fn model(spec: SpawnSpec) -> Option<CreatureModel> {
+    Some(match spec {
+        SpawnSpec::Adult(kind) => CreatureModel::Adult(kind, 0),
+        SpawnSpec::Young(kind) => CreatureModel::Young(kind, 0),
+        SpawnSpec::ZombieVillager => CreatureModel::Adult(Creature::Zombie, 1),
+        SpawnSpec::Dragon => return None,
+    })
 }
 
-pub(super) fn nearby(
-    frame: &ActorFrame<'_>,
-) -> impl ExactSizeIterator<Item = (Vec3, CreatureModel)> {
-    let mut cages = frame
-        .world
-        .spawners_near(frame.listener)
-        .filter_map(|(p, block)| {
-            let center = Vec3::from(p.map(|n| n as f32 + 0.5));
-            let d = center.distance_squared(frame.listener.into());
-            if d >= 16. * 16. {
-                return None;
-            }
-            let block = match block.trial_state() {
-                Some((cage, _, 1 | 2)) => cage,
-                Some(_) => return None,
-                None => block,
-            };
-            let mut kind = rustcraft_survival::eggs::configured(block)?.kind;
-            if kind == Creature::Pig && frame.village.is_some_and(|v| v.dragon_cage(p)) {
-                return None;
-            }
-            if kind == Creature::Pig
-                && let Some(egg) = frame.village.and_then(|v| v.assigned_egg(p))
-            {
-                return Some((d, center, preview_model(egg)));
-            }
-            if kind == Creature::Cow
-                && frame
-                    .horses
-                    .is_some_and(|h| h.cages.binary_search(&p).is_ok())
-            {
-                kind = Creature::Horse;
-            }
-            if kind == Creature::Squid
-                && let Some(egg) = frame.fish.and_then(|fish| fish.cage(p))
-            {
-                kind = egg.kind;
-            }
-            let infected = kind == Creature::Zombie
-                && frame.village.is_some_and(|view| view.cages.contains(&p));
-            let model = if block == rustcraft_voxel::Block::TrialBabyZombieSpawner {
-                CreatureModel::Young(kind, 0)
-            } else {
-                CreatureModel::Adult(kind, u8::from(infected))
-            };
-            Some((d, center, model))
-        })
-        .collect::<Vec<_>>();
-    cages.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-    cages.into_iter().map(|(_, center, kind)| (center, kind))
+#[cfg(any(test, feature = "item-studio"))]
+fn preview_model(egg: rustcraft_survival::eggs::Egg) -> CreatureModel {
+    model(SpawnSpec::from_egg(egg)).expect("ordinary mob egg")
+}
+
+pub(super) fn nearby<'a>(
+    frame: &'a ActorFrame<'_>,
+) -> impl Iterator<Item = (Vec3, CreatureModel)> + 'a {
+    frame.cages.iter().filter_map(|cage| {
+        let at = Vec3::from(cage.cell.map(|v| v as f32 + 0.5));
+        Some((at, model(cage.occupant)?))
+    })
 }
 
 impl Actors {
@@ -192,17 +156,10 @@ fn every_configured_model_spins_inside_the_cage_in_both_looks() {
 // the shared preview stream only while a vault is offering an opening.
 pub(super) fn relics(vertices: &mut Vec<Vertex>, frame: &ActorFrame<'_>, ornate: bool) {
     use rustcraft_survival::life::Life;
-    if let Some(v) = frame.village {
-        for &(p, _) in v
-            .assigned_cages
-            .iter()
-            .filter(|(_, m)| *m == rustcraft_survival::eggs::DRAGON)
-            .take(LIMIT)
-        {
-            let center = Vec3::from(p.map(|n| n as f32 + 0.5));
-            if frame.world.loaded_state(p) == rustcraft_voxel::Block::PigSpawner {
-                crate::ending::cage_dragon(vertices, center, frame.tick, ornate);
-            }
+    for cage in frame.cages.iter().take(LIMIT) {
+        if cage.occupant == SpawnSpec::Dragon {
+            let center = Vec3::from(cage.cell.map(|n| n as f32 + 0.5));
+            crate::ending::cage_dragon(vertices, center, frame.tick, ornate);
         }
     }
     let mut dust = super::motes::Dust::new(vertices, frame);
@@ -263,6 +220,9 @@ fn relic_display_preserves_young_and_retires_at_reward() {
     ] {
         world.set(8, 116, 8, b);
         let frame = ActorFrame {
+            cages: rustcraft_survival::life::Life::default()
+                .cage_views(&world, [8.5, 116.5, 8.5])
+                .into(),
             local_craft: false,
             #[cfg(feature = "item-studio")]
             shot_seats: None,

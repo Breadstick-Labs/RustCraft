@@ -1,8 +1,7 @@
-//! Ceiling checks, disturbance and inertial flight for ambient bats.
+//! Inertial flight for ambient animals, with separate perch and lamp goals.
 use super::*;
 use rustcraft_voxel::shape;
 
-pub(in crate::life) const HANGING: u8 = 1;
 const GRAVITY: f32 = 0.08;
 const LIFT_DRAG: f32 = 0.98 * 0.6;
 
@@ -72,13 +71,43 @@ fn waypoint(p: Cell) -> Point {
     [x as f32 + 0.5, y as f32 + 0.1, z as f32 + 0.5]
 }
 
+/// Seek clear air beside a nearby lamp. Prefer the strongest, closest
+/// source and stagger the bounded lookup across individuals.
+fn lamp(w: &World, me: Mob, draw: u64) -> Option<Point> {
+    let [x, y, z] = cell(me.at);
+    let mut best = None;
+    let mut score = 0;
+    let side = if draw & 1 == 0 { 1. } else { -1. };
+    for dx in -3..=3 {
+        for dz in -3..=3 {
+            for dy in -2..=2 {
+                let p = [x + dx, y + dy, z + dz];
+                let Some(light) = w.loaded_cell(p).map(Block::emission).filter(|&v| v >= 8) else {
+                    continue;
+                };
+                let weight = i32::from(light) * 32 - dx * dx - dz * dz - dy * dy;
+                if weight > score {
+                    let [x, y, z] = waypoint(p);
+                    let at = [x + side * 0.85, y + 1., z];
+                    if open(w, at, me.height()) {
+                        best = Some(at);
+                        score = weight;
+                    }
+                }
+            }
+        }
+    }
+    best
+}
+
 impl Brain {
-    pub(super) fn bat_step(&mut self, w: &mut World, e: &mut Entity, s: &Senses, speed: f32) {
+    pub(super) fn ambient_step(&mut self, w: &mut World, e: &mut Entity, s: &Senses, speed: f32) {
         let me = s.me;
         let draw = s.draw(w);
-        let hanging = e.fleece & HANGING != 0;
+        let hanging = e.form == Form::Hanging;
         let hurt = self.alarm.take().is_some();
-        if !hurt
+        if me.kind == Creature::Bat
+            && !hurt
             && (hanging || draw.is_multiple_of(100))
             && let Some(at) = perch(w, me)
             && !disturbed(w, s)
@@ -93,11 +122,11 @@ impl Brain {
                 self.plan = Plan::wait(Goal::Rest, [at[0] + dx, at[1], at[2] + dz]);
             }
             e.at = at;
-            e.fleece = HANGING;
+            e.form = Form::Hanging;
             self.navigation = Default::default();
             return;
         }
-        e.fleece = 0;
+        e.form = Form::Natural;
         if hanging {
             self.plan = Plan::wait(Goal::Rest, e.at);
             self.navigation = Default::default();
@@ -105,13 +134,24 @@ impl Brain {
             return;
         }
 
-        // Never request columns or spend a ground-route search on a bat.
+        // Never request columns or spend a ground-route search on a flyer.
+        if me.kind == Creature::LanternMoth && s.now >= self.next_thought {
+            let until = s.now.saturating_add(17 + draw % 9);
+            self.next_thought = until;
+            if let Some(at) = lamp(w, me, draw) {
+                self.plan = Plan::wait(Goal::Roam, at).until(until);
+            }
+        }
         let q = cell(self.plan.destination);
+        let circling = me.kind == Creature::LanternMoth
+            && self.plan.until != u64::MAX
+            && self.plan.until > s.now;
         if self.plan.goal != Goal::Roam
-            || q[1] <= w.min_y()
-            || w.loaded_block(q) != Some(Block::Air)
-            || (draw >> 16).is_multiple_of(30)
-            || dist(q.map(|v| v as f32 + 0.5), e.at) < 4.
+            || !circling
+                && (q[1] <= w.min_y()
+                    || w.loaded_block(q) != Some(Block::Air)
+                    || (draw >> 16).is_multiple_of(30)
+                    || dist(q.map(|v| v as f32 + 0.5), e.at) < 4.)
         {
             let [x, y, z] = cell(me.at);
             let spread = |bits: u64| (bits % 7) as i32 - ((bits >> 8) % 7) as i32;

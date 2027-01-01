@@ -31,7 +31,7 @@ fn walk_budget() -> u64 {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(in crate::life::wildlife) struct Bow {
-    focus: Focus,
+    pub(in crate::life::wildlife) focus: Focus,
     last: Point,
     seen: u64,
     updated: u64,
@@ -400,7 +400,7 @@ impl Brain {
             entities
                 .iter()
                 .find(|e| e.id == id)
-                .and_then(Entity::collision_body)
+                .and_then(|e| e.collision_body())
         });
         if wolf.is_some_and(|m| m.kind == Creature::Wolf && dist(s.me.at, m.at) > REACH * REACH) {
             self.defend = None;

@@ -1,9 +1,14 @@
 use super::*;
 use rustcraft_voxel::ChunkPos;
+#[cfg(test)]
+mod admission;
+mod spent;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(super) struct Wave {
+    #[serde(deserialize_with = "unique_ids")]
     players: BTreeSet<u64>,
+    #[serde(deserialize_with = "unique_ids")]
     living: BTreeSet<u64>,
     spawned: usize,
     next: u64,
@@ -14,9 +19,45 @@ pub(super) struct Wave {
     potato_rewards: bool,
 }
 
+fn unique_ids<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeSet<u64>, D::Error> {
+    let mut ids = BTreeSet::new();
+    for id in Vec::<u64>::deserialize(d)? {
+        if !ids.insert(id) {
+            return Err(serde::de::Error::custom("duplicate trial participant"));
+        }
+    }
+    Ok(ids)
+}
+
 impl Relics {
+    pub(in crate::life) fn has_wave(&self, cell: Cell) -> bool {
+        self.waves.contains_key(&cell)
+    }
+
     pub(in crate::life::wildlife) fn trial_member(&self, id: u64) -> bool {
         self.waves.values().any(|wave| wave.living.contains(&id))
+    }
+}
+
+impl Wave {
+    fn valid_progress(&self, cage: Block, ominous: bool, phase: u8) -> bool {
+        let remaining = self.players.len();
+        if self.living.len() > self.spawned || phase != 2 && !self.living.is_empty() {
+            return false;
+        }
+        let total = |extra| limits(cage, ominous, extra).1;
+        match phase {
+            2 => remaining > 0 && self.spawned <= total(remaining - 1),
+            3 => remaining > 0 && self.spawned == total(remaining - 1),
+            // Delivering a reward removes one player at a time. The original
+            // group had at least as many members as the remaining payees.
+            4 | 5 if (phase == 5) == (remaining == 0) => {
+                let step = total(1) - total(0);
+                self.spawned >= total(remaining.saturating_sub(1))
+                    && (self.spawned - total(0)).is_multiple_of(step)
+            }
+            _ => false,
+        }
     }
 }
 
@@ -74,7 +115,154 @@ impl Relics {
     }
 }
 
+impl Egg {
+    // These conversions keep the original handle. A newly spawned helper,
+    // offspring or split slime receives its own handle and is never enrolled.
+    fn can_be_member(self, e: &Entity) -> bool {
+        use Creature::*;
+        let (Body::Creature(actual) | Body::Young(actual)) = e.body else {
+            return false;
+        };
+        let kind = self.kind;
+        if let Some(sizes) = self.cubes() {
+            // Old cubes have an effective size for movement and splitting.
+            // Trial spawners have always recorded the actual size draw.
+            return actual == kind
+                && matches!(e.form, Form::Cube { units } if sizes.contains(units));
+        }
+        // Tadpoles can mature. Infected villagers and the three Nether
+        // hatchlings draw their age. A baby zombie stays young through
+        // every conversion. All other trials start with an adult.
+        let young = matches!(e.body, Body::Young(_));
+        let possible = match SpawnSpec::from_egg(self) {
+            SpawnSpec::Young(Frog) | SpawnSpec::ZombieVillager => true,
+            SpawnSpec::Young(_) => young,
+            SpawnSpec::Adult(Piglin | Hoglin | Zoglin) => true,
+            SpawnSpec::Adult(_) => !young,
+            SpawnSpec::Dragon => false,
+        };
+        if !possible {
+            return false;
+        }
+        if self.infected() || kind == Villager {
+            return actual == Villager
+                || actual == Witch && !young
+                || e.zombie_villager().is_some();
+        }
+        if e.zombie_villager().is_some() {
+            return false;
+        }
+        kind == actual
+            || matches!(
+                (kind, actual),
+                (
+                    Zombie | Husk | Drowned | Frostbite,
+                    Zombie | Drowned | Frostbite
+                ) | (Skeleton, Stray)
+                    | (Hoglin, Zoglin)
+                    | (Pig | Piglin | PiglinBrute, Pigman)
+                    | (Mooshroom, Cow)
+            )
+    }
+}
+
 impl Life {
+    // Another encounter can retain its claim until its own cleanup tick,
+    // even after the resident disappears. Count overlapping claims once.
+    // Raid volunteers explicitly exclude living trial members.
+    fn other_births(&self) -> BTreeSet<u64> {
+        let mut ids = self.sentries.residents.clone();
+        if let Some(mill) = &self.mill {
+            ids.extend(mill.trader);
+            ids.extend(mill.herd.into_iter().flatten());
+        }
+        // These clocks are issued with a new caravan or a Warden
+        // emerging from the ground. They survive changes of name or lead.
+        ids.extend(self.families.visitors.keys().copied());
+        ids.extend(self.recovery.emerging.keys().copied());
+        self.reserve_jockey_births(&mut ids);
+        ids.extend(self.storm_residents());
+        ids.extend(self.raids.members());
+        ids.extend(self.brains.iter().filter_map(|(&id, brain)| {
+            (brain.vex_owner().is_some() || brain.patrol.is_some()).then_some(id)
+        }));
+        ids
+    }
+
+    fn possible_trial_birth(&self, e: &Entity) -> bool {
+        // Ordinary fish acquire an inactivity clock even in a trial.
+        // Bucket release, in contrast, creates a new handle. A chicken
+        // can acquire the same clock by accepting a rider after birth.
+        let origin_fits = if let Some(fish) = self.swimmers.get(&e.id) {
+            fish.wild()
+        } else {
+            !self.wild_since.contains_key(&e.id)
+                || matches!(e.body, Body::Creature(Creature::Chicken))
+        };
+        // Ocelots learn trust during play, but foxes inherit it from
+        // their parents. A fox can still remember them after growing up.
+        let inherited = matches!(
+            e.body,
+            Body::Creature(Creature::Fox) | Body::Young(Creature::Fox)
+        ) && self.families.trust.contains_key(&e.id);
+        e.birth.is_none()
+            && !inherited
+            && e.carried_hp.is_none()
+            && !matches!(e.form, Form::Constructed | Form::Captain)
+            && !e.linked_creaking()
+            && origin_fits
+            && self.glow_squids.get(&e.id).is_none_or(|s| !s.wild)
+    }
+
+    pub(in crate::life) fn check_waves(
+        &self,
+        mut read: impl FnMut(Cell) -> std::io::Result<Block>,
+    ) -> Result<(), Cell> {
+        let Some((&first, _)) = self.relics.waves.first_key_value() else {
+            return Ok(());
+        };
+        let mut claims = BTreeMap::new();
+        let mut spent = spent::Births::default();
+        let other = self.other_births();
+        let mut available = self.next_id.checked_sub(other.len() as u64).ok_or(first)?;
+        for (&p, wave) in &self.relics.waves {
+            let block = read(p).map_err(|_| p)?;
+            let (cage, ominous, phase) = block.trial_state().ok_or(p)?;
+            let occupant = self.configured_egg(p, block).ok_or(p)?;
+            if !wave.valid_progress(cage, ominous, phase) {
+                return Err(p);
+            }
+            // Every successful birth spends a distinct local handle, even
+            // if this cage has already paid some players or a mob has died.
+            available = available.checked_sub(wave.spawned as u64).ok_or(p)?;
+            spent.record(occupant, wave.spawned - wave.living.len());
+            for &id in &wave.living {
+                if id == 0
+                    || id > self.next_id
+                    || other.contains(&id)
+                    || claims.insert(id, (p, occupant)).is_some()
+                {
+                    return Err(p);
+                }
+            }
+        }
+        // A defeated member can be absent until the cage next ticks. Its
+        // handle cannot be reissued. Still check every present resident
+        // before an omen can retire it or a wave can grant a reward.
+        for e in self.saved_actors() {
+            if let Some(&(p, occupant)) = claims.get(&e.id) {
+                if !self.possible_trial_birth(e) || !occupant.can_be_member(e) {
+                    return Err(p);
+                }
+            } else if !other.contains(&e.id)
+                && (!self.possible_trial_birth(e) || !spent.may_have_left(e))
+            {
+                available = available.checked_sub(1).ok_or(first)?;
+            }
+        }
+        spent.fits(available).then_some(()).ok_or(first)
+    }
+
     pub(super) fn tick_trial(
         &mut self,
         w: &mut World,

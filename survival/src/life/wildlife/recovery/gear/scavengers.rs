@@ -5,26 +5,28 @@ use Creature::*;
 #[cfg(test)]
 mod tests;
 
-fn eligible(kind: Creature) -> bool {
-    matches!(
-        kind,
-        Zombie
-            | Husk
-            | Drowned
-            | Frostbite
-            | Pigman
-            | Skeleton
-            | Stray
-            | Bogged
-            | Parched
-            | WitherSkeleton
-    )
+impl Creature {
+    pub(in crate::life) fn can_scavenge(self) -> bool {
+        matches!(
+            self,
+            Zombie
+                | Husk
+                | Drowned
+                | Frostbite
+                | Pigman
+                | Skeleton
+                | Stray
+                | Bogged
+                | Parched
+                | WitherSkeleton
+        )
+    }
 }
 
 impl VillageView {
     /// Check the sparse cosmetic hints against the same bounded set the
     /// renderer sees. A hint may never replace a weapon or invent armor.
-    pub fn equipment_matches(&self, entities: &[Entity]) -> bool {
+    pub fn equipment_matches(&self, entities: &[crate::life::ActorView]) -> bool {
         // Vehicle IDs come from a different counter and can legitimately
         // coincide with the ID of a wearer in the very same view.
         let carrier = |id| {
@@ -52,10 +54,13 @@ impl VillageView {
                     });
             }
             if hand != 0 {
-                if !eligible(kind) || e.weapon() != Weapon::Bare || project(hand) != Weapon::Bare {
+                if !kind.can_scavenge()
+                    || e.weapon() != Weapon::Bare
+                    || project(hand) != Weapon::Bare
+                {
                     return false;
                 }
-            } else if !eligible(kind) && !retains_enchantments(kind)
+            } else if !kind.can_scavenge() && !retains_enchantments(kind)
                 || sheen & 1 != 0 && e.weapon() == Weapon::Bare
             {
                 return false;
@@ -65,7 +70,7 @@ impl VillageView {
             let Some((e, kind)) = carrier(id) else {
                 return false;
             };
-            if !eligible(kind) {
+            if !kind.can_scavenge() {
                 return false;
             }
             // A patient has two representations on the wire. Never let
@@ -219,7 +224,7 @@ impl Recovery {
         difficulty: Difficulty,
         age: u64,
     ) {
-        if !eligible(kind) {
+        if !kind.can_scavenge() {
             return;
         }
         let chance = loadout::regional_chance(difficulty, age, 5500);
@@ -393,7 +398,7 @@ impl Life {
                 || !seen.insert(e.id)
                 || e.zombie_villager().is_some()
                 || !matches!(e.body, Body::Creature(k) | Body::Young(k)
-                    if (g.generated_only && retains_enchantments(k)) || (!g.generated_only && eligible(k)))
+                    if (g.generated_only && retains_enchantments(k)) || (!g.generated_only && k.can_scavenge()))
                 // A converted juvenile's ingot occupies its hand. It cannot
                 // independently acquire a second hand through a pickup roll.
                 || !g.generated_only && self.brains.get(&e.id).is_some_and(|b| b.barter.is_some())

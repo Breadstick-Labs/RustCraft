@@ -53,7 +53,8 @@ fn occupied_pen_retries_one_birth_after_save_without_rerolling_traits() {
     for (index, p) in PARENTS.into_iter().enumerate() {
         let id = add(&mut l, p, false);
         l.horses.get_mut(&id).unwrap().tamer = Some(index as u64 + 19);
-        l.entities[index].fleece = if index == 0 { 0 } else { 34 };
+        l.entities[index].form =
+            crate::life::Form::Horse(Coat::from_code(if index == 0 { 0 } else { 34 }).unwrap());
         parents.push(id);
         // Both parents may be cared for by the same visitor despite
         // having different tamers.
@@ -93,8 +94,8 @@ fn occupied_pen_retries_one_birth_after_save_without_rerolling_traits() {
         assert_eq!(h.temper, 0);
         assert_eq!(h.tack, Tack::default());
         assert_eq!(b.health, h.traits.health);
-        assert!(Coat::from_code(b.fleece).is_some());
-        let observed = (b.id, b.at, b.fleece, h.traits);
+        assert!(b.form.horse().is_some());
+        let observed = (b.id, b.at, b.form, h.traits);
         assert_eq!(*replay.get_or_insert(observed), observed);
         for &id in &parents {
             assert_eq!(sim.environment.cooldown[&id], sim.time + 6_000);
@@ -117,7 +118,7 @@ fn feeding_a_foal_advances_age_once_and_maturation_waits_for_clearance() {
     let (mut l, mut w, mut a) = yard();
     let id = add(&mut l, PLACE, true);
     let traits = l.horses[&id].traits;
-    let mark = entity(&l, id).fleece;
+    let mark = entity(&l, id).form;
     l.entities[0].age = DAY as u32 - 4_801;
     a.pack.items.belt[0] = Some(Stack::one(322));
     l.act(&mut w, &mut a, aim(FEET, PLACE), false, Some(Command::Use));
@@ -140,7 +141,7 @@ fn feeding_a_foal_advances_age_once_and_maturation_waits_for_clearance() {
         Body::Creature(Creature::Horse)
     ));
     assert_eq!(l.horses[&id].traits, traits);
-    assert_eq!(entity(&l, id).fleece, mark);
+    assert_eq!(entity(&l, id).form, mark);
     assert_eq!(entity(&l, id).health, traits.health);
     assert!(a.pack.items.belt[0].is_none());
 }

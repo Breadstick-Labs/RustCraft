@@ -6,7 +6,7 @@ use crate::item_art;
 use glam::{Mat3, Quat, Vec3};
 use rustcraft_survival::{
     Stack,
-    life::{Body, Entity, Point, ShotKind},
+    life::{ActorView, Body, Point, ShotKind},
 };
 use std::sync::OnceLock;
 
@@ -38,7 +38,7 @@ enum Model {
     Jaw,
 }
 
-pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &Entity, ornate: bool) {
+pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &ActorView, ornate: bool) {
     let (model, velocity) = match e.body {
         Body::Shot { kind, velocity } => (
             match kind {
@@ -68,7 +68,7 @@ pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &Entity, ornate: bool) {
         Body::Thrown { item, velocity } => (
             match item {
                 262 => Model::Arrow,
-                344 => match e.fleece {
+                344 => match e.form.egg_color() {
                     1 => Model::BlueEgg,
                     2 => Model::BrownEgg,
                     _ => Model::Egg,
@@ -605,7 +605,12 @@ enum ProjectileInk {
     Coated(rustcraft_survival::alchemy::Formula),
 }
 
-pub(crate) fn payload(vertices: &mut Vec<Vertex>, e: &Entity, stack: Stack, ornate: bool) -> bool {
+pub(crate) fn payload(
+    vertices: &mut Vec<Vertex>,
+    e: &ActorView,
+    stack: Stack,
+    ornate: bool,
+) -> bool {
     let (item, velocity) = match e.body {
         Body::Thrown { item, velocity } => (item, velocity),
         Body::Shot {
@@ -1198,7 +1203,7 @@ mod tests {
         let mut life = Life::default();
         let ice = Stack::one(rustcraft_survival::alchemy::ICE_BALL);
         life.throw_item([0.; 3], [0., 0., -1.], ice.id, Some(17));
-        let body = &life.entities[0];
+        let body = &life.visible([0.; 3])[0];
         for ornate in [false, true] {
             let mut plain = Vec::new();
             let mut loaded = Vec::new();
@@ -1224,7 +1229,7 @@ mod tests {
     #[test]
     fn live_payloads_preserve_flight_axis_and_cover_both_appearances() {
         use rustcraft_survival::alchemy::{BREATH, Delivery, Formula, SPECTRAL};
-        let mut l = Life::default();
+        let mut l = crate::avatars::Cast::default();
         let at = [0., 64., 0.];
         let velocity = [1.5, -1., 0.];
         l.entity(
@@ -1298,9 +1303,9 @@ mod tests {
     fn chicken_egg_projectiles_sample_their_own_shell_in_both_styles() {
         let mut life = Life::default();
         life.throw_item([0.; 3], [0., 0., -1.], 344, None);
-        let shot = &mut life.entities[0];
+        let shot = &mut life.visible([0.; 3])[0];
         for meta in 0..=2 {
-            shot.fleece = meta;
+            shot.form = rustcraft_survival::life::Form::Egg { color: meta };
             let [u, v] = item_art::sprite_origin(Stack {
                 meta: meta.into(),
                 ..Stack::one(344)
@@ -1416,7 +1421,7 @@ mod tests {
                     velocity,
                 },
             ] {
-                let mut life = Life::default();
+                let mut life = crate::avatars::Cast::default();
                 life.entity(at.to_array(), body, 1);
                 for ornate in [false, true] {
                     let mut vertices = Vec::new();
@@ -1469,7 +1474,6 @@ mod tests {
 
 #[test]
 fn trident_tip_tracks_swept_contact_and_matches_the_gripped_mesh() {
-    use rustcraft_survival::life::Life;
     let target = Vec3::new(-5., 93., 10.);
     for ornate in [false, true] {
         let mut held = vec![];
@@ -1481,7 +1485,7 @@ fn trident_tip_tracks_swept_contact_and_matches_the_gripped_mesh() {
             Vec3::NEG_Y,
             Vec3::new(-1., 2., -3.).normalize(),
         ] {
-            let mut life = Life::default();
+            let mut life = crate::avatars::Cast::default();
             life.entity(
                 target.into(),
                 Body::Shot {
@@ -1511,8 +1515,8 @@ fn trident_tip_tracks_swept_contact_and_matches_the_gripped_mesh() {
 #[test]
 fn ranged_charges_rotate_and_potion_payloads_stay_typed() {
     use rustcraft_survival::alchemy::{Delivery, Formula, Grade, Kind};
-    use rustcraft_survival::life::Life;
-    let mut life = Life::default();
+
+    let mut life = crate::avatars::Cast::default();
     for kind in [
         ShotKind::Potion,
         ShotKind::WindCharge,

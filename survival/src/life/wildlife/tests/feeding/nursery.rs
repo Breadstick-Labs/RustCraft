@@ -106,6 +106,11 @@ fn newborn_has_room_between_or_beside_both_parents_after_reloading() {
                 10 if kind == Wolf => {
                     // The repeat press at t9 orders a full wolf to sit.
                     assert_eq!(life.environment.sitting.len(), 1);
+                    assert_eq!(
+                        farmer.interaction.message(life.time),
+                        Some(Feedback::WolfFull)
+                    );
+                    assert_eq!(farmer.interaction.last_sound, Some((5, ActionSound::Feed)));
                     farmer.pack.items.belt.swap(0, 1);
                     point_use(&mut life, &mut w, &mut farmer, &p);
                     farmer.pack.items.belt.swap(0, 1);

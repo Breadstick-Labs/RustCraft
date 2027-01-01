@@ -2,8 +2,8 @@
 //! lookup before either peers or entities, independent of snapshot order.
 use crate::machine_art::{Rowing, TrackPose};
 use glam::{Quat, Vec3};
-use rustcraft_survival::life::{Body, Entity};
-use rustcraft_voxel::vehicles::VehicleView;
+use rustcraft_survival::life::{ActorView, Body};
+use rustcraft_voxel::vehicles::{Paddles, VehicleView};
 use std::collections::HashMap;
 
 #[derive(Default)]
@@ -46,7 +46,7 @@ impl Ride {
         }
     }
 
-    fn follow(&mut self, prior: Self, blend: f32, flags: u8) {
+    fn follow(&mut self, prior: Self, blend: f32, paddles: Paddles, scripted: bool) {
         let elapsed = self.tick.saturating_sub(prior.tick);
         // A Studio pack wipe can expose the very same frame twice.
         if self.tick == prior.tick
@@ -55,9 +55,7 @@ impl Ride {
         {
             if self.occupied {
                 self.stroke = prior.stroke;
-                if flags & 0x40 != 0 {
-                    self.stroke.advance(flags, 0);
-                }
+                self.stroke.advance(paddles, 0);
             }
             return;
         }
@@ -85,7 +83,7 @@ impl Ride {
             && prior.occupied
             && prior.continuous
             && elapsed == 1
-            && flags & 0x80 == 0
+            && !scripted
             && prior.translation.x == 0.
             && prior.translation.z == 0.
             && delta.x.hypot(delta.z) <= 0.041
@@ -97,14 +95,7 @@ impl Ride {
         self.turn = from.sin().atan2(from.cos());
         if self.occupied && self.view.kind.boat() {
             self.stroke = prior.stroke;
-            let blades = if flags & 0x40 != 0 {
-                flags
-            } else if delta.x.hypot(delta.z) > 0.01 || angle.abs() > 0.001 {
-                0x30
-            } else {
-                0
-            };
-            self.stroke.advance(blades, elapsed);
+            self.stroke.advance(paddles, elapsed);
         }
     }
 
@@ -204,7 +195,7 @@ impl Rides {
         }
     }
 
-    pub fn update(&mut self, entities: &[Entity], tick: u64, blend: f32) {
+    pub fn update(&mut self, entities: &[ActorView], tick: u64, blend: f32) {
         std::mem::swap(&mut self.current, &mut self.prior);
         self.current.clear();
         self.seats.clear();
@@ -220,20 +211,20 @@ impl Rides {
                 id: e.id,
                 at: e.at,
             };
-            let occupancy = e.fleece & 3;
-            let mut ride = Ride::new(view, tick, self.pivots.len(), matches!(occupancy, 1 | 2));
+            let state = e.ride();
+            let mut ride = Ride::new(view, tick, self.pivots.len(), state.seats.front);
             if let Some(previous) = self.prior.get(&e.id) {
-                ride.follow(*previous, blend, e.fleece);
+                ride.follow(*previous, blend, state.paddles(), e.scripted_ride());
             }
             // A scripted cut, reverse seek or direct export can arrive at
             // any tick without first sampling the start of this stroke.
-            if e.fleece & 0x80 != 0 {
+            if e.scripted_ride() {
                 ride.stroke = Rowing::default();
                 if ride.occupied && kind.boat() {
-                    ride.stroke.advance(e.fleece, tick);
+                    ride.stroke.advance(state.paddles(), tick);
                 }
             }
-            for (index, feet) in crate::machine_art::occupied_seats(view, e.fleece) {
+            for (index, feet) in crate::machine_art::occupied_seats(view, state.seats) {
                 self.seats.push((feet, e.id, index));
             }
             self.pivots
@@ -283,15 +274,16 @@ impl Rides {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rustcraft_survival::life::{Creature, Life};
+    use rustcraft_survival::life::Creature;
     use rustcraft_voxel::vehicles::VehicleKind as Kind;
     use std::f32::consts::{PI, TAU};
 
-    fn entity(kind: Kind, yaw: f32, x: f32, occupied: u8) -> Entity {
-        let mut life = Life::default();
+    use rustcraft_voxel::vehicles::{RideState, Seats};
+    fn entity(kind: Kind, yaw: f32, x: f32, seats: Seats) -> ActorView {
+        let mut life = crate::avatars::Cast::default();
         life.entity([x, 70., 0.], Body::Vehicle(kind, yaw), 1);
         let mut e = life.entities.pop().unwrap();
-        e.fleece = occupied;
+        e.set_ride(RideState::staged(kind, seats, false));
         e
     }
 
@@ -304,7 +296,7 @@ mod tests {
         ] {
             let mut rides = Rides::default();
             for (tick, x) in [(1, 0.), (2, 0.), (3, step)] {
-                rides.update(&[entity(kind, 0., x, 1)], tick, 1.);
+                rides.update(&[entity(kind, 0., x, Seats::FRONT)], tick, 1.);
             }
             let ride = rides.current.values().next().unwrap();
             let feet = ride.view.seat(0).unwrap();
@@ -312,7 +304,7 @@ mod tests {
             assert!(start > 0. && start < step);
             assert!((start - (step + ride.visual_translation().x)).abs() < 1e-6);
             assert_eq!(rides.viewer_offset(feet, 1.), Vec3::ZERO);
-            rides.update(&[entity(kind, 0., step * 2., 1)], 4, 1.);
+            rides.update(&[entity(kind, 0., step * 2., Seats::FRONT)], 4, 1.);
             let next = rides.current.values().next().unwrap();
             assert_eq!(next.translation.x, -step);
         }
@@ -329,7 +321,7 @@ mod tests {
         let from = Ride::new(view, 0, 0, true);
         view.at[0] += 0.2;
         let mut climbing = Ride::new(view, 1, 0, true);
-        climbing.follow(from, 1., 1);
+        climbing.follow(from, 1., Paddles::Idle, false);
         climbing.align(
             TrackPose {
                 pitch: 0.7,
@@ -348,13 +340,13 @@ mod tests {
         }
         view.at[0] += 0.2;
         let mut crest = Ride::new(view, 2, 0, true);
-        crest.follow(climbing, 0.25, 1);
+        crest.follow(climbing, 0.25, Paddles::Idle, false);
         crest.align(TrackPose::default(), Some(&climbing), 0.25);
         assert!((crest.incline.pitch - 0.175).abs() < 1e-5);
         assert!((crest.incline.lift - 0.02).abs() < 1e-5);
         view.at[0] += 4.;
         let mut warped = Ride::new(view, 3, 0, true);
-        warped.follow(crest, 0.25, 1);
+        warped.follow(crest, 0.25, Paddles::Idle, false);
         warped.align(TrackPose::default(), Some(&crest), 0.25);
         assert_eq!(warped.incline.pitch, 0.);
         assert_eq!(warped.visual_translation(), Vec3::ZERO);
@@ -370,8 +362,8 @@ mod tests {
             Kind::Cart,
         ] {
             let mut rides = Rides::default();
-            let from = entity(kind, PI - 0.2, 1., 2);
-            let next = entity(kind, -PI + 0.2, 1.4, 2);
+            let from = entity(kind, PI - 0.2, 1., Seats::BOTH);
+            let next = entity(kind, -PI + 0.2, 1.4, Seats::BOTH);
             rides.update(&[from], 0, 1.);
             rides.update(std::slice::from_ref(&next), 1, 1.);
             let ride = rides.vehicle(next.id).unwrap();
@@ -421,8 +413,9 @@ mod tests {
     #[test]
     fn rowing_coasting_and_blue_ice_use_distinct_motion_signals() {
         let mut rides = Rides::default();
-        for (tick, flags, x) in [(0, 0x41, 0.), (1, 0x71, 0.), (2, 0x41, 3.64)] {
-            let boat = entity(Kind::WoodBoat(641), 0., x, flags);
+        for (tick, moving, x) in [(0, false, 0.), (1, true, 0.), (2, false, 3.64)] {
+            let mut boat = entity(Kind::WoodBoat(641), 0., x, Seats::FRONT);
+            boat.set_ride(RideState::staged(Kind::WoodBoat(641), Seats::FRONT, moving));
             rides.update(std::slice::from_ref(&boat), tick, 1.);
             let ride = rides.vehicle(boat.id).unwrap();
             assert_eq!(ride.stroke.angles() != [0.; 2], tick == 1);
@@ -435,10 +428,10 @@ mod tests {
         let mut rides = Rides::default();
         let mut head = Gaze::default();
         let limit = 105_f32.to_radians();
-        let start = entity(Kind::Boat, PI, 0., 2);
+        let start = entity(Kind::Boat, PI, 0., Seats::BOTH);
         rides.update(std::slice::from_ref(&start), 0, 1.);
         head.update(rides.vehicle(start.id).unwrap(), 1, limit, 1.);
-        let end = entity(Kind::Boat, PI + 0.2, 0., 2);
+        let end = entity(Kind::Boat, PI + 0.2, 0., Seats::BOTH);
         rides.update(std::slice::from_ref(&end), 1, 1.);
         let hull = rides.vehicle(end.id).unwrap();
         let neck = head.update(hull, 1, -limit - 0.2, 1.);
@@ -459,7 +452,7 @@ mod tests {
             (2, -PI + 0.1, -0.45, 0),
             (3, 0.7, 0., 1),
         ] {
-            let boat = entity(Kind::Boat, yaw, 0., 2);
+            let boat = entity(Kind::Boat, yaw, 0., Seats::BOTH);
             rides.update(std::slice::from_ref(&boat), tick, 1.);
             let ride = rides.vehicle(boat.id).unwrap();
             let neck = head.update(ride, seat, aim, 1.);
@@ -485,8 +478,8 @@ mod tests {
     fn stationary_crew_can_row_and_repeat_a_frame_without_advancing_twice() {
         let mut rides = Rides::default();
         for tick in 0..=32 {
-            let flags = if tick < 30 { 0x72 } else { 0x42 };
-            let boat = entity(Kind::Boat, 0., 0., flags);
+            let mut boat = entity(Kind::Boat, 0., 0., Seats::BOTH);
+            boat.set_ride(RideState::staged(Kind::Boat, Seats::BOTH, tick < 30));
             for _ in 0..2 {
                 rides.update(std::slice::from_ref(&boat), tick, 1.);
                 let pose = rides.vehicle(boat.id).unwrap();
@@ -505,10 +498,16 @@ mod tests {
     fn studio_rowing_is_identical_after_seeking_forward_back_or_cutting() {
         let mut rides = Rides::default();
         for tick in [35, 35, 36, 35, 198, 35, 0, 34, 35, 2_000_000_003] {
-            for flags in [0xf2, 0xc2, 0xf1, 0xf3] {
-                let boat = entity(Kind::Boat, 0., tick as f32, flags);
+            for (seats, moving) in [
+                (Seats::BOTH, true),
+                (Seats::BOTH, false),
+                (Seats::FRONT, true),
+                (Seats::REAR, true),
+            ] {
+                let mut boat = entity(Kind::Boat, 0., tick as f32, seats);
+                boat.stage_ride(RideState::staged(Kind::Boat, seats, moving));
                 rides.update(std::slice::from_ref(&boat), tick, 1.);
-                let expected = if matches!(flags, 0xf1 | 0xf2) {
+                let expected = if moving && seats.front {
                     (tick % 16) as f32 * TAU / 16.
                 } else {
                     0.
@@ -525,7 +524,7 @@ mod tests {
     fn early_packets_continue_but_replacements_teleports_and_clears_snap() {
         let mut rides = Rides::default();
         for t in 0..4 {
-            let e = entity(Kind::Boat, t as f32 * 0.2, t as f32 * 0.3, 2);
+            let e = entity(Kind::Boat, t as f32 * 0.2, t as f32 * 0.3, Seats::BOTH);
             let prior = rides.vehicle(e.id);
             rides.update(std::slice::from_ref(&e), t, 0.55);
             if let Some(ride) = prior {
@@ -543,7 +542,7 @@ mod tests {
             (10, Kind::ChestBoat(621), 50.4),
             (1, Kind::ChestBoat(621), 50.3),
         ] {
-            let e = entity(kind, 0., x, 1);
+            let e = entity(kind, 0., x, Seats::FRONT);
             rides.update(std::slice::from_ref(&e), t, 1.);
             let r = rides.vehicle(e.id).unwrap();
             assert_eq!(r.translation, Vec3::ZERO);
@@ -557,14 +556,9 @@ mod tests {
 
     #[test]
     fn occupancy_requires_an_exact_seat_and_vehicle_ids_do_not_shadow_mobs() {
-        for (code, front, back) in [
-            (0, false, false),
-            (1, true, false),
-            (2, true, true),
-            (3, false, true),
-        ] {
+        for (front, back) in [(false, false), (true, false), (true, true), (false, true)] {
             let mut rides = Rides::default();
-            let e = entity(Kind::Boat, 0., 0., code);
+            let e = entity(Kind::Boat, 0., 0., Seats { front, rear: back });
             let mut mob = e.clone();
             mob.body = Body::Creature(Creature::Chicken);
             rides.update(&[e.clone(), mob], 1, 1.);

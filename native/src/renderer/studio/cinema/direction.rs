@@ -20,6 +20,7 @@ pub(super) struct Scene {
     pub order: Vec<ChunkPos>,
     pub peers: Vec<Peer>,
     pub life: Life,
+    pub entities: Vec<rustcraft_survival::life::ActorView>,
     pub encounter: rustcraft_survival::encounter::View,
     pub courting: Vec<u64>,
     pub fish: rustcraft_survival::life::schools::FishView,
@@ -75,6 +76,7 @@ impl Scene {
             order: vec![],
             peers: vec![],
             life: Life::default(),
+            entities: Vec::new(),
             encounter: Default::default(),
             courting: vec![],
             fish: Default::default(),
@@ -86,7 +88,7 @@ impl Scene {
                 .cast
                 .iter()
                 .scan(0u64, |id, role| {
-                    *id += u64::from(matches!(role.part, Part::Entity(_)));
+                    *id += u64::from(matches!(role.part, Part::ActorView(_)));
                     Some(*id)
                 })
                 .collect(),
@@ -412,7 +414,7 @@ impl Scene {
                 &frame.cameras,
                 &self.peers,
                 &self.viewer,
-                &self.life.entities,
+                &self.entities,
                 &self.courting,
             ),
         )?;
@@ -452,7 +454,7 @@ impl Scene {
     ) -> Result<()> {
         self.peers.clear();
         self.viewer = None;
-        self.life.entities.clear();
+        self.entities.clear();
         self.encounter.dragon = None;
         self.encounter.eyes.clear();
         self.courting.clear();
@@ -486,7 +488,7 @@ impl Scene {
             // disagree by an entire float step on distant sets.
             let position = if let Some((hull, seat)) = role.ride(frame) {
                 let binding = (self.entity_ids[hull], seat);
-                if matches!(role.part, Part::Entity(_)) {
+                if matches!(role.part, Part::ActorView(_)) {
                     self.seats.mobs.insert(id, binding);
                 } else if !pov {
                     self.seats.players.insert(self.peers.len(), binding);
@@ -536,7 +538,7 @@ impl Scene {
                         self.peers.push(peer);
                     }
                 }
-                Part::Entity(ref track) => {
+                Part::ActorView(ref track) => {
                     let (start, model) = track.at(frame).unwrap();
 
                     let hearts = matches!(role.hearts.at(frame), Some((_, true)));
@@ -561,31 +563,29 @@ impl Scene {
                         self.motion[i] = Some((local, direction));
                         direction.to_array()
                     };
-                    let (body, fleece) = match *model {
+                    let (body, ride) = match *model {
                         Model::Vehicle(kind) => {
                             // Scene replays every frame even when the renderer skips
                             // to a range. Derive movement here and phase from shot time.
-                            let seats = role.seats.at(frame).map_or(0, |(_, n)| *n);
+                            let seats = role.seats.at(frame).map(|(_, n)| *n).unwrap_or_default();
                             let moving = self.motion[i]
                                 .is_some_and(|(at, prior)| at != local || prior.x != yaw);
                             self.motion[i] = Some((local, Vec3::X * yaw));
-                            let paddles = if kind.boat() && matches!(seats, 1 | 2) && moving {
-                                0x30
-                            } else {
-                                0
-                            };
-                            (Body::Vehicle(kind, yaw), 0xc0 | seats | paddles)
+                            (
+                                Body::Vehicle(kind, yaw),
+                                Some(rustcraft_voxel::vehicles::RideState::staged(
+                                    kind, seats, moving,
+                                )),
+                            )
                         }
                         Model::Creature(actors::Mob::Fish(fish)) => {
                             ensure!(!hearts, "Fish cannot court");
-                            self.life
-                                .entities
-                                .push(self.fish.staged(fish, id, position));
+                            self.entities.push(self.fish.staged(fish, id, position));
                             continue;
                         }
-                        Model::Creature(mob) => (mob.body(), 0),
-                        Model::Drop(stack) => (Body::Drop(stack), 0),
-                        Model::Projectile(projectile) => (projectile.body(facing(Vec3::X)), 0),
+                        Model::Creature(mob) => (mob.body(), None),
+                        Model::Drop(stack) => (Body::Drop(stack), None),
+                        Model::Projectile(projectile) => (projectile.body(facing(Vec3::X)), None),
                         Model::Dragon => {
                             ensure!(!hearts, "hearts need an adult creature");
                             ensure!(
@@ -608,12 +608,19 @@ impl Scene {
                         }
                     };
                     // Hidden actors keep their identity across arrivals and exits.
-                    let mut entity =
-                        rustcraft_survival::life::Entity::staged(id, position, body, fleece);
+                    let mut entity = rustcraft_survival::life::ActorView::staged(
+                        id,
+                        position,
+                        body,
+                        rustcraft_survival::life::Form::Natural,
+                    );
+                    if let Some(state) = ride {
+                        entity.stage_ride(state);
+                    }
                     if let Model::Creature(mob) = *model {
                         mob.configure(&mut entity, tick(frame, fps) as u32);
                     }
-                    self.life.entities.push(entity);
+                    self.entities.push(entity);
                     if hearts {
                         ensure!(
                             matches!(body, Body::Creature(_)),

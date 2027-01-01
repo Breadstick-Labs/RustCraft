@@ -19,11 +19,11 @@ impl Position {
         }
     }
 
-    pub(super) fn mob(e: &Entity) -> Self {
+    pub(super) fn mob(e: &Actor) -> Self {
         let (kind, young) = match e.body {
             Body::Creature(k) => (k, false),
             Body::Young(k) => (k, true),
-            Body::SaddledPig => (Creature::Pig, false),
+
             _ => return Self::new(e.at, 0.32),
         };
         let half = kind.species().dimensions(young)[1] * 0.5;
@@ -46,7 +46,7 @@ impl Position {
 /// Return an array only for cargo with four lash points.
 /// Geometry uses the same axis-aligned footprint as the host, so
 /// neither interpolation nor client camera heading can change the solve.
-pub(super) fn lines(e: &Entity, holder: Point) -> Option<[LeadView; 4]> {
+pub(super) fn lines(e: &Actor, holder: Point) -> Option<[LeadView; 4]> {
     use Creature::*;
     let (side, along, rise, shift) = match e.body {
         Body::Vehicle(..) => (0.50, 0.83, 0.45, 0.),

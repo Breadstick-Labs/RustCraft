@@ -2,12 +2,13 @@
 //! Keep the creature and all its possessions in the source until it fits.
 use super::*;
 use crate::travel::{Dimension, Travel};
-use frog_gates::{GateTimers, departure_field};
+use frog_gates::{GateState, departure_field};
 use terrain::TerrainRead::Loaded;
 
 const RETURN_DELAY: u16 = 300;
 
 pub struct GateGuests {
+    source: Dimension,
     dest: Dimension,
     from: Cell,
     ids: Vec<u64>,
@@ -28,6 +29,38 @@ fn clear_body(world: &World, mob: Mob) -> bool {
         && contact.campfire_damage == 0
         && contact.powder_snow.is_none()
         && contact.sweet_berry_age.is_none()
+}
+
+/// Only outstanding obligations belong to the traveler. Targets, navigation,
+/// door positions and the outside clock all belong to the old world.
+#[derive(Default)]
+pub(in crate::life) struct GateIntent {
+    barter: Option<barter::Exchange>,
+    nest_wait: Option<u8>,
+}
+
+impl GateIntent {
+    pub(in crate::life) fn take(source: &mut Life, id: u64) -> Self {
+        source
+            .brains
+            .remove(&id)
+            .map_or_else(Self::default, |brain| Self {
+                barter: brain.barter,
+                nest_wait: brain.nest_wait,
+            })
+    }
+
+    pub(in crate::life) fn resume(self, dest: &mut Life, guest: &Entity) {
+        dest.brains.remove(&guest.id);
+        if (self.barter.is_some() || self.nest_wait.is_some())
+            && let Some(mob) = Mob::snapshot(guest, &dest.environment, dest.night(), dest.time)
+        {
+            let mut brain = Brain::new(mob, dest.time);
+            brain.barter = self.barter;
+            brain.nest_wait = self.nest_wait;
+            dest.brains.insert(guest.id, brain);
+        }
+    }
 }
 
 fn traveler(kind: Creature, young: bool) -> bool {
@@ -86,6 +119,8 @@ impl Life {
             && e.health > 0
             && !self.gate_delay.contains_key(&e.id)
             && !self.vehicle_passenger(e.id)
+            && !self.saddles.contains_key(&e.id)
+            && self.pig_rider(e).is_none()
             && !self.in_jockey_pair(e.id)
             && !self
                 .leads
@@ -114,6 +149,7 @@ impl Life {
                 group.ids.push(id);
             } else {
                 groups.push(GateGuests {
+                    source: Dimension::of(w),
                     dest,
                     from,
                     ids: vec![id],
@@ -139,6 +175,7 @@ impl Life {
             .map(|e| e.id)
             .collect();
         (!ids.is_empty()).then_some(GateGuests {
+            source: Dimension::of(w),
             dest: travel.dest,
             from: travel.from,
             ids,
@@ -232,7 +269,7 @@ impl GateGuests {
             if !source.free_guest(&source.entities[index]) {
                 continue;
             }
-            let Some(mut mob) = Mob::snapshot(
+            let Some(mob) = Mob::snapshot(
                 &source.entities[index],
                 &source.environment,
                 source.night(),
@@ -243,7 +280,7 @@ impl GateGuests {
             let Some(at) = dest.guest_landing(world, &field, players, mob) else {
                 continue;
             };
-            let Some(next) = dest.next_id.checked_add(1) else {
+            let Some(next) = dest.next_handle() else {
                 break;
             };
             let new = next.max(id);
@@ -251,56 +288,32 @@ impl GateGuests {
                 continue;
             }
             let mut guest = source.entities.remove(index);
-            guest.id = new;
+            guest.relocate(self.source, new);
             guest.at = at;
-            guest.fleece &= !1;
+            if guest.form == Form::Transforming {
+                guest.set_transforming(false);
+            }
             dest.gate_delay.insert(new, RETURN_DELAY);
             dest.next_id = new;
-            dest.entities.push(guest);
 
-            // Targets, navigation and the outside clock belong to the old
-            // dimension. A paid or pending exchange belongs to the actor.
             source.forget_attacker(id);
             source.environment.angry.remove(&id);
-            let barter = source.brains.remove(&id).and_then(|b| b.barter);
-            dest.brains.remove(&new);
-            if barter.is_some() {
-                mob.id = new;
-                mob.at = at;
-                let mut brain = Brain::new(mob, dest.time);
-                brain.barter = barter;
-                dest.brains.insert(new, brain);
-            }
+            source.pigman_riders.remove(&id);
+            source.horde.cross(id, &mut dest.horde, new);
             dest.alchemy.clear_powder(new);
             dest.alchemy.armor_wounds.remove(&new);
             if let Some(wound) = source.alchemy.armor_wounds.remove(&id) {
                 dest.alchemy.armor_wounds.insert(new, wound);
             }
-            GateTimers::take(source, id).resume(dest, new);
-            if let Some((hit, amount)) = source.creature_recovery.remove(&id) {
-                let elapsed = source.time.wrapping_sub(hit);
-                if elapsed < combat::HURT_TICKS {
-                    dest.creature_recovery
-                        .insert(new, (dest.time.wrapping_sub(elapsed), amount));
-                }
-            }
-            if let Some(elapsed) = source.recent_hits.take_age(id, source.time) {
-                dest.recent_hits
-                    .remember(new, dest.time.wrapping_sub(elapsed));
-            }
-            if let Some(name) = source.names.remove(&id) {
-                dest.names.insert(new, name);
-            }
+            GateState::take(source, id).resume(dest, &guest);
+            dest.entities.push(guest);
             if let Some(wear) = source.helmet_wear.remove(&id) {
                 dest.helmet_wear.insert(new, wear);
             }
             if source.sentries.residents.remove(&id) {
                 dest.sentries.residents.insert(new);
             }
-            if source.wild_since.remove(&id).is_some() {
-                dest.wild_since.insert(new, dest.time);
-            }
-            source.recovery.transfer_gear(id, &mut dest.recovery, new);
+            source.transfer_gear(id, dest, new);
         }
     }
 }

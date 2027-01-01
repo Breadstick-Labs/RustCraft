@@ -57,7 +57,10 @@ fn ship_and_tower_sites_attach_across_columns_in_all_four_turns() {
             let p = cell(e.at);
             assert_eq!(e.health, 30);
             assert!(points.contains(&p));
-            assert_eq!(l.attachment(&mut w, p, &[], Some(e.id)), Some(e.fleece & 7));
+            assert_eq!(
+                l.attachment(&mut w, p, &[], Some(e.id)),
+                Some(e.form.shell().face)
+            );
             assert_eq!(w.edited_block(p), None);
         }
         if i == 1 {
@@ -119,7 +122,7 @@ fn peaceful_city_can_be_cleared_once_and_yields_real_crafting_material() {
         l.tick(&mut w, &[base(CITY)]);
     }
     assert_eq!(residents(&l).count(), 8);
-    assert!(residents(&l).all(Entity::closed_shell));
+    assert!(residents(&l).all(|e| e.closed_shell()));
     assert!(l.sentries.targets.is_empty());
     let aim = aim(base(CITY), [1., 0., 0.]);
     // Select the residents directly but use the normal weapon, recovery,
@@ -318,12 +321,21 @@ fn guard() -> (Life, World) {
 fn sentry_preserves_shell_color_when_opening_and_reloading() {
     let (mut l, mut w) = guard();
     for color in 0..16 {
-        let closed = 16 + color * 12;
-        l.entities[0].fleece = closed;
+        let closed = ShulkerShell {
+            dye: Some(color),
+            ..Default::default()
+        };
+        l.entities[0].form = Form::Shulker(closed);
         assert!(l.entities[0].closed_shell());
         l.tick(&mut w, &[TARGET]);
         let loaded = reload(l);
-        assert_eq!(loaded.entities[0].fleece, closed + 6);
+        assert_eq!(
+            loaded.entities[0].form.shell(),
+            ShulkerShell {
+                open: true,
+                ..closed
+            }
+        );
         assert_eq!(loaded.entities[0].lid(), Some(above(FEET, 1.)));
         l = loaded;
     }
@@ -468,7 +480,7 @@ fn a_returning_bullet_can_leave_a_new_resident_with_only_the_old_shell_color() {
         open: true,
         dye: Some(11),
     };
-    initial.entities[0].fleece = shell.encode();
+    initial.entities[0].form = Form::Shulker(shell);
     initial.names.insert(old, "Pebble".into());
     initial.launch_bullet(above(FEET, 0.7), Observer::at(TARGET));
     initial.entities.last_mut().unwrap().age = 12;
@@ -482,7 +494,7 @@ fn a_returning_bullet_can_leave_a_new_resident_with_only_the_old_shell_color() {
         l.shulker_bullets(&mut w, &[Observer::at(TARGET)]);
         let parent = &l.entities[0];
         assert_eq!((parent.id, parent.health), (old, 26));
-        assert_eq!(ShulkerShell::decode(parent.fleece).dye, shell.dye);
+        assert_eq!(parent.form.shell().dye, shell.dye);
         if parent.at == FEET {
             assert_eq!(residents(&l).count(), 1);
             continue;
@@ -493,7 +505,7 @@ fn a_returning_bullet_can_leave_a_new_resident_with_only_the_old_shell_color() {
         let child = residents(&l).find(|e| e.id != old).unwrap();
         assert_eq!((child.at, child.age, child.health), (FEET, 0, 30));
         assert!(child.closed_shell());
-        assert_eq!(ShulkerShell::decode(child.fleece).dye, shell.dye);
+        assert_eq!(child.form.shell().dye, shell.dye);
         assert!(!l.names.contains_key(&child.id));
         assert!(l.names.contains_key(&old));
         assert_eq!(residents(&reload(l)).count(), 2);
@@ -539,7 +551,10 @@ fn a_shot_clears_its_source_then_can_hit_it_on_the_way_back() {
 #[test]
 fn a_fresh_shot_can_strike_another_guards_lid_but_never_duplicates_a_fatal_hit() {
     let (mut l, mut w) = guard();
-    l.entities[0].fleece = OPEN;
+    l.entities[0].form = Form::Shulker(ShulkerShell {
+        open: true,
+        ..Default::default()
+    });
     l.entities[0].health = 4;
     l.spawn_creature([1.5, 198., 0.5], Creature::Shulker);
     l.launch_bullet(above(FEET, 1.6), Observer::at(TARGET));
@@ -558,7 +573,10 @@ fn a_fresh_shot_can_strike_another_guards_lid_but_never_duplicates_a_fatal_hit()
 fn crowded_shells_move_but_lose_one_chance_in_five_per_live_neighbor() {
     let (mut baseline, mut w) = guard();
     terraces(&mut w, Block::PurpurBlock);
-    baseline.entities[0].fleece = OPEN;
+    baseline.entities[0].form = Form::Shulker(ShulkerShell {
+        open: true,
+        ..Default::default()
+    });
     // Touching at x=9 is outside. A dead neighbor never counts.
     baseline.spawn_creature(base([9, 198, 0]), Creature::Shulker);
     baseline.entity(base([1, 198, 0]), Body::Creature(Creature::Shulker), 0);
@@ -643,7 +661,7 @@ fn a_lost_support_forces_relocation_and_keeps_the_same_resident() {
     assert_ne!(e.at, FEET);
     assert_eq!(
         l.attachment(&mut w, cell(e.at), &[], Some(e.id)),
-        Some(e.fleece & 7)
+        Some(e.form.shell().face)
     );
 }
 
@@ -824,9 +842,16 @@ fn an_open_neighbor_and_a_creature_block_the_whole_extension() {
     let (mut l, mut w) = guard();
     let id = l.entities[0].id;
     l.spawn_creature([1.5, 199., 0.5], Creature::Shulker);
-    l.entities[1].fleece = OPEN | 5; // Attached east, open toward -X.
+    l.entities[1].form = Form::Shulker(ShulkerShell {
+        face: 5,
+        open: true,
+        dye: None,
+    }); // Attached east, open toward -X.
     assert_eq!(l.attachment(&mut w, cell(FEET), &[], Some(id)), None);
-    l.entities[1].fleece = 5;
+    l.entities[1].form = Form::Shulker(ShulkerShell {
+        face: 5,
+        ..Default::default()
+    });
     assert_eq!(l.attachment(&mut w, cell(FEET), &[], Some(id)), Some(0));
     l.spawn_creature(above(FEET, 1.), Creature::Wolf);
     assert_eq!(l.attachment(&mut w, cell(FEET), &[], Some(id)), None);
@@ -843,7 +868,10 @@ fn wolf_strikes_respect_armor_and_only_tamed_kills_pay_five_xp() {
         };
         l.creature_strike(&w, id, wolf);
         assert_eq!(l.entities[0].health, 29);
-        l.entities[0].fleece |= OPEN;
+        l.entities[0].form = Form::Shulker(ShulkerShell {
+            open: true,
+            ..l.entities[0].form.shell()
+        });
         l.creature_strike(&w, id, wolf);
         assert_eq!(l.entities[0].health, 25);
         l.entities[0].health = 1;

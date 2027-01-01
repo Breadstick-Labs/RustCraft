@@ -4,7 +4,7 @@
 use super::*;
 use glam::Vec3;
 
-pub(super) fn in_camera(frame: &ActorFrame<'_>, e: &Entity) -> bool {
+pub(super) fn in_camera(frame: &ActorFrame<'_>, e: &ActorView) -> bool {
     let Some(at) = e.parrot_carrier_position() else {
         return false;
     };

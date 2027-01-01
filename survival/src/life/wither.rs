@@ -3,9 +3,9 @@
 use super::*;
 use Creature::Wither;
 
-impl Entity {
+impl crate::life::Actor {
     pub(super) fn charging(&self) -> bool {
-        self.fleece != 0 && matches!(self.body, Body::Creature(Wither))
+        self.form.spawn_ticks() != 0 && matches!(self.body, Body::Creature(Wither))
     }
     pub(super) fn wither_armor(&self) -> bool {
         self.health <= 150 && matches!(self.body, Body::Creature(Wither))
@@ -15,7 +15,7 @@ impl Entity {
 impl Life {
     pub fn summon_wither(&mut self, at: Point) {
         self.entity(at, Body::Creature(Wither), 100);
-        self.entities.last_mut().unwrap().fleece = 220;
+        self.entities.last_mut().unwrap().form = Form::Wither { spawn_ticks: 220 };
     }
     pub(super) fn construct_wither(&mut self, w: &mut World, p: Cell, dispenser: bool) -> bool {
         if self.rules.difficulty == Difficulty::Peaceful || p[1] < w.min_y() || p[1] >= w.max_y() {
@@ -305,7 +305,7 @@ mod tests {
                 .filter(|e| matches!(e.body,Body::Drop(s) if s.id==689))
                 .count()
         };
-        l.entities[0].fleece = 1;
+        l.entities[0].form = Form::Wither { spawn_ticks: 1 };
         l.tick(&mut w, &[aim.feet]);
         assert!(!l.entities[0].charging());
         assert_eq!(stars(&l), 0);

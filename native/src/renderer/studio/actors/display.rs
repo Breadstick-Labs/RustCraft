@@ -126,15 +126,10 @@ impl Exercise {
             return false;
         };
         if matches!(self, Self::Hop | Self::Ignite) {
-            let Mob::Creature {
-                kind,
-                young,
-                fleece,
-            } = mob
-            else {
+            let Mob::Creature { kind, young, look } = mob else {
                 return false;
             };
-            let material = kind.swallowed(fleece);
+            let material = look.form.swallowed();
             return if self == Self::Hop {
                 matches!(
                     kind,
@@ -187,12 +182,10 @@ impl Exercise {
                     Self::Watch | Self::Sit | Self::Dance | Self::Flight | Self::Mimic
                 )
             }
-            Body::Creature(Creature::Pig) | Body::Young(Creature::Pig) | Body::SaddledPig => {
+            Body::Creature(Creature::Pig) | Body::Young(Creature::Pig) => {
                 matches!(self, Self::Watch | Self::Tempt | Self::Flee)
             }
-            Body::Creature(Creature::Creeper)
-            | Body::Young(Creature::Creeper)
-            | Body::ChargedCreeper => {
+            Body::Creature(Creature::Creeper) | Body::Young(Creature::Creeper) => {
                 matches!(self, Self::Watch | Self::Prime | Self::Cancel)
             }
             Body::Creature(k) | Body::Young(k) if crate::avatars::CreatureModel::hinged(k) => {
@@ -205,7 +198,7 @@ impl Exercise {
 
     // Expose the same pose signals as a snapshot. Natural ignition
     // starts at zero. Release the target before the threshold to cancel.
-    pub(super) fn pose(self, frame: u32, actor: &mut rustcraft_survival::life::Entity) {
+    pub(super) fn pose(self, frame: u32, actor: &mut rustcraft_survival::life::ActorView) {
         use rustcraft_survival::life::MobSignal::*;
         let f = (frame % FRAMES) as u8;
         let phase = f32::from(f) * TAU / FRAMES as f32;
@@ -219,11 +212,7 @@ impl Exercise {
                     10..=15 | 30..=35 => 15 - n % 20,
                     _ => 0,
                 };
-                actor.fleece = if f >= 18 {
-                    up | (u8::from(n < 6) << 3)
-                } else {
-                    0
-                };
+                actor.set_bear_pose(if f >= 18 { up } else { 0 }, f >= 18 && n < 6);
                 let signal = match f {
                     28..=35 | 48..=55 => Strike((f - 28) % 20),
                     9..=61 => Follow,
@@ -232,7 +221,7 @@ impl Exercise {
                 (signal, 0.13 * phase.sin(), -0.07)
             }
             Self::Offer => {
-                actor.fleece = (actor.fleece & 3) | (u8::from((10..65).contains(&f)) << 2);
+                actor.set_offering_flower((10..65).contains(&f));
                 (Rest, -0.27, -0.24)
             }
             Self::Lift => {
@@ -244,7 +233,10 @@ impl Exercise {
                 (signal, 0.10 * phase.sin(), -0.16)
             }
             Self::Deliver => {
-                actor.fleece = u8::from((10..68).contains(&frame));
+                actor.set_allay(AllayPose {
+                    holding: (10..68).contains(&frame),
+                    ..Default::default()
+                });
                 (Follow, 0.32 * phase.sin(), -0.18 * phase.cos())
             }
             Self::Flight | Self::Mimic | Self::Dance
@@ -273,18 +265,28 @@ impl Exercise {
                 )
             }
             Self::Dance => {
-                actor.fleece = 1 | (u8::from((10..65).contains(&frame)) << 2);
+                actor.set_allay(AllayPose {
+                    holding: true,
+                    dancing: (10..65).contains(&frame),
+                    ..Default::default()
+                });
                 (Rest, 0.25 * phase.sin(), 0.28 * (3. * phase).cos())
             }
             Self::Breach => (Rest, 0., 0.),
             Self::Curl => {
-                actor.fleece = match frame % 140 {
-                    10..=20 => 1,
-                    49..=56 => 6,
-                    21..=100 => 2,
-                    101..=130 => 3,
-                    _ => 0,
+                use form::Roll;
+                let phase_tick = frame % 140;
+                let roll = match phase_tick {
+                    10..=20 => Roll::Closing,
+                    21..=100 => Roll::Closed,
+                    101..=130 => Roll::Opening,
+                    _ => Roll::Open,
                 };
+                actor.form = Form::Armadillo(form::Armadillo {
+                    roll,
+                    peeking: (49..=56).contains(&phase_tick),
+                    ..Default::default()
+                });
                 (Rest, 0.26 * phase.sin(), 0.1)
             }
             Self::Pounce | Self::Hiss | Self::Nap => {
@@ -333,12 +335,11 @@ impl Exercise {
                 (Rest, 0., 0.)
             }
             Self::Leap => {
-                actor.fleece &= !24;
-                actor.fleece |= match f {
-                    8..=47 => 8,
-                    48..=62 => 16,
-                    _ => 0,
-                };
+                actor.set_goat_pose(match f {
+                    8..=47 => GoatPose::Crouching,
+                    48..=62 => GoatPose::Airborne,
+                    _ => GoatPose::Standing,
+                });
                 (Rest, 0., if f < 48 { -0.18 } else { 0.07 })
             }
             Self::Ram
@@ -356,7 +357,10 @@ impl Exercise {
                 (signal, 0., -0.09)
             }
             Self::Ram => {
-                actor.fleece = 1;
+                actor.form = Form::Dolphin(form::Dolphin {
+                    wet: true,
+                    ..Default::default()
+                });
                 let signal = match f {
                     10..=29 => Follow,
                     30..=37 => rustcraft_survival::life::MobSignal::Strike(f - 30),
@@ -365,7 +369,11 @@ impl Exercise {
                 (signal, 0.13 * phase.sin(), 0.06)
             }
             Self::Roost => {
-                actor.fleece = u8::from((14..60).contains(&frame));
+                actor.form = if (14..60).contains(&frame) {
+                    Form::Hanging
+                } else {
+                    Form::Natural
+                };
                 (Rest, 0.42 * phase.sin(), 0.)
             }
             Self::Feign => {
@@ -631,10 +639,10 @@ impl Display {
             let accepts = match display.actor {
                 Actor::Mob(Mob::Creature {
                     kind: kind @ (Creature::Wolf | Creature::Cat),
-                    fleece,
+                    look,
                     ..
                 }) => {
-                    fleece & 16 != 0
+                    look.bonded()
                         || display.exercise == Some(Exercise::Sit)
                         || (kind == Creature::Cat && display.exercise == Some(Exercise::Nap))
                 }
@@ -667,7 +675,7 @@ impl Display {
         );
         if display.scutes.is_some() {
             ensure!(
-                matches!(display.actor, Actor::Mob(Mob::Creature {kind:Creature::Wolf, fleece,young:false}) if fleece&16!=0 || display.exercise==Some(Exercise::Sit)),
+                matches!(display.actor, Actor::Mob(Mob::Creature {kind:Creature::Wolf, look,young:false}) if look.bonded() || display.exercise==Some(Exercise::Sit)),
                 "Armor requires an adult bonded wolf"
             );
         }
@@ -802,7 +810,7 @@ impl Display {
     // One Bogged release or two regular releases at Hard cadence.
     // Sweep across the target and change
     // elevation. Scrubbing always samples the same pose and projectile.
-    pub(super) fn archery(self, life: &mut Life, origin: Vec3) {
+    pub(super) fn archery(self, cast: &mut Cast, origin: Vec3) {
         use rustcraft_survival::life::{BOW_DRAW_TICKS, MobSignal::*};
         let period = if matches!(self.actor.name(), "Bogged" | "Parched") {
             70
@@ -818,7 +826,7 @@ impl Display {
         let phase = (self.frame % self.frames()) as f32 * TAU / self.frames() as f32;
         let yaw = 0.35 * phase.cos();
         let pitch = 0.23 * phase.sin();
-        life.entities[0] = life.entities[0]
+        cast.entities[0] = cast.entities[0]
             .clone()
             .with_mob_pose(signal, yaw, pitch, false);
         if let Strike(age @ 0..=1) = signal {
@@ -834,13 +842,13 @@ impl Display {
             } else {
                 1.64
             };
-            life.entity(
+            cast.entity(
                 (origin + Vec3::Y * release_y).to_array(),
                 Projectile::SkeletonArrow.body(velocity.to_array()),
                 1,
             );
             if age == 1 {
-                life.entities.last_mut().unwrap().stage_bow_step();
+                cast.entities.last_mut().unwrap().stage_bow_step();
             }
         }
     }
@@ -935,9 +943,9 @@ impl Display {
         steps as f32 * step
     }
 
-    pub(super) fn companion(self, entity: &mut rustcraft_survival::life::Entity) {
+    pub(super) fn companion(self, entity: &mut rustcraft_survival::life::ActorView) {
         if self.actor.nautilus() && self.gear != Default::default() {
-            entity.fleece |= 16;
+            *entity = entity.clone().with_companion_pose(true, false);
         }
         if self.exercise == Some(Exercise::Sit) {
             Exercise::Sit.pose(self.frame, entity);
@@ -960,19 +968,19 @@ impl Display {
     // layers. Use a fixed bounding sphere so rotation never pumps the zoom.
     pub fn stage(self, stage: &mut Stage) -> Model {
         let seed = stage.world.seed();
-        let (mut life, mut view) = self.actor.at_origin(seed, self.frame);
-        life.time = if self.night { 18000 } else { 6000 };
+        let (mut cast, mut view) = self.actor.at_origin(seed, self.frame);
+        let time = if self.night { 18000 } else { 6000 };
+        let daylight = Weather::Clear.daylight(time);
+        let furnishings = Furnishings::default();
         let mut mesh = vec![];
         let ornate = stage.gpu.actors.ornate;
         let mut horses = rustcraft_survival::life::horses::HorseView::default();
         let mut fish = rustcraft_survival::life::schools::FishView::default();
         if let Actor::Mob(Mob::Fish(rustcraft_survival::fish::Fish::Tropical(t))) = self.actor {
-            fish.patterns.push((life.entities[0].id, t.pattern));
+            fish.patterns.push((cast.entities[0].id, t.pattern));
         }
-        if let Some(entity) = life.entities.first_mut() {
-            if !self.rainbow() {
-                entity.kit = self.kit;
-            }
+        if let Some(entity) = cast.entities.first_mut() {
+            entity.kit = self.kit;
             self.companion(entity);
             if let Some(piece) = self.scutes {
                 crate::avatars::CreatureModel::wolf_armor(piece, entity.seated())
@@ -1035,18 +1043,18 @@ impl Display {
         let origin = FEET + Vec3::Y * lift(lo);
         // Keep the adult framing when changing size or removing wool. Fitting
         // the child separately would enlarge it until it looked like the adult.
-        if let Actor::Mob(Mob::Creature {
-            kind,
-            young,
-            fleece,
-        }) = self.actor
+        if let Actor::Mob(Mob::Creature { kind, young, look }) = self.actor
             && (young
-                || kind == Creature::Sheep && fleece & 16 != 0
+                || kind == Creature::Sheep && look.form.shorn()
                 || matches!(kind, Creature::Slime | Creature::MagmaCube))
         {
-            let mut adult = life.entities[0].clone();
+            let mut adult = cast.entities[0].clone();
             adult.body = Body::Creature(kind);
-            adult.fleece = u8::from(self.actor.infected());
+            adult.form = if self.actor.infected() {
+                Form::Infected(Outfit::newcomer(Origin::Plains))
+            } else {
+                Form::Natural
+            };
             if matches!(kind, Creature::Slime | Creature::MagmaCube) {
                 adult.set_cube_size(4);
             }
@@ -1139,19 +1147,19 @@ impl Display {
         let carrying = self.actor.name() == "Allay"
             && matches!(self.exercise, Some(Exercise::Deliver | Exercise::Dance));
         if let Some(piece) = self.scutes {
-            village.wolf_armor.push((life.entities[0].id, piece));
+            village.wolf_armor.push((cast.entities[0].id, piece));
         }
         if carrying {
             // Only the visible filter item is shared with observers.
             village
                 .allay_items
-                .push((life.entities[0].id, rustcraft_survival::Stack::one(264)));
+                .push((cast.entities[0].id, rustcraft_survival::Stack::one(264)));
         }
         if self.curing {
             village
                 .patients
                 .push(rustcraft_survival::life::recovery::Patient {
-                    id: life.entities[0].id,
+                    id: cast.entities[0].id,
                     remaining: 3600 - self.frame as u16,
                     ..Default::default()
                 });
@@ -1159,7 +1167,7 @@ impl Display {
         // A scrub can jump across an entire detonation in either direction.
         stage.gpu.actors.clear_preview_bursts();
         let mut update =
-            |life: &Life, view: &encounter::View, count: usize, tick: u64, burst: Option<u32>| {
+            |cast: &Cast, view: &encounter::View, count: usize, tick: u64, burst: Option<u32>| {
                 if let Some(age) = burst {
                     stage
                         .gpu
@@ -1168,9 +1176,9 @@ impl Display {
                 let mirrors = if self.attack == Some(actions::Attack::Cast)
                     && self.actor.name() == "Illusioner"
                     && count > 0
-                    && tick.saturating_sub(life.time) >= 19
+                    && tick.saturating_sub(time) >= 19
                 {
-                    Some(actions::spells::mirrors(life))
+                    Some(actions::spells::mirrors(cast))
                 } else {
                     None
                 };
@@ -1178,12 +1186,13 @@ impl Display {
                     &stage.state.device,
                     &stage.state.queue,
                     ActorFrame {
+                        cages: Default::default(),
                         local_craft: false,
                         #[cfg(feature = "item-studio")]
                         shot_seats: None,
                         campfires: &[],
                         peers: &[],
-                        entities: &life.entities[..count],
+                        entities: &cast.entities[..count],
                         courting: &[],
                         leads: &[],
                         village: (self.curing || carrying || self.scutes.is_some())
@@ -1199,8 +1208,8 @@ impl Display {
                         },
                         view_yaw: 0.,
                         encounter: view,
-                        furnishings: &life.furnishings,
-                        daylight: life.daylight(),
+                        furnishings: &furnishings,
+                        daylight,
                         tick,
                         world: &stage.world,
                     },
@@ -1208,8 +1217,8 @@ impl Display {
             };
         // Forget any preceding selection. Replay the short approach so the real
         // gait shader receives the same motion after a scrub and after playback.
-        let tick = self.pose_tick(life.time);
-        update(&life, &Default::default(), 0, tick, None);
+        let tick = self.pose_tick(time);
+        update(&cast, &Default::default(), 0, tick, None);
         if let Some(dragon) = &mut view.dragon {
             dragon.position = origin.to_array();
         }
@@ -1223,7 +1232,7 @@ impl Display {
             // Replay the approach even for a direct scrub to frame zero.
             || self.swim && self.actor.name() == "Dolphin"
             || self.walk && Exercise::Watch.supports(self.actor);
-        let initial = life.entities.first().cloned();
+        let initial = cast.entities.first().cloned();
         let burst = self.blast_age();
         let steps = if burst.is_some() {
             0
@@ -1249,9 +1258,9 @@ impl Display {
         };
         for n in (0..=steps).rev() {
             if self.attack.is_some() {
-                life.entities.truncate(1);
+                cast.entities.truncate(1);
             }
-            if let Some(entity) = life.entities.first_mut() {
+            if let Some(entity) = cast.entities.first_mut() {
                 let distance = if rehearsal {
                     // Replay one cycle of motion so jumps and reverse scrubs
                     // include speed, gaze, and the previous fuse sample.
@@ -1293,25 +1302,25 @@ impl Display {
             }
             if let Some(attack) = self.attack {
                 let f = (self.frames() + self.frame % self.frames() - n) % self.frames();
-                attack.enact(self.actor, f, &mut life);
+                attack.enact(self.actor, f, &mut cast);
             }
             if self.shoot {
-                self.archery(&mut life, origin);
+                self.archery(&mut cast, origin);
             }
             let time = if rehearsal { tick - u64::from(n) } else { tick };
             let count = if burst.is_some() {
                 0
             } else {
-                life.entities.len()
+                cast.entities.len()
             };
-            update(&life, &view, count, time, burst);
+            update(&cast, &view, count, time, burst);
         }
         Model {
             center: focus,
             radius,
             size,
-            clock: life.time,
-            daylight: life.daylight(),
+            clock: time,
+            daylight,
         }
     }
 

@@ -17,12 +17,20 @@ fn capture(name: &str, image: &RgbaImage) -> Result<()> {
 
 pub(super) fn actors(
     stage: &mut Stage,
-    life: &Life,
+    life: &crate::avatars::Cast,
     view: Option<&ElixirView>,
     distance: f32,
 ) -> Result<RgbaImage> {
     let focus = FEET + Vec3::Y;
-    actors_from(stage, life, view, focus, focus + Vec3::Z * distance)
+    actors_with_mounts(
+        stage,
+        life,
+        view,
+        focus,
+        focus + Vec3::Z * distance,
+        None,
+        None,
+    )
 }
 
 pub(super) const ACTOR_FOV: f32 = 0.68;
@@ -34,31 +42,45 @@ pub(super) fn actors_from(
     focus: Vec3,
     eye: Vec3,
 ) -> Result<RgbaImage> {
-    actors_with_mounts(stage, life, view, focus, eye, None)
+    let cast = crate::avatars::Cast {
+        entities: life.visible(focus.to_array()),
+        time: life.time,
+    };
+    actors_with_mounts(stage, &cast, view, focus, eye, None, Some(life))
 }
 
 fn actors_with_mounts(
     stage: &mut Stage,
-    life: &Life,
+    life: &crate::avatars::Cast,
     view: Option<&ElixirView>,
     focus: Vec3,
     eye: Vec3,
     horses: Option<&rustcraft_survival::life::horses::HorseView>,
+    scene: Option<&Life>,
 ) -> Result<RgbaImage> {
     let state = stage.state.clone();
     if let Some(view) = view {
         assert!(view.valid(&life.entities, 0, life.time));
     }
     let gpu = &mut stage.gpu;
+    let empty = Default::default();
+    let campfires = scene
+        .map(|l| l.campfire_view(eye.into()))
+        .unwrap_or_default();
+    let daylight = scene.map_or_else(
+        || rustcraft_survival::environment::Weather::Clear.daylight(life.time),
+        Life::daylight,
+    );
 
     gpu.update_actors(
         &state.device,
         &state.queue,
         ActorFrame {
+            cages: Default::default(),
             local_craft: false,
             #[cfg(feature = "item-studio")]
             shot_seats: None,
-            campfires: &life.campfire_view(eye.into()),
+            campfires: &campfires,
             peers: &[],
             entities: &life.entities,
             courting: &[],
@@ -71,8 +93,8 @@ fn actors_with_mounts(
             listener: (eye - Vec3::Y * 1.62).to_array(),
             view_yaw: 0.,
             encounter: &Default::default(),
-            furnishings: &life.furnishings,
-            daylight: life.daylight(),
+            furnishings: scene.map_or(&empty, |l| &l.furnishings),
+            daylight,
             tick: life.time,
             world: &stage.world,
         },
@@ -85,7 +107,7 @@ fn actors_with_mounts(
             view: projection * Mat4::look_at_rh(eye, focus, Vec3::Y),
             eye,
             clock: life.time,
-            daylight: life.daylight(),
+            daylight,
             dimension: Default::default(),
             medium: Block::Air,
             vision: Default::default(),
@@ -119,8 +141,10 @@ fn storm_archer_keeps_both_arms_inside_the_frame() -> Result<()> {
 
     let state = export::headless(&WgpuConfiguration::default())?;
     let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
-    let mut life = Life::default();
-    life.time = 6000;
+    let mut life = crate::avatars::Cast {
+        time: 6000,
+        ..Default::default()
+    };
     life.entity(FEET.into(), Body::Creature(Creature::SkeletonHorse), 15);
     life.entity(
         (FEET + Vec3::Y * JOCKEY_SEAT).into(),
@@ -145,8 +169,10 @@ fn storm_archer_keeps_both_arms_inside_the_frame() -> Result<()> {
         ..Default::default()
     };
     assert!(horses.valid(&life.entities, &Default::default(), 0));
-    let mut empty = Life::default();
-    empty.time = life.time;
+    let empty = crate::avatars::Cast {
+        time: life.time,
+        ..Default::default()
+    };
     for look in Look::ALL {
         stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
         // Seen from the side, an outstretched arm would cross the side borders.
@@ -155,8 +181,9 @@ fn storm_archer_keeps_both_arms_inside_the_frame() -> Result<()> {
             let focus = FEET + Vec3::Y * 1.35;
             let eye = focus + axis * 6.;
             stage.gpu.actors.clear();
-            let background = actors_from(&mut stage, &empty, None, focus, eye)?;
-            let frame = actors_with_mounts(&mut stage, &life, None, focus, eye, Some(&horses))?;
+            let background = actors_with_mounts(&mut stage, &empty, None, focus, eye, None, None)?;
+            let frame =
+                actors_with_mounts(&mut stage, &life, None, focus, eye, Some(&horses), None)?;
             capture(&format!("Storm-{look:?}-{name}"), &frame)?;
             // The upper third contains the skull, the lower third the hooves.
             // An empty scene or a horse without its rider must not pass.
@@ -180,8 +207,10 @@ fn storm_archer_keeps_both_arms_inside_the_frame() -> Result<()> {
 }
 
 fn outline(stage: &mut Stage, look: Look) -> Result<()> {
-    let mut life = Life::default();
-    life.time = 6000;
+    let mut life = crate::avatars::Cast {
+        time: 6000,
+        ..Default::default()
+    };
     life.entity(FEET.to_array(), Body::Creature(Creature::Zombie), 20);
     let mark = ElixirView {
         creatures: vec![(
@@ -193,8 +222,10 @@ fn outline(stage: &mut Stage, look: Look) -> Result<()> {
         )],
         ..ElixirView::default()
     };
-    let mut empty = Life::default();
-    empty.time = 6000;
+    let empty = crate::avatars::Cast {
+        time: 6000,
+        ..Default::default()
+    };
     for (wall, block) in [("Hidden", Block::Stone), ("Open", Block::Air)] {
         for x in 5..=11 {
             for y in Y..=Y + 3 {
@@ -240,8 +271,10 @@ fn outline(stage: &mut Stage, look: Look) -> Result<()> {
 }
 
 fn airborne(stage: &mut Stage, look: Look) -> Result<()> {
-    let mut flight = Life::default();
-    flight.time = 6000;
+    let mut flight = crate::avatars::Cast {
+        time: 6000,
+        ..Default::default()
+    };
     let distance = 2.25;
     let background = actors(stage, &flight, None, distance)?;
     let mut count = 0;
@@ -385,8 +418,10 @@ fn glow_squid_invisibility_hides_the_body_but_leaves_crystals_and_ink() -> Resul
     let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
     for look in Look::ALL {
         stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
-        let mut life = Life::default();
-        life.time = 18000;
+        let mut life = crate::avatars::Cast {
+            time: 18000,
+            ..Default::default()
+        };
         let empty = actors(&mut stage, &life, None, 4.)?;
         let at = (FEET + Vec3::Y * 0.8).to_array();
         life.entity(at, Body::Creature(Creature::GlowSquid), 10);
@@ -403,11 +438,14 @@ fn glow_squid_invisibility_hides_the_body_but_leaves_crystals_and_ink() -> Resul
         let light = stage.world.light_at([8, Y + 1, 8], 0);
         let visible = actors(&mut stage, &life, None, 4.)?;
         let hidden = actors(&mut stage, &life, Some(&invisible), 4.)?;
-        life.entities[0].fleece = 128 + 94;
+        life.entities[0].form = rustcraft_survival::life::Form::GlowSquid {
+            dark_ticks: 94,
+            ink: true,
+        };
         let ink = actors(&mut stage, &life, Some(&invisible), 4.)?;
         let dim = actors(&mut stage, &life, None, 4.)?;
         life.entities[0].body = Body::Creature(Creature::Squid);
-        life.entities[0].fleece = 0;
+        life.entities[0].form = rustcraft_survival::life::Form::Natural;
         let ordinary = actors(&mut stage, &life, Some(&invisible), 4.)?;
         assert_eq!(stage.world.light_at([8, Y + 1, 8], 0), light);
         for (name, frame) in [
@@ -474,10 +512,10 @@ fn mob_combat_frames_in_both_packs() -> Result<()> {
         .into_iter()
         .enumerate()
         {
-            let mut l = Life::default();
+            let mut l = crate::avatars::Cast::default();
             l.entity(feet, Body::Creature(kind), 20);
             if i == 1 {
-                l.entities[0].body = Body::ChargedCreeper;
+                l.entities[0].set_powered(true);
             }
             stage.gpu.actors.clear();
             l.time = 100 + i as u64 * 40;
@@ -487,9 +525,16 @@ fn mob_combat_frames_in_both_packs() -> Result<()> {
             let name = format!("{}-{i}-{kind:?}", look.name());
             capture(&name, &normal)?;
             if kind == Creature::Creeper {
-                let body = l.entities[0].body;
-                l.entities[0] = primed.clone();
-                l.entities[0].body = body;
+                // Keep the charged skin while replaying the live fuse.
+                // Both forms share a body and have independent pose cues.
+                let mut warning_pose = primed.clone();
+                warning_pose.set_powered(neutral.powered());
+                assert_eq!(warning_pose.powered(), i == 1);
+                assert_eq!(
+                    warning_pose.mob_signal(),
+                    rustcraft_survival::life::MobSignal::Fuse(26)
+                );
+                l.entities[0] = warning_pose;
                 l.time += 1;
                 let warning = actors(&mut stage, &l, None, 4.)?;
                 assert!(changed(&normal, &warning) > 100);
@@ -570,7 +615,11 @@ fn mob_combat_frames_in_both_packs() -> Result<()> {
             hit: None,
             can_place: false,
         };
-        let normal = actors(&mut stage, &pigs, None, -4.)?;
+        let initial = crate::avatars::Cast {
+            entities: pigs.visible(feet),
+            time: pigs.time,
+        };
+        let normal = actors(&mut stage, &initial, None, -4.)?;
         capture(&format!("{}-pig", look.name()), &normal)?;
         let mut actor = Explorer::default();
         let mut smoke = None;
@@ -580,13 +629,14 @@ fn mob_combat_frames_in_both_packs() -> Result<()> {
                 aim.feet = (Vec3::from(pigs.entities[0].at) - Vec3::Z * 2.).to_array();
                 pigs.act(&mut world, &mut actor, aim, false, Some(Command::Attack));
             }
-            let mut scene = Life::default();
-            scene.time = pigs.time;
-            scene.entities = pigs
-                .visible(feet)
-                .into_iter()
-                .filter(|e| matches!(e.body, Body::Creature(Creature::Pig)))
-                .collect();
+            let scene = crate::avatars::Cast {
+                time: pigs.time,
+                entities: pigs
+                    .visible(feet)
+                    .into_iter()
+                    .filter(|e| matches!(e.body, Body::Creature(Creature::Pig)))
+                    .collect(),
+            };
             assert_eq!(scene.entities.len(), usize::from(tick < 32));
             if tick < 32 {
                 assert_eq!(scene.entities[0].health, u16::from(tick < 12));
@@ -609,8 +659,10 @@ fn mob_combat_frames_in_both_packs() -> Result<()> {
 fn meadow_cutouts_leave_daylight_between_the_stems() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
-    let mut life = Life::default();
-    life.time = 6000;
+    let life = crate::avatars::Cast {
+        time: 6000,
+        ..Default::default()
+    };
     for look in Look::ALL {
         stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
         let mut draw = |block| {
@@ -644,7 +696,7 @@ fn fireflies_move_only_in_the_dark_in_both_packs() -> Result<()> {
     let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
     stage.world.set(8, Y, 8, Block::FireflyBush);
     mesh(&stage.state, &stage.world, &mut stage.gpu.columns);
-    let mut life = Life::default();
+    let mut life = crate::avatars::Cast::default();
     for look in Look::ALL {
         stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
         for start in [6000, 18000] {

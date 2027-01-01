@@ -10,10 +10,6 @@ mod tests;
 
 const AIR: u16 = 4800;
 const MOISTURE: u16 = 2400;
-const WET: u8 = 1;
-const BREACH: u8 = 2;
-const PLAY: u8 = 4;
-const GUIDE: u8 = 8;
 const LIFT: f32 = 0.7;
 
 fn airborne_speed(velocity: f32) -> f32 {
@@ -21,7 +17,7 @@ fn airborne_speed(velocity: f32) -> f32 {
 }
 
 #[cfg(feature = "studio")]
-impl Entity {
+impl crate::life::ActorView {
     /// Replay a clear breach from 0.55 blocks under the surface. The
     /// camera follows along the waterline, leaving the vertical arc visible.
     pub fn stage_breach(&mut self, step: u32) -> f32 {
@@ -35,7 +31,11 @@ impl Entity {
                 break;
             }
         }
-        self.fleece = if y >= 0.55 { BREACH } else { WET };
+        self.form = Form::Dolphin(form::Dolphin {
+            breaching: y >= 0.55,
+            wet: y < 0.55,
+            ..Default::default()
+        });
         y
     }
 }
@@ -52,7 +52,7 @@ pub(super) struct Pod {
     goal: Option<[i32; 2]>,
     lookup_after: u64,
     stuck: u8,
-    target: Option<Focus>,
+    pub(super) target: Option<Focus>,
     unseen: u8,
     playing: u8,
     play_after: u64,
@@ -300,11 +300,13 @@ impl Life {
         if wet_now && state.motion[1] <= 0. {
             state.jumping = false;
         }
-        e.fleece = meal
-            | (u8::from(wet_now) * WET)
-            | (u8::from(state.jumping) * BREACH)
-            | (u8::from(state.playing > 0) * PLAY)
-            | (u8::from(brain.plan.goal == Goal::Gather) * GUIDE);
+        e.form = Form::Dolphin(form::Dolphin {
+            fed: meal,
+            wet: wet_now,
+            breaching: state.jumping,
+            playing: state.playing > 0,
+            guiding: brain.plan.goal == Goal::Gather,
+        });
     }
 }
 

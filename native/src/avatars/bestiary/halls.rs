@@ -119,7 +119,10 @@ pub(super) fn sentinel(m: &mut Model) {
 pub(super) fn mineral(m: &mut Model) {
     if m.kind == SulfurCube {
         if m.bonded {
-            if let Some(material) = m.kind.swallowed(16 | m.skin as u8) {
+            if let Some(material) = rustcraft_survival::life::Swallowed::ALL
+                .get(m.skin)
+                .copied()
+            {
                 inclusion(m, material);
             }
         } else {

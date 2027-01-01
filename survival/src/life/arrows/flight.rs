@@ -40,7 +40,9 @@ impl BowShot {
         if spells.level(FLAME) > 0 {
             // Flame outlasts even the longest possible flight. The shared
             // heat trace still extinguishes the shaft when it enters water.
-            arrow.fleece = u8::MAX;
+            arrow.form = Form::Arrow {
+                fire_ticks: u8::MAX,
+            };
         }
         Self::try_from(spells.level(POWER) | (spells.level(PUNCH) << 3)).unwrap_or_default()
     }

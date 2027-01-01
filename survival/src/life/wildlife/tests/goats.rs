@@ -183,7 +183,7 @@ fn ready(l: &mut Life, young: bool, screaming: bool) -> u64 {
     if young {
         e.body = Body::Young(Creature::Goat);
     }
-    e.fleece = u8::from(screaming) << 5;
+    e.form = Form::breed(Creature::Goat, 0, u8::from(screaming));
     let mut b = Brain::new(
         Mob {
             id,
@@ -351,7 +351,7 @@ fn charging_goats_keep_the_line_after_a_dodge_and_shed_only_real_horns() {
         ] {
             let (mut l, mut w) = arena();
             let id = ready(&mut l, young, screaming);
-            l.entities[0].fleece |= coat;
+            l.entities[0].paint(coat);
             w.set(8, Y, 0, block);
             ticks(&mut l, &mut w, point(7, 0), 22);
             assert_eq!(pose(&l, id), MobSignal::Draw(20), "{block:?}");
@@ -359,18 +359,21 @@ fn charging_goats_keep_the_line_after_a_dodge_and_shed_only_real_horns() {
                 l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
                 let saved = mob(&l, id);
                 assert!(matches!(saved.body, Body::Young(Creature::Goat)));
-                assert_eq!(saved.fleece, coat | (u8::from(screaming) << 5));
+                assert_eq!(
+                    saved.form,
+                    Form::breed(Creature::Goat, coat, u8::from(screaming))
+                );
             }
             ticks(&mut l, &mut w, point(7, 5), 14);
             let e = mob(&l, id);
-            assert_eq!(e.fleece >> 5, u8::from(screaming));
+            assert_eq!(e.form.voice(), u8::from(screaming));
             assert!(e.at[0] < 8. || block == Block::Air);
             if young {
-                assert_eq!(e.fleece & 3, coat);
+                assert_eq!(e.form.coat(), coat);
             }
             let expected = breaks && !young && coat != 3;
             assert_eq!(
-                (e.fleece & 3).count_ones(),
+                (e.form.coat()).count_ones(),
                 coat.count_ones() + u32::from(expected),
                 "{block:?}"
             );
@@ -470,11 +473,11 @@ fn natural_goats_have_independent_age_voice_and_horn_draws() {
         let e = l.entities.pop().unwrap();
         let young = matches!(e.body, Body::Young(Creature::Goat));
         if young {
-            assert_eq!(e.fleece & 15, 0);
+            assert_eq!(e.form.coat(), 0);
         }
-        let horns = if young { 3 } else { (e.fleece & 15) as usize };
+        let horns = if young { 3 } else { (e.form.coat()) as usize };
         tally[horns] += 1;
-        if e.fleece & 32 != 0 {
+        if e.form.voice() != 0 {
             tally[4] += 1;
         }
     }
@@ -580,12 +583,12 @@ fn jumper(l: &mut Life, w: &mut World, young: bool, rise: i32) -> u64 {
     brain.next_attack = l.time + 5000;
     brain.next_blink = 0;
     if !young {
-        l.entities[0].fleece |= 1;
+        l.entities[0].paint(1);
     }
     id
 }
 
-fn jumper_view(l: &Life, id: u64) -> Entity {
+fn jumper_view(l: &Life, id: u64) -> ActorView {
     l.visible(point(0, 0))
         .into_iter()
         .find(|e| e.id == id)
@@ -605,8 +608,8 @@ fn a_goat_crouches_then_crosses_a_gap_without_replacing_its_coat_or_voice() {
     ] {
         let (mut l, mut w) = arena();
         let id = jumper(&mut l, &mut w, young, rise);
-        l.entities[0].fleece = 32 | horns;
-        let original = mob(&l, id).fleece;
+        l.entities[0].form = Form::breed(Creature::Goat, horns, 1);
+        let original = mob(&l, id).form;
         let mut peak = 0f32;
         let mut landed = None;
         for t in 1..=75 {
@@ -617,8 +620,8 @@ fn a_goat_crouches_then_crosses_a_gap_without_replacing_its_coat_or_voice() {
             let e = jumper_view(&l, id);
             let altitude = e.at[1] - Y as f32;
             peak = peak.max(altitude);
-            assert_eq!(e.fleece & !24, original);
-            assert_eq!(mob(&l, id).fleece, original);
+            assert_eq!(e.form, original);
+            assert_eq!(mob(&l, id).form, original);
             assert!(!matches!(
                 e.mob_signal(),
                 MobSignal::Draw(_) | MobSignal::Strike(_)

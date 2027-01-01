@@ -183,12 +183,11 @@ fn extras_audit_only_an_open_shell_can_copy_after_its_own_shot_returns() {
         }
         g.player.feet = [13.5, 116., 8.5];
         g.life.entity(origin, Body::Creature(Creature::Shulker), 30);
-        g.life.entities[0].fleece = ShulkerShell {
+        g.life.entities[0].form = Form::Shulker(ShulkerShell {
             face: 0,
             open: false,
             dye: Some(9),
-        }
-        .encode();
+        });
         let bullet = |g: &Game| {
             g.life
                 .entities
@@ -207,10 +206,7 @@ fn extras_audit_only_an_open_shell_can_copy_after_its_own_shot_returns() {
             g.player.feet = [2.5, 116., 8.5];
         }
         g.wait(3);
-        assert_eq!(
-            ShulkerShell::decode(g.life.entities[0].fleece).open,
-            !shelter
-        );
+        assert_eq!(g.life.entities[0].form.shell().open, !shelter);
         g.reload();
         for _ in 0..30 {
             if !bullet(&g) {
@@ -229,11 +225,7 @@ fn extras_audit_only_an_open_shell_can_copy_after_its_own_shot_returns() {
             shells.iter().find(|e| e.id == 1).unwrap().health,
             30 - damage
         );
-        assert!(
-            shells
-                .iter()
-                .all(|e| ShulkerShell::decode(e.fleece).dye == Some(9))
-        );
+        assert!(shells.iter().all(|e| e.form.shell().dye == Some(9)));
         assert_eq!(shells.len(), if damage == 4 { 2 } else { 1 });
         if damage == 4 {
             let calf = shells.iter().find(|e| e.id != 1).unwrap();

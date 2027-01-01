@@ -23,8 +23,7 @@ pub(super) const PLATES: [&str; 6] = [
     "Netherite",
 ];
 
-pub(super) fn names(fleece: u8) -> [&'static str; 2] {
-    let coat = Coat::from_code(fleece).expect("valid horse appearance");
+pub(super) fn names(coat: Coat) -> [&'static str; 2] {
     [COATS[coat.color as usize], MARKINGS[coat.marking as usize]]
 }
 
@@ -42,7 +41,14 @@ fn parse<T: Copy>(s: Option<&str>, names: &[&str], options: &[T]) -> Result<T> {
         })
 }
 
-pub(super) fn parse_coat<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<u8> {
+pub(super) fn plain() -> Coat {
+    Coat {
+        color: Color::White,
+        marking: Marking::Plain,
+    }
+}
+
+pub(super) fn parse_coat<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<Coat> {
     let (mut color, mut marking) = (None, None);
     while let Some(key) = args.next() {
         match key {
@@ -54,10 +60,9 @@ pub(super) fn parse_coat<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<
         }
     }
     Ok(Coat {
-        color: color.unwrap_or(Color::White),
-        marking: marking.unwrap_or(Marking::Plain),
-    }
-    .code())
+        color: color.unwrap_or(plain().color),
+        marking: marking.unwrap_or(plain().marking),
+    })
 }
 
 pub(super) fn plates(shell: bool) -> &'static [&'static str] {
@@ -113,15 +118,15 @@ fn select<T: Copy + PartialEq>(
 pub(super) fn controls(
     ui: &mut egui::Ui,
     kind: Creature,
-    code: &mut u8,
+    form: &mut Form,
     young: bool,
     gear: &mut Tack,
 ) {
     if kind == Creature::Horse {
-        let mut coat = Coat::from_code(*code).unwrap();
+        let mut coat = form.horse().unwrap();
         select(ui, "Coat", &mut coat.color, &COATS, &Color::ALL);
         select(ui, "Marks", &mut coat.marking, &MARKINGS, &Marking::ALL);
-        *code = coat.code();
+        *form = Form::Horse(coat);
     }
     let ghast = kind == Creature::HappyGhast;
     if !young && (ghast || TackSlot::can_decorate(kind)) {

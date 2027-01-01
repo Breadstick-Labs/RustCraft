@@ -49,7 +49,13 @@ impl Life {
         if lost
             && matches!(
                 a.interaction.message(self.time),
-                None | Some(Feedback::Hold | Feedback::Tamed | Feedback::Taming | Feedback::Fed)
+                None | Some(
+                    Feedback::Hold
+                        | Feedback::Tamed
+                        | Feedback::Taming
+                        | Feedback::Fed
+                        | Feedback::FedSittingWolf
+                )
             )
         {
             a.interaction.tell(Feedback::ParrotLost, self.time);

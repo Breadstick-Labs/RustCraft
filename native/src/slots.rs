@@ -71,6 +71,17 @@ impl Info {
             .unwrap_or(self.explorer.mode == rustcraft_survival::progress::Mode::Creative)
     }
 
+    fn explorers(&self) -> impl Iterator<Item = &rustcraft_survival::life::Explorer> + Clone {
+        let players = std::iter::once(&self.explorer);
+        #[cfg(not(target_arch = "wasm32"))]
+        let players = players.chain(
+            self.sharing
+                .iter()
+                .flat_map(|s| s.guests.records.iter().map(|g| &g.explorer)),
+        );
+        players
+    }
+
     // All writers must satisfy the same invariants as a subsequent open,
     // including records in dimensions and inventories outside the camera.
     fn validate(&self) -> io::Result<()> {
@@ -81,18 +92,11 @@ impl Info {
         if let Some(sharing) = &self.sharing {
             sharing.validate(self)?;
         }
-        let players = std::iter::once(&self.explorer);
-        #[cfg(not(target_arch = "wasm32"))]
-        let players = players.chain(
-            self.sharing
-                .iter()
-                .flat_map(|s| s.guests.records.iter().map(|g| &g.explorer)),
-        );
         rustcraft_survival::migration::validate_world(
             self.explorer.journey.dimension,
             &self.life,
             &self.other_life,
-            players,
+            self.explorers(),
         )
     }
 }
@@ -232,6 +236,26 @@ impl Slot {
             parked: &mut self.parked,
             other_life: &mut self.info.other_life,
         }
+    }
+
+    fn prepare_checkpoint(
+        info: &mut Info,
+        world: &World,
+        parked: &BTreeMap<Dimension, World>,
+        source: rustcraft_survival::migration::Source<'_>,
+        layers: rustcraft_survival::migration::Layers,
+    ) -> io::Result<rustcraft_survival::migration::Plan> {
+        Self::resume_dimensions(info, world, parked)?;
+        let members = std::iter::once((info.explorer.journey.dimension, world, &mut info.life))
+            .chain(
+                info.other_life
+                    .iter_mut()
+                    .map(|(&dim, life)| (dim, &parked[&dim], life)),
+            );
+        let plan = rustcraft_survival::migration::Plan::prepare(source, layers, members)?;
+        plan.check_profiles(info.explorers())?;
+        info.validate()?;
+        Ok(plan)
     }
 
     fn resume_dimensions(
@@ -1060,7 +1084,7 @@ mod dimension_tests {
         slot.info
             .life
             .entity([-14.5, 99., 15.5], Body::Creature(Creature::Frog), 7);
-        slot.info.life.entities[0].fleece = 2;
+        slot.info.life.entities[0].paint(2);
         for dest in [Dimension::Nether, Dimension::Overworld] {
             let source = Dimension::of(&world);
             let mut actor = slot.info.explorer.clone();
@@ -1091,7 +1115,7 @@ mod dimension_tests {
             };
             assert!(matches!(frog.body, Body::Creature(Creature::Frog)));
             assert_eq!(
-                (frog.at, frog.health, frog.fleece),
+                (frog.at, frog.health, frog.form.coat()),
                 (slot.info.player.feet, 7, 2)
             );
         }

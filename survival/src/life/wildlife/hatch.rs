@@ -1,26 +1,22 @@
 //! Player and dispenser uses of spawn eggs. Ordinary chicken eggs keep
 //! their projectile and chance-based hatching path.
 use super::*;
-use crate::eggs::{EGGS, Egg, from_meta};
+use crate::eggs::{self, Egg, from_meta};
 use rustcraft_voxel::machines::PressureBody;
 
 pub(super) fn hatchling(life: &Life, egg: Egg, feet: Point, roll: u64) -> Mob {
-    if egg.infected() {
+    let occupant = SpawnSpec::from_egg(egg);
+    if occupant == SpawnSpec::ZombieVillager {
         return recovery::infected(feet, roll);
     }
     let kind = egg.kind;
-    if egg.spawner == Block::TrialSlimeSpawner {
-        // Both trial modes favor medium slimes 3:1 over size three.
-        let units = if mix(roll).is_multiple_of(4) { 3 } else { 2 };
-        return Mob::sized_cube(kind, feet, units);
+    if let Some(cubes) = egg.cubes() {
+        return cubes.draw(life, feet, roll);
     }
-    if matches!(kind, Creature::Slime | Creature::MagmaCube) {
-        return life.wild_cube(kind, feet, roll);
-    }
-    let small = egg.tadpole() || egg.spawner == Block::TrialBabyZombieSpawner;
+    let small = matches!(occupant, SpawnSpec::Young(_));
     let mut mob = Mob::unowned(kind, feet, small);
     if let Some(fish) = crate::fish::Fish::draw(kind, mix(roll)) {
-        mob.appearance = fish.appearance();
+        mob.form = fish.into();
     }
     mob
 }
@@ -105,17 +101,17 @@ impl Life {
     }
 
     pub(in crate::life) fn pick_egg(&self, index: usize) -> Option<Stack> {
-        let kind = match self.entities[index].body {
-            Body::Creature(k) | Body::Young(k) => k,
-            Body::SaddledPig => Creature::Pig,
-            Body::ChargedCreeper => Creature::Creeper,
+        let resident = &self.entities[index];
+        let egg = match resident.body {
+            Body::Young(Creature::Frog) => eggs::TADPOLE,
+            _ if resident.zombie_villager().is_some() => eggs::ZOMBIE_VILLAGER,
+            Body::Creature(k) | Body::Young(k)
+                if matches!(k.species().egg, eggs::Access::Creative(..)) =>
+            {
+                k.egg()?
+            }
             _ => return None,
         };
-        let egg = EGGS.iter().find(|egg| {
-            egg.kind == kind
-                && egg.infected() == self.entities[index].zombie_villager().is_some()
-                && egg.tadpole() == matches!(self.entities[index].body, Body::Young(Creature::Frog))
-        })?;
         Some(Stack {
             meta: u64::from(egg.meta),
             ..Stack::one(383)
@@ -137,7 +133,6 @@ impl Life {
         // a mismatched egg through that body to the block behind it.
         let parent = &self.entities[index];
         let kind = match parent.body {
-            Body::SaddledPig => Pig,
             Body::Creature(k) | Body::Young(k) => k,
             _ => return true,
         };
@@ -217,13 +212,26 @@ impl Life {
                 self.newborn_landing(w, child, [parent.at; 2])
             })
         {
-            let fleece = if kind == Villager || infected {
-                villagers::Outfit::from_code(parent.fleece, true).code()
+            let form = if kind == Villager || infected {
+                let origin = parent
+                    .villager()
+                    .or_else(|| parent.zombie_villager())
+                    .expect("eligible resident")
+                    .origin;
+                let outfit = villagers::Outfit::newcomer(origin);
+                if infected {
+                    Form::Infected(outfit)
+                } else {
+                    Form::Villager {
+                        outfit,
+                        exhausted: false,
+                    }
+                }
             } else if matches!(kind, Pig | Goat | Rabbit | Cat | Wolf) {
                 let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11));
-                family::offspring_coat(w, kind, parent, parent.fleece, roll)
+                family::offspring_coat(w, kind, parent, parent.form, roll)
             } else {
-                parent.fleece & 15
+                Form::breed(kind, parent.form.coat(), 0)
             };
             let genes = (kind == Panda).then(|| {
                 let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11));
@@ -236,8 +244,8 @@ impl Life {
             } else if kind.inherits_horse_traits() {
                 let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11));
                 let animal = horses::Horse::with_stock_movement(horses::Traits::wild_health(roll));
-                self.equine_arrival(feet, Body::Young(kind), fleece, animal);
-            } else if kind == Rabbit && fleece == rabbits::KILLER {
+                self.equine_arrival(feet, Body::Young(kind), form, animal);
+            } else if kind == Rabbit && form.coat() == rabbits::KILLER {
                 self.killer_rabbit_arrival(feet, true);
             } else {
                 let owner = self.environment.owner.get(&parent_id).copied();
@@ -266,7 +274,7 @@ impl Life {
                             | Axolotl
                     )
                 {
-                    self.entities.last_mut().unwrap().fleece = fleece;
+                    self.entities.last_mut().unwrap().form = form;
                 }
                 if let Some(genes) = genes {
                     self.families
@@ -312,41 +320,24 @@ impl Life {
         }
         let block = at(w, hit);
         if block.launch_id() == 52 {
-            if dragon {
-                if self.dragon_cage(hit, block)
-                    || (block != Block::PigSpawner && !self.change(w, hit, Block::PigSpawner))
-                {
-                    return;
-                }
-                self.spawner_ticks.insert(
-                    hit,
-                    Countdown::Assigned {
-                        egg: crate::eggs::DRAGON,
-                        ticks: 20,
-                    },
-                );
-                self.recovery.cages.remove(&hit);
-            } else if let Some(egg) = egg {
-                if block == egg.spawner {
-                    if self
-                        .configured_egg(hit, block)
-                        .is_some_and(|current| current.meta == egg.meta)
-                    {
-                        return;
-                    }
-                    self.spawner_ticks.remove(&hit);
-                } else if !self.change(w, hit, egg.spawner) {
-                    return;
-                }
-                if egg.shared_cage() || egg.kind == Creature::Horse || egg.kind.aquatic_cage() {
-                    self.spawner_ticks.insert(hit, Countdown::for_egg(egg, 20));
-                }
-                if egg.infected() {
-                    self.recovery.cages.insert(hit);
-                } else {
-                    self.recovery.cages.remove(&hit);
-                }
+            let occupant = egg.map_or(SpawnSpec::Dragon, SpawnSpec::from_egg);
+            // Chamber presets can share a species but use special birth
+            // rules. A regular egg replaces those rules as well as the timer.
+            if !block.trial_spawner()
+                && self.cage_choice(w, hit, block, 0).is_some_and(|choice| {
+                    !matches!(choice, cages::Choice::Site(_)) && choice.occupant() == occupant
+                })
+                || block != Block::EmptySpawner && !self.change(w, hit, Block::EmptySpawner)
+            {
+                return;
             }
+            self.cages.insert(
+                hit,
+                cages::Cage::Timed {
+                    occupant,
+                    ticks: 20,
+                },
+            );
             out.changed = Some(hit);
         } else {
             let face = std::array::from_fn(|i| p[i].saturating_sub(hit[i]));

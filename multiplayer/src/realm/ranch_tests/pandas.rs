@@ -10,7 +10,7 @@ fn panda_weather_cues_match_both_peers_and_the_saved_phenotype() -> Result<()> {
     let key = panda.to_string();
     let layer = game.layers.get_mut(&Dimension::Overworld).unwrap();
     let e = layer.life.entities.last_mut().unwrap();
-    e.fleece = 2;
+    e.paint(2);
     e.health = 20;
 
     let mut saved = serde_json::to_value(&layer.life)?;
@@ -43,7 +43,7 @@ fn panda_weather_cues_match_both_peers_and_the_saved_phenotype() -> Result<()> {
             let scene = Frame::from_scene(f.decode_scene()?)
                 .unwrap_or_else(|| panic!("invalid at {t} id {id:?}"));
             let e = scene.entities.iter().find(|e| e.id == panda).unwrap();
-            assert_eq!((e.fleece, e.health), (2, 20));
+            assert_eq!((e.form.coat(), e.health), (2, 20));
             assert_eq!(
                 e.panda_pose(),
                 (t != 3).then_some(PandaPose::Hiding),

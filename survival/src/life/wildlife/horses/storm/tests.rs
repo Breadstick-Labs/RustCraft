@@ -1,6 +1,6 @@
 use super::*;
 use crate::Stack;
-use crate::life::{Aim, Creature, Explorer, Ride, Weapon, arrows};
+use crate::life::{Aim, Creature, Entity, Explorer, Ride, Weapon, arrows};
 use rustcraft_voxel::Block;
 
 const PLACE: Point = [6.5, 109., 6.5];
@@ -237,7 +237,7 @@ fn both_observers_get_a_unique_live_pair_or_no_link_in_a_partial_frame() {
             _ => bad.entities.push(bad.entities[1].clone()),
         }
         assert!(!bad.valid_horses());
-        assert!(!view.valid(&bad.entities, &viewer, 1));
+        assert!(!view.valid(&bad.resident_views(), &viewer, 1));
     }
     for _ in 0..Life::VIEW_LIMIT {
         l.entity(PLACE, Body::Creature(Creature::Cow), 10);

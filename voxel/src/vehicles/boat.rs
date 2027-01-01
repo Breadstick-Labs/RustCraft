@@ -214,13 +214,13 @@ impl Vehicle {
             self.view.yaw = old_yaw;
             self.turn = 0.;
         }
+        use crate::vehicles::Paddles;
         self.paddles = match forward > 0. {
-            true => 0x30,
-            _ if side > 0. => 0x10,
-            _ if side < 0. => 0x20,
-            // Reverse occupies the hands without a forward oar stroke.
-            _ if forward < 0. => 0x08,
-            _ => 0,
+            true => Paddles::Forward,
+            _ if side > 0. => Paddles::Left,
+            _ if side < 0. => Paddles::Right,
+            _ if forward < 0. => Paddles::Reverse,
+            _ => Paddles::Idle,
         };
         let thrust = if forward > 0. {
             forward * 0.04
@@ -489,7 +489,9 @@ mod seating {
                 }
                 20 => {
                     assert!(hull.yaw < before.yaw);
-                    assert_eq!(fleet.occupied_views().next().unwrap().1, 0x52);
+                    let ride = fleet.occupied_views().next().unwrap().1;
+                    assert_eq!(ride.seats.count(), 2);
+                    assert_eq!(ride.paddles(), crate::vehicles::Paddles::Left);
                 }
                 25 => assert!(hull.at[2] < before.at[2]),
                 54 => assert!(hull.at[2] > before.at[2]),
@@ -659,6 +661,6 @@ mod seating {
         fleet.tick(&mut w, &mut Machines::default(), &[front], 6);
         assert_eq!(fleet.crafts[0].rider, Some(c));
         assert!(fleet.rider_kind(a).is_none());
-        assert_eq!(fleet.occupied_views().next().unwrap().1 & 3, 1);
+        assert_eq!(fleet.occupied_views().next().unwrap().1.seats.count(), 1);
     }
 }

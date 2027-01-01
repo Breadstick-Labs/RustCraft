@@ -26,9 +26,9 @@ fn outcome(life: &mut Life, id: u64, odds: u64, success: bool) {
     }
 }
 
-fn view(life: &Life, id: u64) -> Entity {
-    let mut entity = mob(life, id).clone();
-    life.signal_view(&mut entity, None);
+fn view(life: &Life, id: u64) -> ActorView {
+    let mut entity = mob(life, id).as_view();
+    life.signal_view(&mut entity, mob(life, id).age, None);
     entity
 }
 
@@ -98,7 +98,7 @@ fn collar_dyes_roundtrip_in_views_without_equipping_host_or_letting_guests_comma
         let (mut guest, _) = player(19, 0);
         let id = add(&mut life, kind, 0, -2);
         life.entities[0].health = kind.max_hp();
-        life.entities[0].fleece = 0xe3;
+        life.entities[0].form = Form::breed(kind, 3, 1);
         let kit = MobKit::default()
             .with_armor(3, ArmorMaterial::Netherite)
             .with_left_handed(true);
@@ -120,11 +120,13 @@ fn collar_dyes_roundtrip_in_views_without_equipping_host_or_letting_guests_comma
             let mut projected = view(&life, id);
             projected.kit = MobKit::try_from(u32::from(projected.kit)).unwrap();
             assert_eq!(projected.collar_dye(), Some(meta));
-            assert_eq!(projected.fleece, 0xf3);
+            assert_eq!(projected.form, Form::breed(kind, 3, 1));
+            assert_eq!(projected.kit, kit);
+            assert!(projected.bonded());
             assert!(!projected.seated());
             assert_eq!(mob(&life, id).kit, kit);
             assert_eq!(mob(&life, id).physical_damage(12), damage);
-            assert_eq!(mob(&life, id).fleece, 0xe3);
+            assert_eq!(mob(&life, id).form, Form::breed(kind, 3, 1));
         }
         owner.pack.items.belt[0] = Stack::dye(15);
         press(&mut life, &mut w, &mut owner, Command::Use);

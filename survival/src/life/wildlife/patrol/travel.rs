@@ -6,7 +6,7 @@ use super::*;
 pub(in crate::life::wildlife) struct March {
     target: Option<Cell>,
     retry_at: u64,
-    engaged: Option<brain::Focus>,
+    pub(in crate::life::wildlife) engaged: Option<brain::Focus>,
 }
 
 fn offset([x, y, z]: Cell, draw: u64, span: i32) -> Cell {
@@ -136,14 +136,14 @@ impl Brain {
         }
         let Some(target) = march.target else {
             // A leader may fall before it can issue the first order.
-            if group.any(|m| m.appearance & 15 == 1) {
+            if group.any(|m| m.form == Form::Captain) {
                 return Some(idle);
             }
             self.patrol = None;
             self.home = me.at;
             return None;
         };
-        let leader = me.appearance & 15 == 1;
+        let leader = me.form == Form::Captain;
         if leader && dist(above(feet(target), 0.5), me.at) < 100. {
             march.target = Some(offset(cell(me.at), s.draw(w), 1000));
             return Some(idle);

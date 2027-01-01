@@ -307,7 +307,6 @@ struct Opened {
 impl Opened {
     fn read(folder: &Path, bytes: &[u8]) -> Result<Self> {
         let mut state = Checkpoint::decode(bytes)?;
-        state.validate()?;
         if state.version < VERSION {
             // A v1 player may have stayed offline through v2 and v3. Record
             // the same empty profile as a first join, without assigning an
@@ -348,7 +347,15 @@ impl Opened {
             None if state.version == 3 => Source::ServerJsonV3,
             None => Source::ServerPostcard,
         };
-        let plan = Plan::build(source, layers)?;
+        let members = std::iter::once((Dimension::Overworld, home, &mut state.life)).chain(
+            state
+                .other_life
+                .iter_mut()
+                .map(|(&dim, life)| (dim, &worlds[&dim], life)),
+        );
+        let plan = Plan::prepare(source, layers, members)?;
+        plan.check_profiles(state.explorers.values())?;
+        state.validate()?;
         state.schema = Some(plan.schema);
         state.version = VERSION;
         Ok(Self {
@@ -421,8 +428,8 @@ impl Opened {
             "Expected an overworld generator"
         );
         let mut state = Checkpoint::new(mode);
-        if import.is_some() && world.generator().legacy_overworld() {
-            state.life = Life::legacy();
+        if import.is_some() {
+            state.life = Life::from_terrain(&world)?;
         }
         Ok(Self {
             worlds: BTreeMap::from([(Dimension::Overworld, world)]),

@@ -11,7 +11,7 @@ impl Creature {
     }
 }
 
-impl Entity {
+impl crate::life::Actor {
     // A fatal blow cannot rally these groups. Pigmen share this rule
     // without joining the ordinary zombies' hunting or targeting logic.
     pub(in crate::life) fn needs_live_alarm(&self) -> bool {

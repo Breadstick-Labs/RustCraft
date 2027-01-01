@@ -330,12 +330,12 @@ fn legacy_magma_cream_depends_on_size_just_like_new_cubes() {
     let mut total = 0;
     for t in 0..128 {
         l.time = t;
-        e.fleece = 0;
+        e.form = Form::Natural;
         l.creature_loot(&e, 3);
         let paid = count(&l, 378);
         total += paid;
         l.entities.clear();
-        e.fleece = 2;
+        e.form = Form::Cube { units: 2 };
         l.creature_loot(&e, 3);
         assert_eq!(count(&l, 378), paid);
         l.entities.clear();
@@ -370,13 +370,9 @@ fn adult_hoglin_loot_cooks_without_changing_yield() {
         assert!(seen[2..=4 + usize::from(level)].iter().all(|&x| x));
         assert!(leather[..=1 + usize::from(level)].iter().all(|&x| x));
     }
-    life.creature_loot(
-        &Entity {
-            body: Body::Young(Hoglin),
-            ..e
-        },
-        3,
-    );
+    let mut baby = e;
+    baby.body = Body::Young(Hoglin);
+    life.creature_loot(&baby, 3);
     assert!(life.entities.is_empty());
 }
 
@@ -418,7 +414,7 @@ fn looting_also_grows_an_empty_coal_or_cream_drop() {
         let mut life = Life::default();
         let mut e = victim(kind);
         if kind == MagmaCube {
-            e.fleece = 2;
+            e.form = Form::Cube { units: 2 };
         }
         for level in 0..=3 {
             let mut total = 0;

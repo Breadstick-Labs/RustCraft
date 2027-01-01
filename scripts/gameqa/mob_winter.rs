@@ -86,7 +86,7 @@ fn tossed_tool_returns_after_freezing() {
         };
         let visible = |g: &Game| {
             g.life
-                .village_view(g.player.feet, g.actor.owner, &g.life.entities)
+                .village_view(g.player.feet, g.actor.owner, &g.life.visible(g.player.feet))
                 .equipment_for(id)
                 .0
         };

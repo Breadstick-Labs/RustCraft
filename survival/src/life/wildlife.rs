@@ -19,6 +19,7 @@ mod copper;
 pub(super) use copper::Patina;
 mod crossing;
 pub use crossing::GateGuests;
+pub(super) use crossing::GateIntent;
 mod cubes;
 mod dolphin;
 mod endermen;
@@ -79,7 +80,6 @@ pub(super) use brain::Brain;
 use brain::{Goal, Plan};
 pub(super) use family::Families;
 use projectiles::Action;
-pub(super) use spawners::Countdown;
 use terrain::{above, clear_line};
 
 const ACTIVE_RADIUS: f32 = 64.;
@@ -221,13 +221,14 @@ struct Mob {
     kind: Creature,
     young: bool,
     infected: bool,
+    feigning: bool,
     owner: Option<u64>,
     threat: bool,
     veiled: bool,
     patrolling: bool,
     raid: Option<raids::Duty>,
     aid_health: Option<u16>,
-    appearance: u8,
+    form: Form,
     llama_strength: u8,
 }
 
@@ -250,18 +251,19 @@ impl Mob {
             young,
             owner: None,
             infected: false,
+            feigning: false,
             threat: false,
             patrolling: false,
             raid: None,
             aid_health: None,
-            appearance: 0,
+            form: Form::Natural,
             llama_strength: 0,
             veiled: false,
         }
     }
 
     fn snapshot(
-        e: &Entity,
+        e: &Actor,
         env: &crate::environment::Environment,
         night: bool,
         now: u64,
@@ -286,11 +288,12 @@ impl Mob {
             young,
             owner,
             infected: e.zombie_villager().is_some(),
+            feigning: false,
             threat,
             patrolling: false,
             raid: None,
             aid_health: None,
-            appearance: e.fleece,
+            form: e.form,
             llama_strength: 0,
             veiled: false,
         })
@@ -486,12 +489,10 @@ fn visible_and_loaded(w: &World, at: Point, players: &[Observer]) -> bool {
 impl Life {
     // Accepted meals and growth-lock flowers share a 16 tick affection.
     // Pulse the first eight host frames for species with a distinct eat cue.
-    fn meal_pulse(&self, id: u64) -> u8 {
-        u8::from(
-            self.affection
-                .get(&id)
-                .is_some_and(|&end| end >= self.time.saturating_add(8)),
-        ) << 5
+    fn meal_pulse(&self, id: u64) -> bool {
+        self.affection
+            .get(&id)
+            .is_some_and(|&end| end >= self.time.saturating_add(8))
     }
 
     pub(super) fn light_creeper(&mut self, index: usize) -> bool {
@@ -503,11 +504,10 @@ impl Life {
         ) else {
             return false;
         };
-        let brain = self
-            .brains
+        self.brains
             .entry(me.id)
             .or_insert_with(|| Brain::new(me, self.time));
-        !std::mem::replace(&mut brain.ignited, true)
+        !std::mem::replace(&mut self.creepers.entry(me.id).or_default().ignited, true)
     }
     pub(super) fn wildlife_step(&mut self, w: &mut World, players: &[Observer]) {
         self.swimmers_in_tow.clear();
@@ -720,7 +720,7 @@ impl Life {
                     .iter()
                     .find(|j| j.mount == me.id)
                     .and_then(|j| self.entities.iter().find(|e| e.id == j.rider))
-                    .and_then(Entity::collision_body)
+                    .and_then(|e| e.collision_body())
             } else {
                 None
             };
@@ -846,13 +846,9 @@ impl Life {
                     && ((me.at[0] - e.at[0]).abs() >= 0.003 || (me.at[2] - e.at[2]).abs() >= 0.003)
             };
             if me.kind == Creature::Creeper {
-                let fuse = self.creeper_fuses.entry(me.id).or_default();
-                if brain.prime(w, &senses, fuse) {
-                    let power = if self.charged_creepers.contains(&me.id) {
-                        6
-                    } else {
-                        3
-                    };
+                let charge = self.creepers.entry(me.id).or_default();
+                if brain.prime(w, &senses, charge.ignited, &mut charge.fuse_ticks) {
+                    let power = if charge.powered { 6 } else { 3 };
                     actions.push(Action::Blast(e.id, e.at, power));
                     e.health = 0;
                     continue;
@@ -1169,7 +1165,8 @@ impl Life {
                         terrain::floor_here(w, here).is_none_or(|y| (y - e.at[1]).abs() > 0.001);
                 }
             }
-            if matches!(me.kind, Creature::Bat | Creature::Vex)
+            if me.kind.ambient_flyer()
+                || me.kind == Creature::Vex
                 || me.kind == Creature::Parrot && brain.in_flight()
             {
                 if me.owner.is_some() && me.kind == Creature::Parrot && e.at != me.at {
@@ -1235,10 +1232,7 @@ impl Life {
                 if self.rules.mob_griefing && herd::grazing_plant(at(w, p)) {
                     self.environment.set(w, self.time, p, Block::Air);
                 }
-                // A completed graze clears both records even in a checkpoint
-                // that only has the appearance bit.
-                self.environment.shorn.remove(&me.id);
-                e.fleece &= 15;
+                e.set_shorn(false);
             }
             // Keep the shared perception snapshot intact. A second pet
             // regrouping this tick must also see earlier arrival sites.
@@ -1271,7 +1265,8 @@ impl Life {
         let mut fallen = Vec::new();
         let mut spilled = Vec::new();
         let mut vanished = Vec::new();
-        self.entities.retain(|e| {
+        self.entities.retain_mut(|e| {
+            e.spend_carried_health();
             if !self.horde.empty() {
                 self.horde.observe(e, &self.brains, self.rules);
             }
@@ -1355,21 +1350,11 @@ impl Life {
         self.reinforcements(w, players);
         self.siege_step(w, players);
         self.patrol_step(w, players);
-        self.creeper_fuses.retain(|_, fuse| *fuse > 0);
+        self.creepers.retain(|_, charge| charge.active());
         if now.is_multiple_of(20) {
             self.prune_memories();
-            self.spawner_ticks.retain(|&p, timer| {
-                let cage = match timer {
-                    Countdown::Horse { .. } => Block::CowSpawner,
-                    Countdown::Fish { .. } => Block::SquidSpawner,
-                    Countdown::Assigned { .. } => Block::PigSpawner,
-                    Countdown::Ordinary(_) => return true,
-                };
-                w.loaded_block(p).is_none_or(|b| b == cage)
-            });
-            self.recovery
-                .cages
-                .retain(|&p| w.loaded_block(p).is_none_or(|b| b == Block::ZombieSpawner));
+            self.cages
+                .retain(|&p, record| w.loaded_cell(p).is_none_or(|b| record.matches(b)));
         }
     }
 
@@ -1432,7 +1417,7 @@ impl Life {
                     | Body::Missile { .. }
                     | Body::Shot { .. }
                     | Body::ShulkerBullet { .. }
-                    | Body::Creature(Creature::Bat)
+                    | Body::Creature(Creature::Bat | Creature::LanternMoth)
             ) {
                 self.environment
                     .leaf_contact(w, now, &self.machines, e.at, e.pressure_body());
@@ -1458,8 +1443,8 @@ impl Life {
                         .get(&e.id)
                         .filter(|s| !mob.young && s.count == 1)
                         .and_then(|&s| Swallowed::of(s));
-                    e.fleece = (e.fleece & !31) | group.map_or(0, |m| 16 | m as u8);
-                    mob.appearance = e.fleece;
+                    e.form = group.map_or(Form::Natural, Form::Sulfur);
+                    mob.form = e.form;
                     group
                 } else {
                     None
@@ -1875,8 +1860,9 @@ impl Life {
                             e.health = mob.kind.max_hp();
                         } else if mob.kind == Creature::Frog {
                             e.health = mob.kind.max_hp();
-                            e.fleece = frogs::variant(w, e.at);
-                            adult.appearance = e.fleece;
+                            let variant = frogs::variant(w, e.at);
+                            e.paint(variant);
+                            adult.form = e.form;
                         }
                         // A kit can pick up an item, but only adults spawn
                         // with finds. Never upgrade stale cargo at maturity.
@@ -1894,7 +1880,7 @@ impl Life {
                     if mob.kind == Creature::Axolotl
                         && self.brains.get(&mob.id).is_some_and(Brain::feigning)
                     {
-                        mob.appearance |= 16;
+                        mob.feigning = true;
                     }
                     self.environment.step_on_ore(w, now, mob.at);
                     if matches!(mob.kind, Creature::Spider | Creature::CaveSpider) {
@@ -1941,11 +1927,29 @@ impl Life {
         mobs
     }
 
+    pub(super) fn retire_monsters(&mut self) {
+        let mut retired = Vec::new();
+        self.entities.retain(|e| {
+            let remove = matches!(e.body, Body::Creature(k) | Body::Young(k)
+                if k.monster() && !matches!(k, Creature::Shulker | Creature::ZombieNautilus
+                    | Creature::ZombieHorse | Creature::CamelHusk));
+            if remove {
+                retired.push(e.id);
+            }
+            !remove
+        });
+        self.discard_mob_cargo(retired);
+        self.prune_recovery(None);
+    }
+
     // Disappearance without a kill has no drop pass. Retire each carrier's
     // custody records before this tick can be saved, including nested contents.
     fn discard_mob_cargo(&mut self, ids: Vec<u64>) {
         let mut lost = Vec::new();
         for id in ids {
+            self.creepers.remove(&id);
+            self.saddles.remove(&id);
+            self.pigman_riders.remove(&id);
             self.apiary.flight.remove(&id);
             if let Some(horse) = self.horses.remove(&id) {
                 lost.extend(horse.cargo.into_iter().flatten());
@@ -2005,13 +2009,11 @@ impl Life {
         self.brains.retain(|id, _| living.contains(id));
         self.careers.retain(|id, _| living.contains(id));
         self.prune_recovery(Some(&living));
-        self.charged_creepers.retain(|id| living.contains(id));
-        self.creeper_fuses.retain(|id, _| living.contains(id));
+        self.creepers.retain(|id, _| living.contains(id));
         let env = &mut self.environment;
         for timers in [&mut env.love, &mut env.cooldown, &mut env.angry] {
             timers.retain(|id, until| living.contains(id) && *until > self.time);
         }
-        env.shorn.retain(|id| living.contains(id));
         env.owner.retain(|id, _| living.contains(id));
         env.sitting.retain(|id| living.contains(id));
     }

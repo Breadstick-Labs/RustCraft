@@ -507,13 +507,13 @@ fn feeding_tracks_the_saved_site_only_through_loaded_water() {
             l.time = t;
             l.wildlife_step(&mut w, &[observer]);
             if t == 1 {
-                assert_eq!(l.entities[0].fleece & GUIDE != 0, g == Watersheds);
+                assert_eq!(l.entities[0].form.dolphin().guiding, g == Watersheds);
                 assert_eq!(pod(&mut l).goal, (g == Watersheds).then_some([x, z]));
                 l = checkpoint(&l);
             }
             if g == WatershedsWilderness {
-                assert_eq!(l.entities[0].fleece & GUIDE, 0);
-            } else if l.entities[0].fleece & GUIDE == 0 && arrival.is_none() {
+                assert!(!l.entities[0].form.dolphin().guiding);
+            } else if !l.entities[0].form.dolphin().guiding && arrival.is_none() {
                 let [px, _, pz] = l.entities[0].at;
                 assert!((px - (x as f32 + 0.5)).hypot(pz - (z as f32 + 0.5)) < 4.5);
                 arrival = Some(t);
@@ -708,14 +708,14 @@ fn two_dolphins_play_with_one_tinted_stack_without_stealing_a_private_toss() {
         l.entities[2].age = 38;
         l.pickups.toss(id, [1., 0., 0.], 21);
         step(&mut l, &mut w);
-        assert!(l.entities[..2].iter().all(|e| e.fleece & PLAY == 0));
+        assert!(l.entities[..2].iter().all(|e| !e.form.dolphin().playing));
         assert!(!l.pickups.available(&l.entities[2]));
         l = checkpoint(&l);
         step(&mut l, &mut w);
         assert_eq!(
             l.entities[..2]
                 .iter()
-                .filter(|e| e.fleece & PLAY != 0)
+                .filter(|e| e.form.dolphin().playing)
                 .count(),
             1
         );
@@ -732,10 +732,10 @@ fn two_dolphins_play_with_one_tinted_stack_without_stealing_a_private_toss() {
             l.collect_drops(&mut player, e.at);
             assert_eq!(l.entities.len(), 3);
             if tick < 8 {
-                assert!(l.entities[..2].iter().any(|e| e.fleece & PLAY != 0));
+                assert!(l.entities[..2].iter().any(|e| e.form.dolphin().playing));
                 step(&mut l, &mut w);
             } else {
-                assert!(l.entities[..2].iter().all(|e| e.fleece & PLAY == 0));
+                assert!(l.entities[..2].iter().all(|e| !e.form.dolphin().playing));
                 l.time += 1;
                 l.wildlife_step(&mut w, &[]);
             }
@@ -807,10 +807,10 @@ fn only_visible_wet_reachable_drops_are_pursued() {
     assert_eq!(l.playmate(&w, me), Some(1));
     step(&mut l, &mut w);
     assert_eq!(l.brains[&me.id].plan.goal, Goal::Forage);
-    assert_eq!(l.entities[0].fleece & PLAY, 0);
+    assert!(!l.entities[0].form.dolphin().playing);
     for _ in 0..20 {
         step(&mut l, &mut w);
-        if l.entities[0].fleece & PLAY != 0 {
+        if l.entities[0].form.dolphin().playing {
             return;
         }
     }
@@ -828,27 +828,34 @@ fn breach_tracks_the_whole_dry_arc_until_the_first_splash_after_load() {
         l.brains.insert(me.id, b);
         let mut dry = 0;
         #[cfg(feature = "studio")]
-        let mut replay = l.entities[0].clone();
+        let mut replay = l.entities[0].as_view();
         let mut landed = false;
         for t in 1..=40 {
             step(&mut l, &mut w);
-            let bits = l.entities[0].fleece;
+            let swim = l.entities[0].form.dolphin();
             #[cfg(feature = "studio")]
-            if dry > 0 || bits & WET == 0 {
+            if dry > 0 || !swim.wet {
                 let h = replay.stage_breach(dry + 1);
                 assert!((l.entities[0].at[1] - 113.45 - h).abs() < 0.001);
-                assert_eq!(replay.fleece, bits & (WET | BREACH));
+                assert_eq!(
+                    replay.form.dolphin(),
+                    form::Dolphin {
+                        wet: swim.wet,
+                        breaching: swim.breaching,
+                        ..Default::default()
+                    }
+                );
             }
-            if bits & WET != 0 {
+            if swim.wet {
                 if dry != 0 {
-                    assert_eq!(bits & BREACH, 0);
+                    assert!(!swim.breaching);
                     landed = true;
                     println!("young={young}, dry={dry} splash={t}");
                     break;
                 }
             } else {
                 dry += 1;
-                assert_ne!(bits & BREACH, 0);
+                assert!(swim.breaching);
                 if dry == 5 {
                     l = checkpoint(&l);
                 }
@@ -889,7 +896,7 @@ fn meal_pulse_only_follows_successful_feeding() {
             let _ = hand(&mut l, id, false);
             for t in 1..=9 {
                 step(&mut l, &mut w);
-                assert_eq!(l.entities[0].fleece & 32 != 0, id == 349 && t <= 8);
+                assert_eq!(l.entities[0].form.dolphin().fed, id == 349 && t <= 8);
             }
         }
     }

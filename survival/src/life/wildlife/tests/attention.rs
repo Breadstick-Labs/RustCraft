@@ -9,7 +9,7 @@ fn hand(owner: u64, x: i32, held: u16) -> (Explorer, Player) {
     (a, p)
 }
 
-fn view(l: &Life, id: u64) -> Entity {
+fn view(l: &Life, id: u64) -> ActorView {
     l.visible(point(0, 0))
         .into_iter()
         .find(|e| e.id == id)
@@ -140,7 +140,7 @@ fn only_the_riders_stick_can_override_the_nearby_bait() {
     for (steering, off) in [(true, false), (true, true), (false, false)] {
         let (mut l, mut w) = arena();
         let id = add(&mut l, Pig, 0, 0);
-        l.entities[0].fleece = 2 | (1 << 5);
+        l.entities[0].form = Form::breed(Pig, 2, 1);
         let (mut rider, mut p) = hand(9, 0, 643);
         if off {
             rider.gear.offhand = rider.pack.items.belt[0].take();
@@ -157,8 +157,8 @@ fn only_the_riders_stick_can_override_the_nearby_bait() {
             }
             l.tick_players(&mut w, [(&other, &q), (&rider, &p)]);
             let pig = view(&l, id);
-            assert!(matches!(pig.body, Body::SaddledPig));
-            assert_eq!(pig.fleece, 34);
+            assert!(pig.saddled());
+            assert_eq!((pig.form.coat(), pig.form.voice()), (2, 1));
             assert_eq!(pig.mob_signal(), MobSignal::Follow);
             if steering {
                 angle(pig.aim_yaw(), FRAC_PI_2);
@@ -195,12 +195,28 @@ fn pig_priority_is_panic_then_mate_then_temptation_then_parent() {
 
 #[test]
 fn piglet_coat_inherits_from_a_parent_and_voice_is_independent() {
-    let variants: BTreeSet<_> = (0..6).map(|roll| family::piglet(33, 66, roll)).collect();
-    assert_eq!(variants, BTreeSet::from([1, 2, 33, 34, 65, 66]));
+    let variants: BTreeSet<_> = (0..6)
+        .map(|roll| {
+            let pig = family::piglet(
+                Form::breed(Creature::Pig, 1, 1),
+                Form::breed(Creature::Pig, 2, 2),
+                roll,
+            );
+            (pig.coat(), pig.voice())
+        })
+        .collect();
+    assert_eq!(
+        variants,
+        BTreeSet::from([(1, 0), (2, 0), (1, 1), (2, 1), (1, 2), (2, 2)])
+    );
     let (mut l, mut w) = arena();
     for x in [1, 3] {
         let id = add(&mut l, Pig, x, 0);
-        l.entities.last_mut().unwrap().fleece = if x == 1 { 33 } else { 66 };
+        l.entities.last_mut().unwrap().form = if x == 1 {
+            Form::breed(Pig, 1, 1)
+        } else {
+            Form::breed(Pig, 2, 2)
+        };
         l.environment.love.insert(id, l.time + 600);
     }
     ticks(&mut l, &mut w, point(9, 0), 25);
@@ -211,7 +227,7 @@ fn piglet_coat_inherits_from_a_parent_and_voice_is_independent() {
         .iter()
         .find(|e| matches!(e.body, Body::Young(Pig)))
         .unwrap();
-    assert!(variants.contains(&baby.fleece));
+    assert!(variants.contains(&(baby.form.coat(), baby.form.voice())));
 }
 
 #[test]
@@ -280,7 +296,7 @@ fn natural_and_forced_fuses_survive_reloads_without_early_damage_or_second_explo
             let (mut l, mut w) = arena();
             let id = add(&mut l, Creeper, 0, 0);
             if charged {
-                l.charged_creepers.insert(id);
+                l.creepers.entry(id).or_default().powered = true;
             }
             let (mut a, p) = player(17, 2);
             if forced {
@@ -295,7 +311,7 @@ fn natural_and_forced_fuses_survive_reloads_without_early_damage_or_second_explo
                 }
                 let e = view(&l, id);
                 assert_eq!(e.mob_signal(), MobSignal::Fuse(n));
-                assert_eq!(matches!(e.body, Body::ChargedCreeper), charged);
+                assert_eq!(e.powered(), charged);
                 if !forced {
                     angle(e.aim_yaw(), FRAC_PI_2);
                 }
@@ -304,7 +320,7 @@ fn natural_and_forced_fuses_survive_reloads_without_early_damage_or_second_explo
             }
             l.tick_players(&mut w, [(&a, &p)]);
             assert!(!l.entities.iter().any(|e| e.id == id));
-            assert!(!l.creeper_fuses.contains_key(&id));
+            assert!(l.charge(id).fuse_ticks == 0);
             reload(&mut l);
             l.tick_players(&mut w, [(&a, &p)]);
             assert!(!l.entities.iter().any(|e| e.id == id));
@@ -575,8 +591,13 @@ fn a_legacy_natural_charge_needs_its_original_player_to_finish() {
         let b = l.brains.get_mut(&id).unwrap();
         b.plan.focus = planned.map(Focus::Player);
         b.attention = None;
-        l.creeper_fuses.insert(id, 29);
+        l.creepers.clear();
+        l.legacy_fuses.insert(id, 29);
+        l.prepare_creepers(true).unwrap();
+        // A later AI plan cannot transfer an already primed charge.
+        l.brains.get_mut(&id).unwrap().plan.focus = Some(Focus::Player(8));
         reload(&mut l);
+        l.prepare_creepers(false).unwrap();
         let (a, mut p) = player(owner, 0);
         p.feet[0] += 6.9;
         l.tick_players(&mut w, [(&a, &p)]);

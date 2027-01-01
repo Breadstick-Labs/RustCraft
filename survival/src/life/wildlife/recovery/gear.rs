@@ -14,6 +14,20 @@ pub(super) struct Worn {
     generated_only: bool,
 }
 
+impl Life {
+    pub(in crate::life::wildlife) fn transfer_gear(
+        &mut self,
+        id: u64,
+        dest: &mut Self,
+        new_id: u64,
+    ) {
+        if let Some(gear) = self.recovery.scavengers.remove(&id) {
+            dest.bring_cargo(self.take_cargo(|| gear.items.into_iter().flatten()));
+            dest.recovery.scavengers.insert(new_id, gear);
+        }
+    }
+}
+
 pub(super) fn slot(id: u16) -> Option<usize> {
     let profile = crate::item(id)?.equipment;
     Some(profile.armor_slot().map_or(0, |i| 1 + usize::from(i)))

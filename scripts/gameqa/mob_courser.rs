@@ -108,7 +108,7 @@ mod courser {
     }
 
     fn coat(g: &Game, id: u64) -> Coat {
-        Coat::from_code(horse(g, id).fleece).unwrap()
+        horse(g, id).form.horse().unwrap()
     }
 
     fn foals(g: &Game) -> Vec<u64> {

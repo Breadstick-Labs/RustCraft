@@ -104,7 +104,11 @@ fn orders_survive_reloads_and_restock_independently_at_the_post() {
         // Earlier saw customers retain their separate raw-material orders.
         c.produce = None;
         c.traded = true;
-        l.entities[0].fleece |= EXHAUSTED;
+        let outfit = l.entities[0].villager().unwrap();
+        l.entities[0].form = Form::Villager {
+            outfit,
+            exhausted: true,
+        };
         let aim = Aim {
             feet: visitor,
             direction: [0., 0., 1.],
@@ -113,8 +117,8 @@ fn orders_survive_reloads_and_restock_independently_at_the_post() {
             can_place: false,
         };
         let mut customer = Explorer::default();
-        let before = l.village_view(visitor, 0, &l.entities);
-        assert!(before.orders_for(id).unwrap().valid(&l.entities));
+        let before = l.village_view(visitor, 0, &l.resident_views());
+        assert!(before.orders_for(id).unwrap().valid(&l.resident_views()));
         let bytes = serde_json::to_vec(&before).unwrap();
         let received: crate::life::recovery::VillageView = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(received, before);
@@ -148,7 +152,7 @@ fn orders_survive_reloads_and_restock_independently_at_the_post() {
         customer.pack.items.belt[0] = Some(hand);
         assert_eq!(transact(&mut l, &mut w, &mut customer), Some(hand));
         assert_eq!(l.careers[&id].used, STOCK);
-        let after = l.village_view(visitor, 0, &l.entities);
+        let after = l.village_view(visitor, 0, &l.resident_views());
         assert!(after.orders_for(id).and_then(|o| o.request(hand)).is_none());
         l.set_world_time(5600);
         for _ in 0..21 {

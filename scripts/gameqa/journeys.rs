@@ -3,7 +3,7 @@
 use rustcraft_survival::{
     Slot, Stack,
     alchemy::Effect,
-    life::{Aim, Body, Command, Creature, Explorer, Feedback, Life, Outcome, Station},
+    life::{Aim, Body, Command, Creature, Explorer, Feedback, Form, Life, Outcome, Station},
     orchard::{BAKED_POTATO, POTATO},
     placement,
 };
@@ -389,7 +389,12 @@ fn cowherd_to_milk_cure() {
         g.wait(checkpoint - 1);
         g.reload();
         g.wait(49 - checkpoint);
-        assert_eq!(g.life.courting_animals(&g.life.entities).len(), 2);
+        assert_eq!(
+            g.life
+                .courting_animals(&g.life.visible(g.player.feet))
+                .len(),
+            2
+        );
         assert!(
             !g.life
                 .entities
@@ -416,7 +421,11 @@ fn cowherd_to_milk_cure() {
             family.as_slice(),
             [(false, _, 10), (false, _, 10), (true, _, 10)]
         ));
-        assert!(g.life.courting_animals(&g.life.entities).is_empty());
+        assert!(
+            g.life
+                .courting_animals(&g.life.visible(g.player.feet))
+                .is_empty()
+        );
         assert_eq!(g.actor.journal.used[&WHEAT], 2);
         g.inventory(&[stack(WHEAT, 1), stack(MILK, 1), stack(EYE, 1)]);
 
@@ -446,6 +455,6 @@ fn cowherd_to_milk_cure() {
         assert_eq!(herd(&g.life), family);
     }
 }
-mod raid_diet;
 mod fishing_gear;
+mod raid_diet;
 mod sip;

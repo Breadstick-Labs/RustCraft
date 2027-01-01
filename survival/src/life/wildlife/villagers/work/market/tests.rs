@@ -124,7 +124,7 @@ fn two_distinct_per_level_all_listings_and_six_fixed_doses() {
 }
 
 fn quote(life: &Life, slot: usize, hand: Option<Stack>) -> MarketOffer {
-    life.village_view(AIM.feet, 0, &life.entities)
+    life.village_view(AIM.feet, 0, &life.resident_views())
         .market_offer(&life.entities[0], slot, hand)
         .unwrap()
 }
@@ -269,14 +269,14 @@ fn legacy_and_invalid_stock_do_not_create_usable_offers() {
     old["produce"] = vec![17u8; 14].into();
     assert!(serde_json::from_value::<Career>(old).is_err());
 
-    let mut view = life.village_view(AIM.feet, 0, &life.entities);
+    let mut view = life.village_view(AIM.feet, 0, &life.resident_views());
     let decoded: recovery::VillageView =
         serde_json::from_slice(&serde_json::to_vec(&view).unwrap()).unwrap();
     assert_eq!(view, decoded);
     assert!(view.valid());
     let row = view.farmers[0];
-    assert!(row.valid(&life.entities));
-    let mut peer = life.entities[0].clone();
+    assert!(row.valid(&life.resident_views()));
+    let mut peer = life.entities[0].as_view();
     peer.body = Body::Young(Creature::Villager);
     assert!(!row.valid(&[peer]));
     for invalid in [
@@ -300,7 +300,7 @@ fn promotion_cannot_replace_another_customers_pending_sale() {
     let (mut w, life) = stall(7, 65);
     let mut life: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
     let pay = stack(EMERALD, 3);
-    let view = life.village_view(AIM.feet, 0, &life.entities);
+    let view = life.village_view(AIM.feet, 0, &life.resident_views());
     let sale = |slot| view.market_offer(&life.entities[0], slot, Some(pay));
     let pie = sale(0).unwrap();
     assert_eq!((pie.goods.id, pie.cost), (720, Stack::one(EMERALD)));

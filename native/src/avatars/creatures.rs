@@ -4,7 +4,7 @@ use rustcraft_survival::{
     Stack,
     fish::{Fish, PRESETS, Pattern},
     life::{
-        ArmorMaterial, Body, Creature, Entity, MobSignal, Point, ShulkerShell, Weapon,
+        ActorView, ArmorMaterial, Body, Creature, MobSignal, Point, Weapon,
         horses::{Appearance, Armor, Coat, Tack},
     },
     trim::{Trim, worn_piece},
@@ -181,7 +181,7 @@ impl CreatureModel {
 
     /// The patient view predates per-entity equipment. It takes priority
     /// per slot, so no actor ever adds more than five auxiliary meshes.
-    pub fn loadout(entity: &Entity, legacy: [u16; 5]) -> [Option<Self>; 5] {
+    pub fn loadout(entity: &ActorView, legacy: [u16; 5]) -> [Option<Self>; 5] {
         let (Body::Creature(kind) | Body::Young(kind)) = entity.body else {
             return [None; 5];
         };
@@ -246,7 +246,7 @@ impl CreatureModel {
 
     /// Decorate only the armor layers selected for this actor. Each
     /// material is a separate cache key, never another per-actor draw.
-    pub fn dressed(entity: &Entity, legacy: [u16; 5], trims: [u16; 4]) -> [Option<Self>; 5] {
+    pub fn dressed(entity: &ActorView, legacy: [u16; 5], trims: [u16; 4]) -> [Option<Self>; 5] {
         let mut layers = Self::loadout(entity, legacy);
         for (i, word) in trims.into_iter().enumerate() {
             let (base, Some(style)) = worn_piece(word) else {
@@ -264,7 +264,7 @@ impl CreatureModel {
         layers
     }
 
-    pub fn of(entity: &Entity) -> Option<Self> {
+    pub fn of(entity: &ActorView) -> Option<Self> {
         // Voice, owner and transient attention never multiply cached meshes.
         // Only the angry wolf swaps its eye patch. Keep this bit local
         // to the mesh, separate from the living animal's voice bits.
@@ -276,7 +276,7 @@ impl CreatureModel {
             let young = matches!(entity.body, Body::Young(_));
             return Some(Self::Companion {
                 kind,
-                coat: kind.appearance(entity.fleece, young) & 15 | snarl,
+                coat: entity.form.coat() | snarl,
                 young,
                 seated: entity.seated(),
                 dye: entity.collar_dye().unwrap_or(1),
@@ -293,29 +293,63 @@ impl CreatureModel {
                 n => Self::Adult(kind, n),
             });
         }
-        let fleece = |kind| match kind {
+        // Compact keys are private to the geometry cache. Audio, rules and
+        // checkpoints consume the typed form, never these palette offsets.
+        let appearance = |kind: Creature| {
+            let young = matches!(entity.body, Body::Young(_));
+            let coat = entity.form.coat();
+            let skin = if usize::from(coat) < kind.coats_at(young).len() {
+                coat
+            } else {
+                0
+            };
+            match entity.form {
+                rustcraft_survival::life::Form::Sulfur(material) if !young => 16 | material as u8,
+                rustcraft_survival::life::Form::Copper { carrying: true, .. } if !young => {
+                    16 | skin
+                }
+                _ if entity.bonded() && kind.bondable_at(young) => 16 | skin,
+                _ => skin,
+            }
+        };
+        let mesh_key = |kind| match kind {
             Creature::WanderingTrader => {
                 u8::from(matches!(entity.mob_signal(), MobSignal::Drink(_)))
             }
-            Creature::Horse if Coat::from_code(entity.fleece).is_some() => entity.fleece,
-            k if k.fish() => entity.fleece,
-            Creature::Sheep if entity.rainbow_wool_tick().is_some() => 32 | (entity.fleece & 16),
-            Creature::Sheep => entity.fleece & 31,
+            Creature::Horse => entity.form.horse().map_or(0, Coat::code),
+            k if k.fish() => entity.form.fish_colors(),
+            Creature::Sheep => {
+                (if entity.rainbow_wool_tick().is_some() {
+                    32
+                } else {
+                    entity.form.coat()
+                }) | (u8::from(entity.form.shorn()) << 4)
+            }
             Creature::Illusioner => u8::from(entity.weapon() != Weapon::Bow),
-            Creature::Shulker => ShulkerShell::decode(entity.fleece).encode(),
+            Creature::Shulker => entity.form.shell().encode(),
             // Voice and bonding metadata never create extra mesh keys.
-            Creature::Pig => match entity.fleece & 15 {
+            Creature::Pig => match entity.form.coat() {
                 coat @ 0..=2 => coat,
                 _ => 0,
             },
-            Creature::Fox if entity.fox_find().is_some() => {
-                Creature::Fox.appearance(entity.fleece, false) | (entity.fleece & 0xe0)
+            Creature::Fox => {
+                let find = entity
+                    .fox_find()
+                    .and_then(|item| Stack::FOX_FINDS.iter().position(|&id| id == item))
+                    .map_or(0, |i| i as u8 + 1);
+                appearance(Creature::Fox) | (find << 5)
             }
-            Creature::Enderman if entity.enderman_block().is_some() => entity.fleece,
-            Creature::Goat => entity.fleece & 3,
-            Creature::Bee | Creature::IronGolem => entity.fleece & 7,
-            Creature::Frog if matches!(entity.body, Body::Creature(_)) && entity.fleece <= 2 => {
-                entity.fleece
+            Creature::Enderman if entity.enderman_block().is_some() => entity.form.block_slot(),
+            Creature::Goat => entity.form.horns() as u8,
+            Creature::Bee => {
+                let bee = entity.form.bee();
+                u8::from(bee.nectar) | (u8::from(bee.angry) << 1) | (u8::from(bee.spent) << 2)
+            }
+            Creature::IronGolem => entity.iron_cracks() | (u8::from(entity.offering_flower()) << 2),
+            Creature::Frog
+                if matches!(entity.body, Body::Creature(_)) && entity.form.coat() <= 2 =>
+            {
+                entity.form.coat()
             }
             Creature::Pigman
                 if matches!(entity.body, Body::Young(_)) && entity.kit.keeping_gold() =>
@@ -338,21 +372,23 @@ impl CreatureModel {
             }
             k if Self::archer(k) => {
                 // The bow and the Bogged's cap are independent mesh choices.
-                let shorn = k == Creature::Bogged && entity.fleece & 15 == 1;
+                let shorn = k == Creature::Bogged && entity.form.coat() == 1;
                 u8::from(entity.weapon() != Weapon::Bow) | (u8::from(shorn) << 1)
             }
             Creature::Zombie => entity.zombie_villager().map_or(0, |look| look.code()),
             Creature::Villager => entity.villager().expect("villager body").code(),
             k if k.bondable() || !k.coats().is_empty() || k == Creature::SulfurCube => {
-                k.appearance(entity.fleece, matches!(entity.body, Body::Young(_))) | snarl
+                appearance(k) | snarl
             }
             _ => 0,
         };
         Some(match entity.body {
-            Body::Creature(kind) => Self::Adult(kind, fleece(kind)),
-            Body::Young(kind) => Self::Young(kind, fleece(kind)),
-            Body::SaddledPig => Self::SaddledPig(fleece(Creature::Pig)),
-            Body::ChargedCreeper => Self::ChargedCreeper,
+            Body::Creature(Creature::Pig) if entity.saddled() => {
+                Self::SaddledPig(mesh_key(Creature::Pig))
+            }
+            Body::Creature(Creature::Creeper) if entity.powered() => Self::ChargedCreeper,
+            Body::Creature(kind) => Self::Adult(kind, mesh_key(kind)),
+            Body::Young(kind) => Self::Young(kind, mesh_key(kind)),
             _ => return None,
         })
     }
@@ -465,13 +501,13 @@ impl CreatureModel {
         };
         let start = vertices.len();
         match kind {
-            Allay | Armadillo | Axolotl | Bat | Camel | CamelHusk | Cat | CopperGolem
-            | Creaking | Dolphin | Donkey | ElderGuardian | Endermite | Evoker | Fox | Giant
-            | Goat | Guardian | Hoglin | Illusioner | IronGolem | Llama | Mule | Nautilus
-            | Ocelot | Panda | Parrot | Phantom | Piglin | PiglinBrute | Pillager | PolarBear
-            | Rabbit | Ravager | SkeletonHorse | Strider | SulfurCube | TraderLlama | Vex
-            | Vindicator | WanderingTrader | Warden | Witch | Wither | Zoglin | ZombieHorse
-            | ZombieNautilus => {
+            Allay | Armadillo | Axolotl | Bat | LanternMoth | Camel | CamelHusk | Cat
+            | CopperGolem | Creaking | Dolphin | Donkey | ElderGuardian | Endermite | Evoker
+            | Fox | Giant | Goat | Guardian | Hoglin | Illusioner | IronGolem | Llama | Mule
+            | Nautilus | Ocelot | Panda | Parrot | Phantom | Piglin | PiglinBrute | Pillager
+            | PolarBear | Rabbit | Ravager | SkeletonHorse | Strider | SulfurCube | TraderLlama
+            | Vex | Vindicator | WanderingTrader | Warden | Witch | Wither | Zoglin
+            | ZombieHorse | ZombieNautilus => {
                 return super::bestiary::draw(vertices, at, kind, fleece, young, ornate, collar);
             }
             HappyGhast | Frog | Turtle | Sniffer => {
@@ -545,11 +581,10 @@ impl CreatureModel {
 #[test]
 fn trial_creatures_have_distinct_shapes_and_colors_in_both_styles() {
     use Creature::*;
-    use rustcraft_survival::life::Life;
 
     for ornate in [false, true] {
         let mesh = |body| {
-            let mut life = Life::default();
+            let mut life = crate::avatars::Cast::default();
             life.entity([0.; 3], body, 20);
             let mut vertices = vec![];
             CreatureModel::of(&life.entities[0])
@@ -588,11 +623,11 @@ fn trial_creatures_have_distinct_shapes_and_colors_in_both_styles() {
 #[test]
 fn converted_ingot_stays_in_the_juvenile_main_hand_in_both_styles() {
     use glam::Vec3;
-    use rustcraft_survival::life::{Life, MobKit};
-    let mut life = Life::default();
+    use rustcraft_survival::life::MobKit;
+    let mut life = crate::avatars::Cast::default();
     life.entity([2., 1., 3.], Body::Young(Creature::Pigman), 20);
     let e = &mut life.entities[0];
-    let mesh = |entity: &Entity, ornate| {
+    let mesh = |entity: &ActorView, ornate| {
         let mut out = Vec::new();
         CreatureModel::of(entity)
             .unwrap()
@@ -638,7 +673,7 @@ fn converted_ingot_stays_in_the_juvenile_main_hand_in_both_styles() {
 #[test]
 fn piglin_barter_keeps_each_ingot_on_its_own_hand_in_both_styles() {
     use glam::Vec3;
-    use rustcraft_survival::life::{Life, MobKit};
+    use rustcraft_survival::life::MobKit;
 
     fn check_grip(mesh: &[Vertex], young: bool, left: bool, held: bool, expected: bool) {
         let negative = left != held;
@@ -686,7 +721,7 @@ fn piglin_barter_keeps_each_ingot_on_its_own_hand_in_both_styles() {
         assert!(!expected || hand);
     }
 
-    let mut life = Life::default();
+    let mut life = crate::avatars::Cast::default();
     for weapon in [Weapon::Bare, Weapon::Crossbow, Weapon::GoldenSword] {
         let young = weapon == Weapon::Bare;
         let body = if young {
@@ -733,8 +768,7 @@ fn piglin_barter_keeps_each_ingot_on_its_own_hand_in_both_styles() {
 
 #[test]
 fn drowned_shell_uses_the_opposite_arm_during_a_throw_in_both_styles() {
-    use rustcraft_survival::life::Life;
-    let mut life = Life::default();
+    let mut life = crate::avatars::Cast::default();
     life.entity([0.; 3], Body::Creature(Creature::Drowned), 20);
     let mut e = life.entities.pop().unwrap();
     for left in [false, true] {
@@ -745,7 +779,7 @@ fn drowned_shell_uses_the_opposite_arm_during_a_throw_in_both_styles() {
                     .with_left_handed(left)
                     .with_weapon(weapon)
                     .with_shell(true);
-                let draw = |e: &Entity| {
+                let draw = |e: &ActorView| {
                     let mut out = Vec::new();
                     CreatureModel::loadout(e, [0; 5])[0]
                         .unwrap()
@@ -780,7 +814,6 @@ fn drowned_shell_uses_the_opposite_arm_during_a_throw_in_both_styles() {
 fn loadouts_follow_the_hands_in_both_styles_at_every_age() {
     use Creature::*;
     use glam::Vec3;
-    use rustcraft_survival::life::Life;
 
     for kind in [
         Zombie,
@@ -794,7 +827,7 @@ fn loadouts_follow_the_hands_in_both_styles_at_every_age() {
         Parched,
         WitherSkeleton,
     ] {
-        let mut life = Life::default();
+        let mut life = crate::avatars::Cast::default();
         for young in [false, true] {
             let body = if young {
                 Body::Young(kind)
@@ -927,8 +960,7 @@ fn equipment_layers_are_finite_and_material_specific() {
 
 #[test]
 fn carried_tools_preserve_the_offhand_without_revealing_parcel_contents() {
-    use rustcraft_survival::life::Life;
-    let mut life = Life::default();
+    let mut life = crate::avatars::Cast::default();
     life.entity([0.; 3], Body::Creature(Creature::Drowned), 20);
     let mut e = life.entities.pop().unwrap();
     for left in [true, false] {
@@ -960,7 +992,7 @@ fn carried_tools_preserve_the_offhand_without_revealing_parcel_contents() {
 
 #[test]
 fn a_patients_item_id_does_not_hide_the_projected_spear() {
-    let mut life = rustcraft_survival::life::Life::default();
+    let mut life = crate::avatars::Cast::default();
     life.entity([0.; 3], Body::Creature(Creature::Zombie), 20);
     let mut e = life.entities.pop().unwrap();
     for (item, weapon) in (533..=539).zip([
@@ -984,22 +1016,24 @@ fn a_patients_item_id_does_not_hide_the_projected_spear() {
 
 #[test]
 fn fox_finds_follow_the_muzzle_only_on_adults_in_both_styles() {
-    use rustcraft_survival::life::Life;
-    let mut life = Life::default();
+    let mut life = crate::avatars::Cast::default();
     life.entity([0.; 3], Body::Creature(Creature::Fox), 10);
     let mut e = life.entities.pop().unwrap();
     for ornate in [false, true] {
-        for coat in [0, 1, 16, 17] {
+        for (coat, bonded) in [(0, false), (1, false), (0, true), (1, true)] {
             let mut keys = std::collections::HashSet::new();
             let mut empty = 0;
-            for find in 0..=7u8 {
+            for find in std::iter::once(None).chain(Stack::FOX_FINDS.map(Some)) {
                 e.body = Body::Creature(Creature::Fox);
-                e.fleece = coat | (find << 5);
+                e.paint(coat);
+                e = e.with_companion_pose(bonded, false);
+                e.project_fox_find(find.map(Stack::one));
+                assert_eq!(e.fox_find(), find);
                 let model = CreatureModel::of(&e).unwrap();
                 assert!(keys.insert(model));
                 let mut mesh = Vec::new();
                 model.append_with_style(&mut mesh, e.at, ornate);
-                if find == 0 {
+                if find.is_none() {
                     empty = mesh.len();
                 } else {
                     assert!(mesh.len() > empty);
@@ -1007,7 +1041,16 @@ fn fox_finds_follow_the_muzzle_only_on_adults_in_both_styles() {
                 }
                 e.body = Body::Young(Creature::Fox);
                 assert!(e.fox_find().is_none());
-                assert!(CreatureModel::of(&e) == Some(CreatureModel::Young(Creature::Fox, coat)));
+                let mut empty_mouth = e.clone();
+                empty_mouth.body = Body::Creature(Creature::Fox);
+                empty_mouth.project_fox_find(None);
+                empty_mouth.body = Body::Young(Creature::Fox);
+                assert_eq!(e.form.coat(), coat);
+                assert_eq!(e.bonded(), bonded);
+                assert!(
+                    CreatureModel::of(&e).is_some()
+                        && CreatureModel::of(&e) == CreatureModel::of(&empty_mouth)
+                );
             }
         }
     }
@@ -1015,15 +1058,14 @@ fn fox_finds_follow_the_muzzle_only_on_adults_in_both_styles() {
 
 #[test]
 fn trader_drinks_share_the_wrist_but_not_the_mesh_in_both_styles() {
-    use rustcraft_survival::life::Life;
-    let mut life = Life::default();
+    let mut life = crate::avatars::Cast::default();
     life.entity([0.; 3], Body::Creature(Creature::WanderingTrader), 20);
     let e = life.entities.pop().unwrap();
     assert!(CreatureModel::loadout(&e, [0; 5])[0].is_none());
     for ornate in [false, true] {
         for milk in [false, true] {
             let mut sipping = e.clone().with_mob_pose(MobSignal::Drink(12), 0., 0., false);
-            sipping.fleece = u8::from(milk);
+            sipping.set_milk(milk);
             let mut body = Vec::new();
             CreatureModel::of(&sipping)
                 .unwrap()
@@ -1045,7 +1087,7 @@ fn trader_drinks_share_the_wrist_but_not_the_mesh_in_both_styles() {
 #[test]
 fn worn_trim_tracks_the_existing_layer_and_joint_in_both_styles() {
     use rustcraft_survival::{
-        life::{Explorer, Life, Station},
+        life::{Explorer, Station},
         workshop::Kind,
     };
     let mut smith = Explorer::default();
@@ -1054,7 +1096,7 @@ fn worn_trim_tracks_the_existing_layer_and_joint_in_both_styles() {
         smith.pack.grid.slots[..3].copy_from_slice(&[729, piece, 266].map(|x| Some(Stack::one(x))));
         smith.workshop().unwrap().result.worn_appearance()
     });
-    let mut life = Life::default();
+    let mut life = crate::avatars::Cast::default();
     for (body, patient) in [
         (Body::Creature(Creature::Zombie), true),
         (Body::Young(Creature::Zombie), true),
@@ -1069,7 +1111,9 @@ fn worn_trim_tracks_the_existing_layer_and_joint_in_both_styles() {
         assert!(hidden[1..].iter().all(Option::is_none));
         let mut legacy = [0; 5];
         if patient {
-            e.fleece = 2;
+            e.form = rustcraft_survival::life::Form::Infected(
+                rustcraft_survival::life::villagers::Outfit::from_code(2, true),
+            );
             legacy[1..].copy_from_slice(&[725, 726, 727, 728]);
         }
         for i in 0..4 {

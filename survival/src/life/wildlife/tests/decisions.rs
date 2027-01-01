@@ -99,7 +99,7 @@ fn shade_stops_renewal_and_water_quenches_the_single_fire_clock() {
     w.set(x, y, z, Block::Water);
     life.tick(&mut w, &[viewer]);
     assert!(!life.burning.contains_key(&id));
-    assert!(!life.visible(viewer).iter().any(Entity::on_fire));
+    assert!(!life.visible(viewer).iter().any(|e| e.on_fire()));
 }
 
 #[test]
@@ -214,7 +214,7 @@ fn ink_is_a_short_lived_attack_response_independent_of_glow() {
     assert_eq!(life.brains[&id].plan.goal, Goal::Flee);
     let view = |l: &Life| l.visible(viewer).into_iter().find(|e| e.id == id).unwrap();
     assert_eq!(view(&life).ink_age(), Some(1));
-    assert_eq!(mob(&life, id).fleece, 0);
+    assert_eq!(mob(&life, id).form, Form::Natural);
     life = reload(&life);
     ticks(&mut life, &mut w, viewer, 19);
     assert_eq!(view(&life).ink_age(), None);

@@ -122,7 +122,7 @@ impl Life {
                 || (!h.cargo.is_empty() && h.cargo.len() != usize::from(h.capacity(kind)))
                 || h.temper > super::temper_limit(kind)
                 || h.threshold.is_some_and(|t| t >= super::temper_limit(kind))
-                || (kind == Creature::Horse && super::Coat::from_code(e.fleece).is_none())
+                || (kind == Creature::Horse && e.form.horse().is_none())
                 || (kind == Creature::SkeletonHorse && h.tamer.is_none() && h.rider().is_some())
                 || (!kind.inherits_horse_traits() && h.traits != Horse::stock(kind, e.id).traits)
             {
@@ -310,7 +310,7 @@ impl Life {
         } else {
             &mut e.age
         };
-        match h.feed(kind, item, &mut e.health, age, young, ready) {
+        match h.feed(kind, item, &mut e.actor.health, age, young, ready) {
             Feed::Refused => return,
             Feed::Court => {
                 env.cooldown.remove(&id);

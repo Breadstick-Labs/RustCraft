@@ -39,7 +39,7 @@ fn reef_pack_pairs_only_the_selected_adult_trident_and_preserves_the_offhand() {
             assert_eq!(at(&l, j.rider), above(at(&l, j.mount), 0.4375));
             let mount = unique(&l.entities, j.mount).unwrap();
             assert!(matches!(mount.body, Body::Creature(ZombieNautilus)));
-            assert_eq!(mount.fleece, 1);
+            assert_eq!(mount.form.coat(), 1);
             assert_eq!(load(&l).jockeys, [j]);
         }
     }
@@ -70,7 +70,7 @@ fn cave(w: &mut World) -> (Life, Jockey) {
     let [j] = l.jockeys[..] else {
         panic!("missing passenger")
     };
-    assert_eq!(unique(&l.entities, j.mount).unwrap().fleece, 0);
+    assert_eq!(unique(&l.entities, j.mount).unwrap().form.coat(), 0);
     l.rules.spawn_animals = false;
     l.rules.spawn_monsters = false;
     (l, j)
@@ -197,7 +197,7 @@ fn wild_pair_counts_once_until_interaction_and_rejects_invalid_save_fields() {
         if i == 0 {
             bad.entities[0].health = 101;
         } else {
-            bad.entities[1].fleece = 16;
+            bad.entities[1].form = Form::Hanging;
         }
         assert!(!bad.valid_horses());
     }

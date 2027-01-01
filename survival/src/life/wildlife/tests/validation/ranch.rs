@@ -62,7 +62,7 @@ fn each_dye_changes_once_and_one_shear_harvests_its_wool() {
             l.time = tick;
             let sheep = add(&mut l, Sheep, 0, -2);
             // Change away from a different initial color even on white.
-            l.entities[0].fleece = if color == 0 { 14 } else { 0 };
+            l.entities[0].paint(if color == 0 { 14 } else { 0 });
             let dye = Stack {
                 count: 2,
                 ..Stack::dye(meta as u8).unwrap()
@@ -70,7 +70,7 @@ fn each_dye_changes_once_and_one_shear_harvests_its_wool() {
             a.pack.items.belt[0] = Some(dye);
             for cmd in [Use, RepeatUse, Use] {
                 press(&mut l, &mut w, &mut a, &p, cmd);
-                assert_eq!(mob(&l, sheep).fleece, color);
+                assert_eq!(mob(&l, sheep).form.coat(), color);
                 assert_eq!(
                     a.pack.items.belt[0],
                     Some(Stack {
@@ -111,14 +111,27 @@ fn each_dye_changes_once_and_one_shear_harvests_its_wool() {
             );
             assert_eq!(a.journal.used[&dye.id], 1);
             assert_eq!(a.journal.used[&359], 1);
-            assert!(l.environment.shorn.contains(&sheep));
-            assert_eq!(mob(&l, sheep).fleece, color | 16);
+            assert!(
+                l.entities
+                    .iter()
+                    .find(|e| e.id == sheep)
+                    .unwrap()
+                    .form
+                    .shorn()
+            );
+            assert_eq!(
+                mob(&l, sheep).form,
+                Form::Wool {
+                    dye: color,
+                    shorn: true
+                }
+            );
             assert_eq!(w.get(0, Y, -3), Block::FenceGate);
             record(
                 "ranch_dye",
                 format!("{mode:?}/{meta}"),
                 json!({
-                    "item":dye.id,"dye":meta,"fleece":mob(&l,sheep).fleece,"wool":wool[0],
+                    "item":dye.id,"dye":meta,"fleece":mob(&l,sheep).form.coat() | 16,"wool":wool[0],
                     "tool":tool.id,"damage":tool.damage(),"wear":tool.damage()-236,
                     "dye_uses":a.journal.used[&dye.id],"shear_uses":a.journal.used[&359]
                 }),
@@ -304,11 +317,11 @@ fn animal_interactions_cannot_open_a_gate_or_stock_a_device_behind_the_animal() 
                 // Only red dye can change the lamb's white coat here.
                 assert_eq!(a.pack.items.belt[0], None);
                 assert_eq!(a.journal.used[&id], 1);
-                assert_eq!(l.entities[0].fleece, 14);
+                assert_eq!(l.entities[0].form.coat(), 14);
             } else {
                 assert_eq!(a.pack.items.belt[0], tool, "{body:?}, {id}");
                 assert!(a.journal.used.is_empty());
-                assert_eq!(l.entities[0].fleece, 0);
+                assert_eq!(l.entities[0].form.coat(), 0);
             }
             assert!(!w.get(0, Y, -3).is_open_gate());
             w.set(0, Y, -3, Block::Air);
@@ -368,13 +381,24 @@ fn either_saved_shorn_marker_blocks_new_wool_until_a_complete_graze() {
             let mut l = empty.clone();
             w.set(0, Y - 1, -2, Block::Grass);
             let id = add(&mut l, Sheep, 0, -2);
-            l.entities[0].fleece = if flag { 30 } else { 14 };
+            let mut old = serde_json::to_value(&l).unwrap();
+            old["entities"][0].as_object_mut().unwrap().remove("form");
+            old["entities"][0]["fleece"] = serde_json::json!(if flag { 30 } else { 14 });
             if recorded {
-                l.environment.shorn.insert(id);
+                old["environment"]["shorn"] = serde_json::json!([id]);
             }
+            l = serde_json::from_value(old).unwrap();
+            l.prepare_wool(true).unwrap();
+            assert!(l.environment.legacy_shorn.is_empty());
             l = reload(&l);
             let (mut a, p) = farmer(Survival);
-            assert_eq!(l.visible(p.feet)[0].fleece, 30);
+            assert_eq!(
+                l.visible(p.feet)[0].form,
+                Form::Wool {
+                    dye: 14,
+                    shorn: true
+                }
+            );
             let last = Some(Stack {
                 meta: 237,
                 ..Stack::one(359)
@@ -406,8 +430,11 @@ fn either_saved_shorn_marker_blocks_new_wool_until_a_complete_graze() {
                 l.tick(&mut w, &[point(9, 0)]);
             }
             assert_eq!(
-                l.visible(p.feet)[0].fleece,
-                if interrupted { 30 } else { 14 }
+                l.visible(p.feet)[0].form,
+                Form::Wool {
+                    dye: 14,
+                    shorn: interrupted
+                }
             );
             press(&mut l, &mut w, &mut a, &p, Use);
             assert_eq!(a.pack.items.belt[0], if interrupted { last } else { None });

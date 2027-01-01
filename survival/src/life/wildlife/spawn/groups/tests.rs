@@ -29,7 +29,7 @@ fn clay_pool_accepts_a_wild_axolotl_without_a_second_layer_of_water() {
     assert!(
         life.entities
             .iter()
-            .any(|e| matches!(e.body, Body::Creature(Axolotl)) && e.fleece < 4)
+            .any(|e| matches!(e.body, Body::Creature(Axolotl)) && e.form.coat() < 4)
     );
     for depth in [1, 2, 4, 5] {
         for h in 1..=5 {
@@ -183,20 +183,20 @@ fn substrates_and_altitude_are_specific_to_each_species() {
 fn voice_choices_are_independent_of_climate_and_breeding_only_variants_stay_rare() {
     for kind in [Cow, Pig, Chicken, Frog, Wolf, Goat, Axolotl, Rabbit, Parrot] {
         let mut life = Life::default();
-        life.spawn_with_fleece([0.; 3], kind, 0, Plains);
+        life.spawn_regional([0.; 3], kind, 0, Plains);
         let e = &mut life.entities[0];
         let mut voices = std::collections::BTreeSet::new();
         for draw in 0..500 {
             regional::paint(e, kind, SnowyTaiga, draw);
-            let cold = e.fleece;
+            let cold = e.form;
             regional::paint(e, kind, Jungle, draw);
-            assert_eq!(cold >> 5, e.fleece >> 5);
-            voices.insert(kind.voice(e.fleece));
-            let coat = e.fleece & 15;
+            assert_eq!(cold.voice(), e.form.voice());
+            voices.insert(e.form.voice());
+            let coat = e.form.coat();
             match kind {
-                Cow | Pig | Chicken | Frog => assert_eq!((cold & 15, coat), (2, 1)),
-                Wolf => assert_eq!((cold & 15, coat), (1, 4)),
-                Rabbit => assert!(matches!(cold & 15, 1 | 3) && matches!(coat, 0 | 2 | 5)),
+                Cow | Pig | Chicken | Frog => assert_eq!((cold.coat(), coat), (2, 1)),
+                Wolf => assert_eq!((cold.coat(), coat), (1, 4)),
+                Rabbit => assert!(matches!(cold.coat(), 1 | 3) && matches!(coat, 0 | 2 | 5)),
                 Axolotl => assert!(coat < 4),
                 Parrot => assert!(coat < 5),
                 Goat => assert!(coat <= 2),
@@ -218,7 +218,7 @@ fn natural_loadout_rolls_once_and_survives_a_checkpoint() {
         life.admit_natural(&w, [seed as f32 * 3., 52., 0.], Drowned, seed);
     }
     assert!(life.entities.iter().any(|e| e.weapon() == Weapon::Trident));
-    assert!(life.entities.iter().any(Entity::carries_shell));
+    assert!(life.entities.iter().any(|e| e.carries_shell()));
     assert!(
         life.entities
             .iter()
@@ -430,9 +430,9 @@ fn a_wild_axolotl_pack_shares_two_common_coat_draws_and_grows_the_later_members(
             assert_eq!(e.age, 0);
             assert_eq!(matches!(e.body, Body::Young(Axolotl)), i >= 2, "slot {i}");
             young += usize::from(i >= 2);
-            assert!(e.fleece < 4);
-            palette.insert(e.fleece);
-            coats[e.fleece as usize] = true;
+            assert!(e.form.coat() < 4);
+            palette.insert(e.form.coat());
+            coats[e.form.coat() as usize] = true;
         }
         assert!(palette.len() <= 2);
     }

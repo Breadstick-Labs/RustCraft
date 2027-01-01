@@ -280,8 +280,9 @@ impl Life {
         }
         self.throw_item(at, direction, stack.id, owner);
         if stack.id == 344 {
-            // The saved and replicated appearance byte defaults to a regular egg.
-            self.entities.last_mut().unwrap().fleece = stack.meta as u8;
+            self.entities.last_mut().unwrap().form = Form::Egg {
+                color: stack.meta as u8,
+            };
         }
         true
     }
@@ -434,14 +435,19 @@ impl Life {
     }
     // A ticket alone is insufficient. The body must agree with the saved
     // seat, so a stale saddle cannot grant control of a converted animal.
-    pub(super) fn pig_mount(&self, id: u64, owner: u64) -> Option<&Entity> {
-        let e = self.entities.iter().find(|e| e.id == id && e.health > 0)?;
+    pub(super) fn pig_rider(&self, e: &Entity) -> Option<u64> {
         let &(rider, last) = match e.body {
-            Body::Creature(Creature::Pig) => self.saddles.get(&id)?.as_ref()?,
-            Body::Creature(Creature::Pigman) => self.pigman_riders.get(&id)?,
+            Body::Creature(Creature::Pig) => self.saddles.get(&e.id)?.as_ref()?,
+            Body::Creature(Creature::Pigman) => self.pigman_riders.get(&e.id)?,
             _ => return None,
         };
-        (owner == rider && self.time.checked_sub(last)? <= 5).then_some(e)
+        (e.health > 0 && self.time.checked_sub(last)? <= 5).then_some(rider)
+    }
+
+    pub(super) fn pig_mount(&self, id: u64, owner: u64) -> Option<&Entity> {
+        self.entities
+            .iter()
+            .find(|e| e.id == id && self.pig_rider(e) == Some(owner))
     }
 
     pub(super) fn check_pig_ride(&self, a: &mut Explorer) {
@@ -1146,9 +1152,8 @@ impl Life {
             if matches!(block.launch_id(), 4318 | 4319) {
                 self.relics.forget(p);
             }
-            if block.configured_spawner() {
-                self.spawner_ticks.remove(&p);
-                self.recovery.cages.remove(&p);
+            if matches!(block.launch_id(), 52 | 4318) {
+                self.cages.remove(&p);
             }
             if super::storage::has_station_data(block) {
                 self.reconcile_cell(w, p);
@@ -1432,7 +1437,7 @@ impl Life {
                     let hit = cart_ignition::Hit::arrow(
                         view,
                         velocity,
-                        projectile.fleece != 0,
+                        projectile.form.fire_ticks() != 0,
                         arrow_damage,
                     );
                     cart_hits.push((start, dest, hit));
@@ -1659,7 +1664,7 @@ impl Life {
             impacts.push((
                 projectile.id,
                 item,
-                projectile.fleece,
+                projectile.form,
                 projectile.age,
                 start,
                 dest,
@@ -1706,7 +1711,7 @@ impl Life {
         for (
             id,
             item,
-            appearance,
+            payload,
             age,
             start,
             dest,
@@ -1839,7 +1844,7 @@ impl Life {
                                 .get(&e.id)
                                 .map_or(1., |h| h.tack.knockback_scale());
                             let to = std::array::from_fn(|i| e.at[i] + scale * contact.push[i]);
-                            e.knockback(w, to, damage >= e.health);
+                            e.actor.knockback(w, to, damage >= e.actor.health);
                         } else if item == 262 && landed && (fresh || punch > 0.) {
                             let (dx, dz) = (dest[0] - start[0], dest[2] - start[2]);
                             let resistance = self
@@ -1859,7 +1864,7 @@ impl Life {
                         }
                         if item == 262
                             && landed
-                            && appearance > 0
+                            && payload.fire_ticks() > 0
                             && !kind.fireproof()
                             && !self.tridents.contains_key(&id)
                         {
@@ -2019,7 +2024,7 @@ impl Life {
                 self.alchemy.bottles.remove(&id);
             }
             if (hit || blocked) && item == 344 {
-                self.hatch_egg(w, id, appearance, start, dest);
+                self.hatch_egg(w, id, payload.egg_color(), start, dest);
             }
         }
     }
@@ -2204,9 +2209,9 @@ impl Life {
                     | Body::Shot {
                         velocity,
                         kind: ShotKind::Fireball | ShotKind::WindCharge,
-                    } = &mut e.body
+                    } = &mut e.actor.body
                 {
-                    let delta: Point = std::array::from_fn(|i| e.at[i] - eye[i]);
+                    let delta: Point = std::array::from_fn(|i| e.actor.at[i] - eye[i]);
                     let t: f32 = delta.iter().zip(aim.direction).map(|(d, v)| d * v).sum();
                     if (0.0..reach).contains(&t)
                         && (0..3)
@@ -2217,15 +2222,17 @@ impl Life {
                         if fireball {
                             if self
                                 .arrow_flights
-                                .get_mut(&e.id)
-                                .is_some_and(|flight| flight.return_fireball(w, eye, e.at, a.owner))
+                                .get_mut(&e.actor.id)
+                                .is_some_and(|flight| {
+                                    flight.return_fireball(w, eye, e.actor.at, a.owner)
+                                })
                             {
                                 *velocity = aim.direction;
                                 return true;
                             }
                             continue;
                         }
-                        if let Some(flight) = self.arrow_flights.get_mut(&e.id) {
+                        if let Some(flight) = self.arrow_flights.get_mut(&e.actor.id) {
                             flight.deflected = Some(a.owner);
                             flight.bounced = None;
                             flight.shell = None;
@@ -2236,8 +2243,9 @@ impl Life {
                             return true;
                         }
                         *velocity = aim.direction.map(|d| d * 1.1);
-                        e.at = std::array::from_fn(|i| e.at[i] + aim.direction[i] * 0.6);
-                        self.throwers.insert(e.id, a.owner);
+                        e.actor.at =
+                            std::array::from_fn(|i| e.actor.at[i] + aim.direction[i] * 0.6);
+                        self.throwers.insert(e.actor.id, a.owner);
                         return true;
                     }
                 }

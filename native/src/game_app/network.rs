@@ -61,6 +61,7 @@ pub(super) struct RemoteView {
     pub fish: rustcraft_survival::life::schools::FishView,
     pub elixirs: rustcraft_survival::life::ElixirView,
     pub horses: rustcraft_survival::life::horses::HorseView,
+    pub cages: Vec<rustcraft_survival::life::CageView>,
     pub village: rustcraft_survival::life::recovery::VillageView,
     pub light: Option<[i32; 3]>,
 }
@@ -719,14 +720,15 @@ impl Desktop {
             }
             self.remote.courting = frame.courting;
             self.remote.leads = frame.leads;
+            self.remote.cages = frame.cages;
             self.remote.village = frame.village;
             self.remote.fish = frame.fish;
             self.remote.horses = frame.horses;
             if newest {
                 self.wildlife_sounds(&frame.entities);
             }
-            self.life.entities = frame.entities;
-            self.upload_actors(&peers, &self.life.entities);
+            self.subjects = frame.entities;
+            self.upload_actors(&peers, &self.subjects);
         }
     }
 

@@ -20,7 +20,7 @@ fn check_grazing_after_restart(mob_griefing: bool) {
             };
             g.life.entity([8.5, 116., 6.5], body, 8);
             let id = g.life.entities[0].id;
-            g.life.entities[0].fleece = 11;
+            g.life.entities[0].paint(11);
             if !young {
                 g.actor.pack.items.belt[0] = stack(359, 1);
                 g.player.pitch = -0.4;
@@ -43,7 +43,13 @@ fn check_grazing_after_restart(mob_griefing: bool) {
                 };
                 assert_eq!(g.world.get(8, 116, 6), expected, "{plant:?} young={young}");
                 let sheep = g.life.entities.iter().find(|e| e.id == id).unwrap();
-                assert_eq!(sheep.fleece, if young || ate { 11 } else { 11 | 16 });
+                assert_eq!(
+                    sheep.form,
+                    Form::Wool {
+                        dye: 11,
+                        shorn: !(young || ate)
+                    }
+                );
                 let age = serde_json::to_value(sheep).unwrap()["age"]
                     .as_u64()
                     .unwrap();

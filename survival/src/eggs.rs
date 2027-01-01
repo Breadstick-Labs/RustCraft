@@ -3,261 +3,210 @@
 use crate::life::Creature;
 use rustcraft_voxel::Block;
 
+/// Egg identity belongs to a species definition. The Creative order is
+/// independent of the wire ID and saved key. Two extra items denote forms.
 #[derive(Clone, Copy, Debug)]
+pub enum Access {
+    None,
+    Creative(u16, usize),
+    Command(u16),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Egg {
     pub meta: u16,
     pub kind: Creature,
     pub name: &'static str,
-    pub spawner: Block,
+    /// Only a preset from terrain has a selector. Player eggs are portable.
+    pub preset: Option<Block>,
 }
 
 impl Egg {
-    /// Additional species share the base pig cage. Their saved egg number
-    /// distinguishes them from a plain pig without adding voxel states.
-    pub fn shared_cage(self) -> bool {
-        self.spawner == Block::PigSpawner && self.kind != Creature::Pig
-    }
-
-    /// A tadpole has its own item and spawner identity until it grows into a frog.
     pub const fn tadpole(self) -> bool {
-        self.meta == 172
+        self.meta == TADPOLE.meta
     }
-
     pub const fn infected(self) -> bool {
-        self.meta == 27
+        self.meta == ZOMBIE_VILLAGER.meta
+    }
+    pub fn chamber(self) -> bool {
+        self.preset.is_some_and(Block::trial_spawner)
     }
 }
 
-const fn egg(meta: u16, kind: Creature, name: &'static str, spawner: Block) -> Egg {
-    Egg {
-        meta,
-        kind,
-        name,
-        spawner,
+impl Creature {
+    pub const fn egg(self) -> Option<Egg> {
+        let entry = self.species();
+        let meta = match entry.egg {
+            Access::None => return None,
+            Access::Creative(meta, _) | Access::Command(meta) => meta,
+        };
+        Some(Egg {
+            meta,
+            kind: self,
+            name: entry.name,
+            preset: None,
+        })
     }
 }
 
-/// Use a named default even if the selection order changes.
-pub const DEFAULT: Egg = egg(90, Creature::Pig, "Pig", Block::PigSpawner);
-
-/// Entries available through the Creative inventory and pick action.
-pub const EGGS: &[Egg] = &[
-    DEFAULT,
-    egg(91, Creature::Sheep, "Sheep", Block::SheepSpawner),
-    egg(92, Creature::Cow, "Cow", Block::CowSpawner),
-    egg(93, Creature::Chicken, "Chicken", Block::ChickenSpawner),
-    egg(
-        96,
-        Creature::Mooshroom,
-        "Mooshroom",
-        Block::MooshroomSpawner,
-    ),
-    egg(95, Creature::Wolf, "Wolf", Block::WolfSpawner),
-    egg(94, Creature::Squid, "Squid", Block::SquidSpawner),
-    egg(
-        97,
-        Creature::SnowGolem,
-        "Snow Golem",
-        Block::SnowGolemSpawner,
-    ),
-    egg(120, Creature::Villager, "Villager", Block::VillagerSpawner),
-    egg(54, Creature::Zombie, "Zombie", Block::ZombieSpawner),
-    egg(51, Creature::Skeleton, "Skeleton", Block::SkeletonSpawner),
-    egg(50, Creature::Creeper, "Creeper", Block::CreeperSpawner),
-    egg(52, Creature::Spider, "Spider", Block::SpiderSpawner),
-    egg(
-        59,
-        Creature::CaveSpider,
-        "Cave Spider",
-        Block::CaveSpiderSpawner,
-    ),
-    egg(
-        60,
-        Creature::Silverfish,
-        "Silverfish",
-        Block::SilverfishSpawner,
-    ),
-    egg(55, Creature::Slime, "Slime", Block::SlimeSpawner),
-    egg(58, Creature::Enderman, "Enderman", Block::EndermanSpawner),
-    egg(61, Creature::Blaze, "Blaze", Block::BlazeSpawner),
-    egg(56, Creature::Ghast, "Ghast", Block::GhastSpawner),
-    egg(
-        57,
-        Creature::Pigman,
-        "Zombified Piglin",
-        Block::PigmanSpawner,
-    ),
-    egg(
-        62,
-        Creature::MagmaCube,
-        "Magma Cube",
-        Block::MagmaCubeSpawner,
-    ),
-    egg(
-        27,
-        Creature::Zombie,
-        "Zombie Villager",
-        Block::ZombieSpawner,
-    ),
-    egg(100, Creature::Horse, "Horse", Block::CowSpawner),
-    egg(
-        121,
-        Creature::TropicalFish,
-        "Tropical Fish",
-        Block::SquidSpawner,
-    ),
-    egg(122, Creature::Cod, "Cod", Block::SquidSpawner),
-    egg(123, Creature::Salmon, "Salmon", Block::SquidSpawner),
-    egg(124, Creature::Pufferfish, "Pufferfish", Block::SquidSpawner),
-    egg(125, Creature::GlowSquid, "Glow Squid", Block::SquidSpawner),
-    egg(127, Creature::Bee, "Bee", Block::BeeSpawner),
-    egg(132, Creature::Armadillo, "Armadillo", Block::PigSpawner),
-    egg(133, Creature::Ocelot, "Ocelot", Block::PigSpawner),
-    egg(134, Creature::PolarBear, "Polar Bear", Block::PigSpawner),
-    egg(135, Creature::Rabbit, "Rabbit", Block::PigSpawner),
-    egg(136, Creature::Cat, "Cat", Block::PigSpawner),
-    egg(137, Creature::Parrot, "Parrot", Block::PigSpawner),
-    egg(138, Creature::Goat, "Goat", Block::PigSpawner),
-    egg(139, Creature::Bat, "Bat", Block::PigSpawner),
-    egg(140, Creature::Fox, "Fox", Block::PigSpawner),
-    egg(141, Creature::Panda, "Panda", Block::PigSpawner),
-    egg(142, Creature::Piglin, "Piglin", Block::PigSpawner),
-    egg(
-        143,
-        Creature::PiglinBrute,
-        "Piglin Brute",
-        Block::PigSpawner,
-    ),
-    egg(144, Creature::Hoglin, "Hoglin", Block::PigSpawner),
-    egg(145, Creature::Zoglin, "Zoglin", Block::PigSpawner),
-    egg(
-        146,
-        Creature::WitherSkeleton,
-        "Wither Skeleton",
-        Block::PigSpawner,
-    ),
-    egg(147, Creature::Strider, "Strider", Block::PigSpawner),
-    egg(148, Creature::Husk, "Husk", Block::PigSpawner),
-    egg(149, Creature::Stray, "Stray", Block::PigSpawner),
-    egg(150, Creature::Bogged, "Bogged", Block::PigSpawner),
-    egg(151, Creature::Parched, "Parched", Block::PigSpawner),
-    egg(152, Creature::Frostbite, "Frostbite", Block::PigSpawner),
-    egg(153, Creature::Drowned, "Drowned", Block::PigSpawner),
-    egg(154, Creature::Phantom, "Phantom", Block::PigSpawner),
-    egg(155, Creature::Pillager, "Pillager", Block::PigSpawner),
-    egg(156, Creature::Vindicator, "Vindicator", Block::PigSpawner),
-    egg(157, Creature::Evoker, "Evoker", Block::PigSpawner),
-    egg(158, Creature::Ravager, "Ravager", Block::PigSpawner),
-    egg(159, Creature::Witch, "Witch", Block::PigSpawner),
-    egg(160, Creature::Vex, "Vex", Block::PigSpawner),
-    egg(161, Creature::Breeze, "Breeze", Block::PigSpawner),
-    egg(
-        162,
-        Creature::CopperGolem,
-        "Copper Golem",
-        Block::PigSpawner,
-    ),
-    egg(163, Creature::IronGolem, "Iron Golem", Block::PigSpawner),
-    egg(164, Creature::Creaking, "Creaking", Block::PigSpawner),
-    egg(165, Creature::SulfurCube, "Sulfur Cube", Block::PigSpawner),
-    egg(166, Creature::Allay, "Allay", Block::PigSpawner),
-    egg(167, Creature::Sniffer, "Sniffer", Block::PigSpawner),
-    egg(168, Creature::Warden, "Warden", Block::PigSpawner),
-    egg(169, Creature::Endermite, "Endermite", Block::PigSpawner),
-    egg(170, Creature::Shulker, "Shulker", Block::PigSpawner),
-    egg(171, Creature::Frog, "Frog", Block::PigSpawner),
-    egg(172, Creature::Frog, "Tadpole", Block::PigSpawner),
-    egg(173, Creature::Turtle, "Turtle", Block::PigSpawner),
-    egg(174, Creature::Axolotl, "Axolotl", Block::PigSpawner),
-    egg(175, Creature::Dolphin, "Dolphin", Block::PigSpawner),
-    egg(176, Creature::Nautilus, "Nautilus", Block::PigSpawner),
-    egg(
-        177,
-        Creature::ZombieNautilus,
-        "Zombie Nautilus",
-        Block::PigSpawner,
-    ),
-    egg(178, Creature::Guardian, "Guardian", Block::PigSpawner),
-    egg(
-        179,
-        Creature::ElderGuardian,
-        "Elder Guardian",
-        Block::PigSpawner,
-    ),
-    egg(180, Creature::Donkey, "Donkey", Block::PigSpawner),
-    egg(181, Creature::Mule, "Mule", Block::PigSpawner),
-    egg(182, Creature::Llama, "Llama", Block::PigSpawner),
-    egg(
-        183,
-        Creature::TraderLlama,
-        "Trader Llama",
-        Block::PigSpawner,
-    ),
-    egg(
-        184,
-        Creature::WanderingTrader,
-        "Wandering Trader",
-        Block::PigSpawner,
-    ),
-    egg(185, Creature::Camel, "Camel", Block::PigSpawner),
-    egg(186, Creature::CamelHusk, "Camel Husk", Block::PigSpawner),
-    egg(
-        187,
-        Creature::SkeletonHorse,
-        "Skeleton Horse",
-        Block::PigSpawner,
-    ),
-    egg(
-        188,
-        Creature::ZombieHorse,
-        "Zombie Horse",
-        Block::PigSpawner,
-    ),
-    egg(189, Creature::HappyGhast, "Happy Ghast", Block::PigSpawner),
-];
-
-/// Boss eggs have working item identities, but are absent from both
-/// Creative tabs and pick. Only a command can introduce the first stack.
-pub const WITHER: Egg = egg(190, Creature::Wither, "Wither", Block::PigSpawner);
-
-pub fn all() -> impl Iterator<Item = &'static Egg> {
-    EGGS.iter().chain([&WITHER])
-}
-
+pub const DEFAULT: Egg = Creature::Pig.egg().unwrap();
+pub const WITHER: Egg = Creature::Wither.egg().unwrap();
 /// Dragons are encounter entities, outside the ordinary Creature roster.
 pub const DRAGON: u16 = 191;
+
+pub(crate) const ZOMBIE_VILLAGER: Egg = Egg {
+    meta: 27,
+    kind: Creature::Zombie,
+    name: "Zombie Villager",
+    preset: None,
+};
+pub(crate) const TADPOLE: Egg = Egg {
+    meta: 172,
+    kind: Creature::Frog,
+    name: "Tadpole",
+    preset: None,
+};
+
+const FORMS: &[(usize, Egg)] = &[(21, ZOMBIE_VILLAGER), (69, TADPOLE)];
+
+const fn count(command: bool) -> usize {
+    let mut len = if command { 0 } else { FORMS.len() };
+    let mut i = 0;
+    while i < Creature::ALL.len() {
+        match (command, Creature::ALL[i].species().egg) {
+            (true, Access::Command(_)) | (false, Access::Creative(..)) => len += 1,
+            _ => (),
+        }
+        i += 1;
+    }
+    len
+}
+
+const fn inventory<const N: usize>(command: bool) -> [Egg; N] {
+    let mut result = [DEFAULT; N];
+    let mut occupied = [false; N];
+    let mut i = 0;
+    if !command {
+        while i < FORMS.len() {
+            let (slot, form) = FORMS[i];
+            assert!(!occupied[slot]);
+            result[slot] = form;
+            occupied[slot] = true;
+            i += 1;
+        }
+    }
+    i = 0;
+    let mut next = 0;
+    while i < Creature::ALL.len() {
+        let kind = Creature::ALL[i];
+        i += 1;
+        let slot = match (command, kind.species().egg) {
+            (false, Access::Creative(_, slot)) => slot,
+            (true, Access::Command(_)) => {
+                next += 1;
+                next - 1
+            }
+            _ => continue,
+        };
+        assert!(!occupied[slot]);
+        result[slot] = kind.egg().unwrap();
+        occupied[slot] = true;
+    }
+    result
+}
+
+/// Entries available through the Creative inventory and pick action.
+pub const EGGS: &[Egg] = &inventory::<{ count(false) }>(false);
+const COMMAND: &[Egg] = &inventory::<{ count(true) }>(true);
+
+pub fn all() -> impl Iterator<Item = &'static Egg> {
+    EGGS.iter().chain(COMMAND)
+}
 
 pub fn valid(meta: u64) -> bool {
     meta == u64::from(DRAGON) || from_meta(meta).is_some()
 }
 
 pub fn command_only(meta: u64) -> bool {
-    meta == u64::from(WITHER.meta) || meta == u64::from(DRAGON)
+    meta == u64::from(DRAGON) || COMMAND.iter().any(|e| u64::from(e.meta) == meta)
 }
+
+// The same inventory gives the command parser, hand, dispenser and cage
+// one lookup. It never truncates a component before testing its range.
+static BY_META: std::sync::LazyLock<Vec<Option<&'static Egg>>> = std::sync::LazyLock::new(|| {
+    let last = all().map(|egg| egg.meta).max().unwrap_or(0);
+    let mut index = vec![None; usize::from(last) + 1];
+    for egg in all() {
+        assert!(egg.meta != 0 && egg.meta != DRAGON);
+        assert!(index[usize::from(egg.meta)].replace(egg).is_none());
+    }
+    index
+});
 
 pub fn from_meta(meta: u64) -> Option<Egg> {
-    all().copied().find(|egg| u64::from(egg.meta) == meta)
+    BY_META.get(usize::try_from(meta).ok()?)?.copied()
 }
 
+#[test]
+fn every_creative_and_command_egg_has_a_unique_code_and_no_wide_alias() {
+    for meta in 0..=u16::MAX {
+        let egg = all().find(|e| e.meta == meta).copied();
+        assert_eq!(from_meta(u64::from(meta)), egg);
+        assert_eq!(valid(u64::from(meta)), egg.is_some() || meta == DRAGON);
+    }
+    for egg in all() {
+        for high in [1 << 16, 1 << 32, 1 << 63] {
+            let wide = high | u64::from(egg.meta);
+            assert!(from_meta(wide).is_none() && !valid(wide));
+        }
+    }
+}
+
+/// Only historical and generated selectors need a table. In particular
+/// 128–131 used to name profiles but are not usable inventory entries.
 pub fn configured(block: Block) -> Option<Egg> {
     let block = block.trial_state().map_or(block, |(cage, _, _)| cage);
-    // Trial profiles are generated block states, not additional inventory
-    // items. Keep the exact state (including slow ranged) on the returned egg.
-    Some(match block {
-        Block::TrialZombieSpawner => egg(54, Creature::Zombie, "Zombie", block),
-        Block::TrialHuskSpawner => egg(128, Creature::Husk, "Husk", block),
-        Block::TrialSpiderSpawner => egg(52, Creature::Spider, "Spider", block),
-        Block::TrialCaveSpiderSpawner => egg(59, Creature::CaveSpider, "Cave Spider", block),
-        Block::TrialSilverfishSpawner => egg(60, Creature::Silverfish, "Silverfish", block),
-        Block::TrialSlimeSpawner => egg(55, Creature::Slime, "Slime", block),
-        Block::TrialBabyZombieSpawner => egg(54, Creature::Zombie, "Baby Zombie", block),
-        Block::TrialSkeletonSpawner => egg(51, Creature::Skeleton, "Skeleton", block),
-        Block::TrialStraySpawner => egg(129, Creature::Stray, "Stray", block),
-        Block::TrialBoggedSpawner => egg(130, Creature::Bogged, "Bogged", block),
-        Block::TrialSlowSkeletonSpawner => egg(51, Creature::Skeleton, "Skeleton", block),
-        Block::TrialSlowStraySpawner => egg(129, Creature::Stray, "Stray", block),
-        Block::TrialSlowBoggedSpawner => egg(130, Creature::Bogged, "Bogged", block),
-        Block::TrialBreezeSpawner => egg(131, Creature::Breeze, "Breeze", block),
-        _ => return EGGS.iter().copied().find(|egg| egg.spawner == block),
+    let kind = match block {
+        Block::PigSpawner => Creature::Pig,
+        Block::SheepSpawner => Creature::Sheep,
+        Block::CowSpawner => Creature::Cow,
+        Block::ChickenSpawner => Creature::Chicken,
+        Block::MooshroomSpawner => Creature::Mooshroom,
+        Block::WolfSpawner => Creature::Wolf,
+        Block::SquidSpawner => Creature::Squid,
+        Block::SnowGolemSpawner => Creature::SnowGolem,
+        Block::VillagerSpawner => Creature::Villager,
+        Block::ZombieSpawner => Creature::Zombie,
+        Block::SkeletonSpawner => Creature::Skeleton,
+        Block::CreeperSpawner => Creature::Creeper,
+        Block::SpiderSpawner => Creature::Spider,
+        Block::CaveSpiderSpawner => Creature::CaveSpider,
+        Block::SilverfishSpawner => Creature::Silverfish,
+        Block::SlimeSpawner => Creature::Slime,
+        Block::EndermanSpawner => Creature::Enderman,
+        Block::BlazeSpawner => Creature::Blaze,
+        Block::GhastSpawner => Creature::Ghast,
+        Block::PigmanSpawner => Creature::Pigman,
+        Block::MagmaCubeSpawner => Creature::MagmaCube,
+        Block::BeeSpawner => Creature::Bee,
+        Block::TrialZombieSpawner => Creature::Zombie,
+        Block::TrialHuskSpawner => Creature::Husk,
+        Block::TrialSpiderSpawner => Creature::Spider,
+        Block::TrialCaveSpiderSpawner => Creature::CaveSpider,
+        Block::TrialSilverfishSpawner => Creature::Silverfish,
+        Block::TrialSlimeSpawner => Creature::Slime,
+        Block::TrialBabyZombieSpawner => Creature::Zombie,
+        Block::TrialSkeletonSpawner => Creature::Skeleton,
+        Block::TrialStraySpawner => Creature::Stray,
+        Block::TrialBoggedSpawner => Creature::Bogged,
+        Block::TrialSlowSkeletonSpawner => Creature::Skeleton,
+        Block::TrialSlowStraySpawner => Creature::Stray,
+        Block::TrialSlowBoggedSpawner => Creature::Bogged,
+        Block::TrialBreezeSpawner => Creature::Breeze,
+        _ => return None,
+    };
+    Some(Egg {
+        preset: Some(block),
+        ..kind.egg()?
     })
 }

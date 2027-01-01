@@ -91,7 +91,7 @@ fn live_egg_checks_full_width_and_reaches_finite_care_and_taming() {
     let e = entity(&life, id);
     assert!(matches!(e.body, Body::Creature(Creature::Horse)));
     assert_eq!(e.health, life.horses[&id].traits.health);
-    assert!(Coat::from_code(e.fleece).is_some());
+    assert!(e.form.horse().is_some());
     let traits = life.horses[&id].traits;
     life.rules.spawn_animals = false;
     a.pack.items.belt[0] = Some(Stack {

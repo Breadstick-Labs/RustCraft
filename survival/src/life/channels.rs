@@ -137,8 +137,7 @@ impl Life {
                 .filter(|(_, e)| {
                     e.health > 0
                         && !self.families.primer.contains_key(&e.id)
-                        && (matches!(e.body,Body::Creature(k)|Body::Young(k) if k.monster())
-                            || matches!(e.body, Body::ChargedCreeper))
+                        && matches!(e.body,Body::Creature(k)|Body::Young(k) if k.monster())
                         && dist(e.at, origin(p)) <= 64.
                         && w.loaded_block(cell(e.at)).is_some_and(|b| {
                             b.water_material().is_water()

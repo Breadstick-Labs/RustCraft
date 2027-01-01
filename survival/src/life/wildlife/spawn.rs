@@ -86,7 +86,7 @@ impl Life {
             // Wild pack animals vary in health. Their speed and jump start
             // at fixed values until breeding passes on the parents' traits.
             let animal = horses::Horse::with_stock_movement(horses::Traits::wild_health(roll));
-            self.equine_arrival(at, Body::Creature(kind), 0, animal);
+            self.equine_arrival(at, Body::Creature(kind), Form::Natural, animal);
         } else if matches!(kind, Creature::Slime | Creature::MagmaCube) {
             self.cube_arrival(self.wild_cube(kind, at, roll));
         } else {
@@ -140,7 +140,7 @@ impl Life {
             .count()
     }
 
-    pub(super) fn spawn_with_fleece(
+    pub(super) fn spawn_regional(
         &mut self,
         pos: Point,
         kind: Creature,
@@ -160,7 +160,10 @@ impl Life {
         }
         if kind == Creature::Sheep {
             let draw = mix(h ^ self.next_id.rotate_left(19));
-            self.entities.last_mut().unwrap().fleece = regional::wool(region, draw);
+            self.entities
+                .last_mut()
+                .unwrap()
+                .paint(regional::wool(region, draw));
         }
     }
 
@@ -172,13 +175,13 @@ impl Life {
         roll: u64,
         region: rustcraft_voxel::climate::Habitat,
     ) {
-        self.spawn_with_fleece(pos, kind, roll, region);
+        self.spawn_regional(pos, kind, roll, region);
         let draw = mix(roll ^ self.next_id.rotate_left(19));
         match kind {
             Creature::Cat => {
                 let full = (self.world_time() / DAY).is_multiple_of(8);
                 let hut = strays::workroom(w, cell(pos)).is_some();
-                self.entities.last_mut().unwrap().fleece = strays::coat(draw, hut, full);
+                self.entities.last_mut().unwrap().form = strays::coat(draw, hut, full);
             }
             Creature::Cow
             | Creature::Chicken
@@ -210,32 +213,41 @@ impl Life {
         } else {
             (self.daylight() * 15.).round() as u8
         };
-        let mut cages = Vec::new();
-        for x in px - 12..=px + 12 {
-            for z in pz - 12..=pz + 12 {
-                for y in (py - 6).max(w.min_y() + 1)..=(py + 6).min(w.max_y() - 3) {
-                    if w.get(x, y, z) == Block::Spawner {
-                        cages.push([x, y, z]);
-                    }
-                }
+        // Discover the same columns as the old full-volume scan, including
+        // unedited generator cages, without probing thousands of air cells.
+        let lo = ChunkPos::at(px - 12, pz - 12);
+        let hi = ChunkPos::at(px + 12, pz + 12);
+        for x in lo.x..=hi.x {
+            for z in lo.z..=hi.z {
+                w.column(ChunkPos { x, z });
             }
         }
-        cages.sort_by(|&a, &b| dist(center(a), feet).total_cmp(&dist(center(b), feet)));
-        for [x, y, z] in cages {
-            let kind = if nether {
-                Creature::Blaze
-            } else if y == 25
-                && w.generator()
-                    .strongholds(w.seed())
-                    .any(|[sx, sz]| x == sx && z == sz + 5)
-            {
-                Creature::Silverfish
-            } else if (z - 4..=z + 4).any(|dz| w.get(x, y + 1, dz) == Block::Cobweb) {
-                Creature::CaveSpider
-            } else if h & 1 == 0 {
-                Creature::Zombie
-            } else {
-                Creature::Skeleton
+        let mut cages = w
+            .spawners_near(feet)
+            .filter_map(|(p @ [x, y, z], b)| {
+                (b == Block::Spawner
+                    && x.abs_diff(px) <= 12
+                    && z.abs_diff(pz) <= 12
+                    && y.abs_diff(py) <= 6
+                    && y > w.min_y()
+                    && y <= w.max_y() - 3)
+                    .then_some(p)
+            })
+            .collect::<Vec<_>>();
+        cages.sort_unstable_by(|&a, &b| {
+            dist(center(a), feet)
+                .total_cmp(&dist(center(b), feet))
+                .then_with(|| [a[0], a[2], a[1]].cmp(&[b[0], b[2], b[1]]))
+        });
+        for p @ [x, y, z] in cages {
+            // The mineshaft test can touch a neighboring column.
+            if !nether {
+                for dz in [-4, 4] {
+                    w.column(ChunkPos::at(x, z + dz));
+                }
+            }
+            let Some(cages::Choice::Site(kind)) = self.cage_choice(w, p, Block::Spawner, h) else {
+                continue;
             };
             // Lava near the chamber permits these two species. A
             // torch at the cage still suppresses both.

@@ -652,8 +652,8 @@ fn tnt_cart_keeps_the_exact_fuse_without_a_rider_or_a_second_drop() {
             .iter()
             .find(|e| matches!(e.body, Body::Vehicle(VehicleKind::TntCart, _)))
             .unwrap();
-        assert_ne!(e.fleece, 0);
-        assert_eq!(e.fleece & 3, 0);
+        assert_ne!(e.ride().flashes(), 0);
+        assert_eq!(e.ride().seats.count(), 0);
         if t == 37 {
             l = reload(&l);
             w.set(8, 116, 8, Block::Rail);

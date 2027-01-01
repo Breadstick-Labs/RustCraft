@@ -9,7 +9,7 @@ use rustcraft_voxel::{World, player::Player};
 pub(super) fn reel_hint(
     life: &Life,
     world: &mut World,
-    remote: Option<&Furnishings>,
+    remote: Option<(&Furnishings, &[rustcraft_survival::life::ActorView])>,
     actor: &Explorer,
     player: &Player,
     press: &str,
@@ -20,7 +20,7 @@ pub(super) fn reel_hint(
     {
         return None;
     }
-    let view = remote.unwrap_or(&life.furnishings);
+    let view = remote.map_or(&life.furnishings, |v| v.0);
     let line = view.lines.get(&actor.owner)?;
     // The host ticks the line before processing a fresh Use. Don't prompt
     // on the final dip if the next tick will reschedule or retire the cast.
@@ -28,7 +28,7 @@ pub(super) fn reel_hint(
     if !line.biting(now)
         || !line.biting(now.checked_add(1)?)
         || now.checked_sub(line.cast)? >= 3000
-        || super::rowing(life, actor, player.feet, remote.is_some())
+        || super::rowing(life, actor, player.feet, remote.map(|v| v.1))
     {
         return None;
     }
@@ -117,11 +117,31 @@ mod tests {
         scene.lines.insert(1, own);
         // A local cast and another player's dipping float cannot fill in
         // for an absent or waiting line in a peer frame.
-        assert!(reel_hint(&life, &mut world, Some(&scene), &actor, &player, "Use").is_none());
+        assert!(
+            reel_hint(
+                &life,
+                &mut world,
+                Some((&scene, &[])),
+                &actor,
+                &player,
+                "Use"
+            )
+            .is_none()
+        );
         let mut waiting = own;
         waiting.nibble += 1;
         scene.lines.insert(actor.owner, waiting);
-        assert!(reel_hint(&life, &mut world, Some(&scene), &actor, &player, "Use").is_none());
+        assert!(
+            reel_hint(
+                &life,
+                &mut world,
+                Some((&scene, &[])),
+                &actor,
+                &player,
+                "Use"
+            )
+            .is_none()
+        );
         scene.lines.insert(actor.owner, own);
         let prefs: Preferences = serde_json::from_value(serde_json::json!({
             "bindings": {"use": "R"},
@@ -133,16 +153,54 @@ mod tests {
             (prefs.controller.use_button(), "RT"),
             (prefs.use_hint(true), "Tap Use"),
         ] {
-            let hint = reel_hint(&life, &mut world, Some(&scene), &actor, &player, press).unwrap();
+            let hint = reel_hint(
+                &life,
+                &mut world,
+                Some((&scene, &[])),
+                &actor,
+                &player,
+                press,
+            )
+            .unwrap();
             assert!(hint.ends_with(&format!("{expected} to reel in")));
         }
         player.slot = 1;
         actor.pack.items.belt[1] = Some(Stack::one(1));
-        assert!(reel_hint(&life, &mut world, Some(&scene), &actor, &player, "Use").is_none());
+        assert!(
+            reel_hint(
+                &life,
+                &mut world,
+                Some((&scene, &[])),
+                &actor,
+                &player,
+                "Use"
+            )
+            .is_none()
+        );
         actor.pack.items.belt[1] = Some(Stack::one(346));
-        assert!(reel_hint(&life, &mut world, Some(&scene), &actor, &player, "Use").is_some());
+        assert!(
+            reel_hint(
+                &life,
+                &mut world,
+                Some((&scene, &[])),
+                &actor,
+                &player,
+                "Use"
+            )
+            .is_some()
+        );
         actor.station = Station::Pack;
-        assert!(reel_hint(&life, &mut world, Some(&scene), &actor, &player, "Use").is_none());
+        assert!(
+            reel_hint(
+                &life,
+                &mut world,
+                Some((&scene, &[])),
+                &actor,
+                &player,
+                "Use"
+            )
+            .is_none()
+        );
     }
 
     #[test]
@@ -183,13 +241,13 @@ mod tests {
             life.fleet
                 .tick(&mut world, &mut life.machines, &[player.feet], life.time);
             peer.time = life.time;
-            peer.entities = life.visible(player.feet);
+            let subjects = life.visible(player.feet);
             for ticket in [front, rear] {
                 actor.mount = Some(Ride::Craft(ticket));
                 player.relocate(life.fleet.rider_position(ticket).unwrap());
                 let view = life.furnishing_view(&world, player.feet, &actor);
                 let ready = ticket == rear || forward == 0.;
-                for (state, frame) in [(&life, None), (&peer, Some(&view))] {
+                for (state, frame) in [(&life, None), (&peer, Some((&view, subjects.as_slice())))] {
                     assert_eq!(
                         reel_hint(state, &mut world, frame, &actor, &player, "Use").is_some(),
                         ready,
@@ -200,7 +258,7 @@ mod tests {
                             ..rustcraft_survival::Stack::one(677)
                         });
                     assert_eq!(
-                        super::super::touch_meal(state, &actor, &player, frame.is_some()),
+                        super::super::touch_meal(state, &actor, &player, frame.map(|f| f.1)),
                         if ready { "Drink" } else { "" },
                     );
                     actor.pack.items.belt[player.slot] = hand;

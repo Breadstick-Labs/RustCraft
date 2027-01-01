@@ -224,7 +224,7 @@ impl Life {
     ) {
         let [x, y, z] = cell(pos);
         let region = w.habitat(x, y, z);
-        self.spawn_with_fleece(pos, kind, draw, region);
+        self.spawn_regional(pos, kind, draw, region);
         self.equip_raider(draw, kind);
         let resident = self.entities.last_mut().unwrap();
         // Like Piglins, each Hoglin rolls its own age after admission.
@@ -509,10 +509,10 @@ impl Pack {
             };
             let fish = Fish::draw(kind, variant);
             if let Some(fish) = fish {
-                mob.appearance = if kind == Pufferfish {
-                    Puff::Full as u8
+                mob.form = if kind == Pufferfish {
+                    Form::Puffer(Puff::Full)
                 } else {
-                    fish.appearance()
+                    fish.into()
                 };
             }
             if !life.spawn_room(w, mob)
@@ -552,8 +552,8 @@ impl Pack {
                 if kind == Llama {
                     // Only the leader's coat is shared. The other attributes
                     // and any voice bits still belong to each individual.
-                    let coat = *llama_coat.get_or_insert(member.fleece & 3);
-                    member.fleece = (member.fleece & !3) | coat;
+                    let coat = *llama_coat.get_or_insert(member.form.coat());
+                    member.paint(coat);
                 }
                 if young {
                     member.body = Body::Young(kind);

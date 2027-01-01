@@ -12,7 +12,7 @@ fn panda(l: &mut Life, x: i32, z: i32, coat: u8, cub: bool) -> u64 {
         if coat == 5 { 10 } else { 20 },
     );
     let e = l.entities.last_mut().unwrap();
-    e.fleece = coat;
+    e.paint(coat);
     e.id
 }
 

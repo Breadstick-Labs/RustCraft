@@ -109,9 +109,9 @@ fn crafted_explosive_cart_survives_shared_storage_and_a_mid_fuse_save() {
         .edit(&mut w, [8, 116, 8], [0., 0., -1.], [0, -1, 0]);
     press(&mut w, &mut l, &p, &mut b, Command::Use);
     assert!(b.pack.items.belt[0].is_none());
-    let (cart, flags) = l.fleet.occupied_views().next().unwrap();
+    let (cart, ride) = l.fleet.occupied_views().next().unwrap();
     assert_eq!(cart.kind, VehicleKind::TntCart);
-    assert_eq!(flags, 0);
+    assert_eq!(ride, Default::default());
     press(&mut w, &mut l, &p, &mut b, Command::Use);
     assert!(b.mount.is_none());
     assert!(l.viewer_storage(&b).is_none());
@@ -123,16 +123,16 @@ fn crafted_explosive_cart_survives_shared_storage_and_a_mid_fuse_save() {
     assert!(l.machines.interact(&mut w, lever, l.time));
     l.tick(&mut w, &[p.feet]);
     assert_eq!(w.get(8, 116, 8), Block::ActiveActivatorRail);
-    assert_eq!(l.fleet.occupied_views().next().unwrap().1, 16 << 2);
+    assert_eq!(l.fleet.occupied_views().next().unwrap().1.flashes(), 16);
     for _ in 0..37 {
         l.tick(&mut w, &[p.feet]);
     }
     (w, l) = saved(&w, &l);
-    assert_eq!(l.fleet.occupied_views().next().unwrap().1, 9 << 2);
+    assert_eq!(l.fleet.occupied_views().next().unwrap().1.flashes(), 9);
     for _ in 37..79 {
         l.tick(&mut w, &[p.feet]);
     }
-    assert_eq!(l.fleet.occupied_views().next().unwrap().1, 1 << 2);
+    assert_eq!(l.fleet.occupied_views().next().unwrap().1.flashes(), 1);
     assert!(l.blasts().is_empty());
     l.tick(&mut w, &[p.feet]);
     assert!(l.fleet.views().next().is_none());
@@ -162,9 +162,9 @@ fn fuel_charges_respect_hand_capacity_and_survive_reload() {
                 None
             }
         );
-        let (cart, flags) = l.fleet.occupied_views().next().unwrap();
+        let (cart, ride) = l.fleet.occupied_views().next().unwrap();
         assert_eq!(cart.kind, VehicleKind::FurnaceCart);
-        assert_eq!(flags, 0);
+        assert_eq!(ride, Default::default());
         // Eight whole charges fit. The ninth must stay in the hand.
         for (meta, count, remaining) in [(1, 1, 0), (0, 8, 1)] {
             let fuel = Stack {
@@ -188,7 +188,7 @@ fn fuel_charges_respect_hand_capacity_and_survive_reload() {
             );
         }
         (w, l) = saved(&w, &l);
-        assert_eq!(l.fleet.occupied_views().next().unwrap().1, 4);
+        assert!(l.fleet.occupied_views().next().unwrap().1.powered());
         for _ in 0..10 {
             l.tick(&mut w, &[p.feet]);
         }

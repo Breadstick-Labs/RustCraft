@@ -135,7 +135,7 @@ fn malformed_or_orphaned_swimmers_cannot_be_loaded() {
         let mut bad = life.clone();
         match why {
             "pattern" => bad.swimmers.get_mut(&id).unwrap().pattern = None,
-            "pressure" => bad.entities[1].fleece = 2,
+            "pressure" => bad.entities[1].form = Form::Puffer(Puff::Full),
             "young" => bad.entities[0].body = Body::Young(Creature::TropicalFish),
             "finite" => bad.entities[0].at[0] = f32::NAN,
             "zero" => bad.entities[1].health = 0,

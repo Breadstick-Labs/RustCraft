@@ -8,7 +8,10 @@ mod pasture;
 mod perch;
 mod travel;
 use crate::audio::Tone;
-use rustcraft_survival::life::{Explorer, Life};
+use rustcraft_survival::{
+    fish::Puff,
+    life::{AllayPose, Explorer, Life, form},
+};
 use rustcraft_voxel::{Block, World, player::Player};
 use std::sync::mpsc;
 
@@ -19,13 +22,13 @@ const ALL: [Creature; 35] = [
     Sniffer, Turtle, Shulker,
 ];
 
-fn resident(body: Body) -> Entity {
+fn resident(body: Body) -> ActorView {
     let mut life = Life::default();
     life.entity([0.; 3], body, 4);
-    life.entities.pop().unwrap()
+    life.visible([0.; 3]).pop().unwrap()
 }
 
-fn listen(scene: &mut Nearby, e: &Entity, tick: u64) -> Option<Voice> {
+fn listen(scene: &mut Nearby, e: &ActorView, tick: u64) -> Option<Voice> {
     scene
         .sample(
             std::slice::from_ref(e),
@@ -43,15 +46,18 @@ fn roster_only_reacts_to_known_transitions() {
         .into_iter()
         .map(Body::Creature)
         .chain(ALL.into_iter().map(Body::Young))
-        .chain([Body::ChargedCreeper, Body::SaddledPig])
+        .map(|body| (body, false))
+        .chain([(Body::Creature(Creeper), true), (Body::Creature(Pig), true)])
     {
+        let (body, special) = body;
         let kind = match body {
             Body::Creature(k) | Body::Young(k) => k,
-            Body::SaddledPig => Pig,
-            _ => Creeper,
+            _ => unreachable!(),
         };
         let mut scene = Nearby::default();
         let mut e = resident(body);
+        e.set_powered(special);
+        e.set_saddled(special);
         assert!(listen(&mut scene, &e, 0).is_none());
         e.health -= 1;
         let v = listen(&mut scene, &e, 1).unwrap();
@@ -81,9 +87,12 @@ fn idle_and_motion_follow_the_body_and_observed_travel() {
         let mut scene = Nearby::default();
         let mut e = resident(Body::Creature(kind));
         if kind == Bat {
-            e.fleece = 0; // A hanging bat can skip its ambient call.
+            e.form = Form::Natural; // A hanging bat can skip its ambient call.
         } else if kind == Dolphin {
-            e.fleece = 1; // Strokes are only audible underwater.
+            e.form = Form::Dolphin(form::Dolphin {
+                wet: true,
+                ..Default::default()
+            }); // Strokes are only audible underwater.
         }
         let calls: Vec<_> = (0..180)
             .filter_map(|tick| listen(&mut scene, &e, tick))
@@ -97,10 +106,11 @@ fn idle_and_motion_follow_the_body_and_observed_travel() {
         for tick in 181..201 {
             match kind {
                 Slime | MagmaCube => {
-                    e.fleece = 0;
-                    if tick == 181 {
-                        e = e.with_cube_pulse(rustcraft_survival::life::CubePulse::Jump(0));
-                    }
+                    // A repeated age zero describes a fresh jump. Advance
+                    // the cue until the ordinary idle pose takes over.
+                    e = e.with_cube_pulse(rustcraft_survival::life::CubePulse::Jump(
+                        (tick - 181) as u8,
+                    ));
                 }
                 Squid => e.at[1] += 0.1,
                 _ => e.at[0] += 0.1,
@@ -263,7 +273,7 @@ fn solo_and_sparse_peer_views_hear_the_same_live_health_edges() {
             local.push(v.sound);
         }
         if tick % 2 == 0 {
-            let view: Vec<Entity> =
+            let view: Vec<ActorView> =
                 serde_json::from_slice(&serde_json::to_vec(&entities).unwrap()).unwrap();
             if let Some((v, _)) = peer.sample(&view, l.time, p.feet, 1., &VillageView::default()) {
                 remote.push(v.sound);
@@ -410,9 +420,11 @@ fn treatment_and_recovery_sound_once_without_echoes_after_rejoin_or_reload() {
         ..Default::default()
     };
     let mut e = resident(Body::Creature(Zombie));
-    e.fleece = 1;
+    e.form = Form::Infected(rustcraft_survival::life::villagers::Outfit::from_code(
+        1, false,
+    ));
     let mut view = VillageView::default();
-    let hear = |audio: &mut Audio, e: &Entity, tick, volume, view: &VillageView| {
+    let hear = |audio: &mut Audio, e: &ActorView, tick, volume, view: &VillageView| {
         audio.wildlife(std::slice::from_ref(e), tick, [0.; 3], volume, view)
     };
     view.patients.push(Patient {
@@ -458,7 +470,7 @@ fn aquatic_voices_are_quiet_at_rest_and_respond_to_flops_and_inflation() {
     for kind in [Cod, Salmon, TropicalFish, Pufferfish] {
         let mut e = resident(Body::Creature(kind));
         let mut scene = Nearby::default();
-        e.fleece = 0;
+        e.form = Form::Natural;
         for t in 0..400 {
             e.at[0] = 0.01 * t as f32;
             assert!(listen(&mut scene, &e, t).is_none());
@@ -469,16 +481,16 @@ fn aquatic_voices_are_quiet_at_rest_and_respond_to_flops_and_inflation() {
         if kind == Pufferfish {
             let mut previous = 400;
             for (t, stage, sound) in [
-                (430, 1, Sound::Inflate),
-                (470, 2, Sound::Inflate),
-                (535, 1, Sound::Deflate),
-                (575, 0, Sound::Deflate),
+                (430, Puff::Warning, Sound::Inflate),
+                (470, Puff::Full, Sound::Inflate),
+                (535, Puff::Warning, Sound::Deflate),
+                (575, Puff::Calm, Sound::Deflate),
             ] {
                 for step in previous + 1..t {
                     assert!(listen(&mut scene, &e, step).is_none());
                 }
                 previous = t + 1;
-                e.fleece = stage;
+                e.form = Form::Puffer(stage);
                 let v = listen(&mut scene, &e, t).unwrap();
                 assert_eq!(v.sound, sound);
                 let samples = render(v, 1.);
@@ -499,7 +511,10 @@ fn apiary_horizontal_motion_anger_and_range_follow_live_bees() {
         } else {
             Body::Creature(Bee)
         });
-        e.fleece = if angry { 2 } else { 0 };
+        e.form = Form::Bee(form::Bee {
+            angry,
+            ..Default::default()
+        });
         e.at = [x - delta[0], -delta[1], -delta[2]];
         assert!(listen(&mut nearby, &e, 1).is_none());
         e.at = [x, 0., 0.];
@@ -526,28 +541,45 @@ fn apiary_horizontal_motion_anger_and_range_follow_live_bees() {
 fn apiary_live_sting_and_flower_cues_do_not_replay_on_join_or_after_a_gap() {
     let mut nearby = Nearby::default();
     let mut e = resident(Body::Young(Bee));
-    e.fleece = 4;
+    e.form = Form::Bee(form::Bee {
+        spent: true,
+        ..Default::default()
+    });
     assert!(listen(&mut nearby, &e, 1).is_none());
     assert!(listen(&mut nearby, &e, 2).is_none());
-    e.fleece = 0;
+    e.form = Form::Natural;
     assert!(listen(&mut nearby, &e, 3).is_none());
-    e.fleece = 8;
+    e.form = Form::Bee(form::Bee {
+        foraging: true,
+        ..Default::default()
+    });
     assert_eq!(listen(&mut nearby, &e, 4).unwrap().sound, Sound::Pollinate);
     assert!(listen(&mut nearby, &e, 4).is_none());
     e.body = Body::Creature(Bee);
-    e.fleece = 4;
+    e.form = Form::Bee(form::Bee {
+        spent: true,
+        ..Default::default()
+    });
     let edge = listen(&mut nearby, &e, 5).unwrap();
     assert_eq!((edge.sound, edge.young), (Sound::Sting, false));
     assert!(listen(&mut nearby, &e, 6).is_none());
-    e.fleece = 0;
+    e.form = Form::Natural;
     assert!(listen(&mut nearby, &e, 7).is_none());
-    e.fleece = 4;
+    e.form = Form::Bee(form::Bee {
+        spent: true,
+        ..Default::default()
+    });
     let late = 8 + rustcraft_voxel::SOUND_WINDOW;
     assert!(listen(&mut nearby, &e, late).is_none());
     let mut cow = resident(Body::Creature(Cow));
     cow.id = e.id + 1;
-    e.fleece = 255;
-    let both = |e: &Entity, cow: &Entity, t, scene: &mut Nearby| {
+    e.form = Form::Bee(form::Bee {
+        nectar: true,
+        angry: true,
+        spent: true,
+        foraging: true,
+    });
+    let both = |e: &ActorView, cow: &ActorView, t, scene: &mut Nearby| {
         scene.sample(
             &[(*e).clone(), (*cow).clone()],
             t,
@@ -610,8 +642,9 @@ fn before_the_first_step_new_and_restored_ignitions_are_distinct() {
         ..Default::default()
     };
     let view = VillageView::default();
-    for body in [Body::Creature(Creeper), Body::ChargedCreeper] {
-        let pod = resident(body);
+    for charged in [false, true] {
+        let mut pod = resident(Body::Creature(Creeper));
+        pod.set_powered(charged);
         for saved in [Rest, Fuse(0), Fuse(1), Fuse(17)] {
             audio.reset_wildlife();
             assert!(audio.needs_wildlife_origin());
@@ -653,7 +686,7 @@ fn a_fuse_hisses_once_per_ignition_and_turning_reverses_the_stereo_field() {
         // Establish contact before the advance that ignites the fuse.
         assert!(
             scene
-                .sample(&l.entities, 0, feet, 1., &VillageView::default())
+                .sample(&l.visible(feet), 0, feet, 1., &VillageView::default())
                 .is_none()
         );
         for tick in 1..=10 {
@@ -670,7 +703,7 @@ fn a_fuse_hisses_once_per_ignition_and_turning_reverses_the_stereo_field() {
             );
             let mut e = l.visible(feet).remove(0);
             if charged {
-                e.body = Body::ChargedCreeper;
+                e.set_powered(true);
             }
             // Natural priming begins at zero. One pending growth sample
             // precedes the retreat. Wait for full deflation before return.

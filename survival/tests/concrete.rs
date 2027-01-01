@@ -245,7 +245,11 @@ fn pigment_survives_flight_reload_fast_water_contact_and_dry_landings() {
             .filter(|e| matches!(e.body, Body::FallingBlock { id: 252, .. }))
             .collect();
         assert_eq!(bodies.len(), 3);
-        assert!(bodies.iter().all(|e| u64::from(e.fleece) == meta));
+        assert!(
+            bodies
+                .iter()
+                .all(|e| u64::from(e.falling_variant()) == meta)
+        );
         for _ in 0..60 {
             life.tick(&mut w, &[FEET]);
         }

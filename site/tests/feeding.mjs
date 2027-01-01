@@ -44,7 +44,8 @@ function pasture(info, { kind, id, health, meta = 0 }, variant = 'pair') {
   for (const side of variant === 'pair' ? [-1, 1] : [-1]) {
     const animal = ++life.next_id
     life.entities.push({
-      id: animal, at: [x + side, y, z - 2], age: 0, fleece: 0,
+      id: animal, at: [x + side, y, z - 2], age: 0, kit: 0,
+      form: kind === 'Sheep' ? { Wool: { dye: 0, shorn: false } } : 'Natural',
       body: variant === 'young' ? { Young: kind } : { Creature: kind },
       health: variant === 'hurt' ? 14 : health,
     })
@@ -71,17 +72,20 @@ function checkFamily({ life, explorer }, { kind, id, health, cooldown, meta = 0 
     expect(life.environment.cooldown[parent.id]).toBe(born + cooldown)
   }
   if (kind === 'Wolf') {
-    for (const wolf of [...parents, baby]) expect(life.environment.owner[wolf.id]).toBe(explorer.owner)
+    for (const wolf of [...parents, baby]) {
+      expect(life.environment.owner[wolf.id]).toBe(explorer.owner)
+      expect(life.environment.sitting).not.toContain(wolf.id)
+    }
   }
   return { id: baby.id, born }
 }
 
 const care = [
-  ['guest', 'Only the owner can do that', 0],
-  ['seated', 'Stand your wolf up to breed', 0],
-  ['hurt', 'Wolf fed', 1],
-  ['young', 'Fed · Growing faster', 1],
-  ['meal', 'Meal finished', 1],
+  ['guest', 'Fed · Ready to pair'],
+  ['seated', 'Fed · Wolf is sitting'],
+  ['hurt', 'Wolf fed'],
+  ['young', 'Fed · Growing faster'],
+  ['meal', 'Meal finished'],
 ]
 
 export function registerFeedingTests(cases, entries, controls, helpers) {
@@ -101,6 +105,11 @@ export function registerFeedingTests(cases, entries, controls, helpers) {
           await input.use(340)
           await expect(world).toHaveAttribute('aria-description', 'Fed · Ready to pair')
           await input.use(340)
+          if (pair.kind === 'Wolf') {
+            // On an already fed pet the owner issues a sit or stand order.
+            await expect(world).toHaveAttribute('aria-description', 'Already fed · Wolf is sitting')
+            await input.use(340)
+          }
           await expect(world).toHaveAttribute('aria-description', 'Already fed · Ready to pair')
           await input.faceRightAnimal()
           await input.use(782)
@@ -113,32 +122,48 @@ export function registerFeedingTests(cases, entries, controls, helpers) {
           expect(input.errors).toEqual([])
         })
       }
-      for (const [variant, hint, used] of care) {
+      for (const [variant, hint] of care) {
         test('cooked chicken facing a wolf · ' + variant, async ({ page, context }) => {
           const input = await controls(page, context, touch, helpers)
           let start
           await survivalFixture(page, info => {
             start = info.life.time
             pasture(info, wolf, variant)
+            info.explorer.pack.items.belt[1] = null
           })
           await input.toolbar()
           if (variant === 'meal') await input.eat(chicken, true)
           else await input.use(340)
-          await expect(page.locator('#world')).toHaveAttribute('aria-description', hint)
+          const world = page.locator('#world')
+          await expect(world).toHaveAttribute('aria-description', hint)
+          if (variant === 'guest') {
+            // Anyone may offer a meal. The owner alone can issue orders.
+            await input.use(340)
+            await expect(world).toHaveAttribute('aria-description', 'Already fed · Ready to pair')
+            await input.select(2)
+            await input.use(340)
+            await expect(world).toHaveAttribute('aria-description', 'Only the owner can do that')
+          }
           const { life, explorer } = await input.checkpoint()
           const pet = life.entities.find(e => e.body.Creature === 'Wolf' || e.body.Young === 'Wolf')
-          expect(pet.health).toBe(wolf.health)
-          expect(life.environment.love[pet.id]).toBeUndefined()
+          expect(pet.health).toBe(variant === 'hurt' ? 14 + 2 * chicken.gain : wolf.health)
+          expect(life.environment.sitting.includes(pet.id)).toBe(variant === 'seated')
+          const until = life.environment.love[pet.id]
+          if (variant === 'guest' || variant === 'seated') {
+            expect(until).toBeGreaterThanOrEqual(start + 600)
+            expect(until).toBeLessThanOrEqual(life.time + 600)
+          } else expect(until).toBeUndefined()
           expect(life.environment.owner[pet.id]).toBe(variant === 'guest' ? 456 : explorer.owner)
           expect(explorer.vitals.food).toBe(variant === 'meal' ? 4 + chicken.gain : 4)
-          expect(explorer.journal.used[366] ?? 0).toBe(used)
-          expect(explorer.pack.items.belt[0]).toEqual({ id: 366, count: 3 - used, meta: 0 })
+          expect(explorer.journal.used[366]).toBe(1)
+          expect(explorer.pack.items.belt[0]).toEqual({ id: 366, count: 2, meta: 0 })
           if (variant === 'young') {
             const elapsed = life.time - start
-            // Feeding advances a tenth of remaining growth. The action can
-            // land on any tick before the save, depending on frame sampling.
+            // Feeding advances one tenth of the remaining growth in whole
+            // seconds. The action can land on any tick before the save.
             const boost = pet.age - elapsed
-            expect(boost).toBeGreaterThanOrEqual(Math.ceil((24000 - elapsed) / 10))
+            expect(boost % 20).toBe(0)
+            expect(boost).toBeGreaterThanOrEqual(Math.floor((24000 - elapsed) / 200) * 20)
             expect(boost).toBeLessThanOrEqual(2400)
           }
           expect(input.errors).toEqual([])

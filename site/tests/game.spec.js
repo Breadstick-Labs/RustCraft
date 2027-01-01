@@ -3190,6 +3190,7 @@ test('a tuned note sounds once per press and a tap plays the saved pitch', async
 })
 
 test('horse gear, seat and steering survive an IndexedDB restart', async ({ page }) => {
+  const form = { Horse: { color: 'Creamy', marking: 'Stockings' } }
   const saddle = { id: 329, count: 1, meta: 0 }
   const armor = { id: 512, count: 1, meta: { horse_item: 0x246fd7 } }
   let id
@@ -3198,7 +3199,7 @@ test('horse gear, seat and steering survive an IndexedDB restart', async ({ page
     Object.assign(life.rules, { spawn_animals: false, spawn_monsters: false })
     id = ++life.next_id
     life.entities.push({
-      id, at: [x, y, z], fleece: 8, body: { Creature: 'Horse' }, age: 0, health: 28,
+      id, at: [x, y, z], form, kit: 0, body: { Creature: 'Horse' }, age: 0, health: 28,
     })
     life.horses ??= {}
     life.horses[id] = {
@@ -3243,8 +3244,11 @@ test('horse gear, seat and steering survive an IndexedDB restart', async ({ page
   expect(after.explorer.mount).toBeNull()
   expect(after.life.horses[id].seat).toBeNull()
   expect(after.life.horses[id].tack).toEqual({ saddle, armor })
-  const position = info => info.life.entities.find(e => e.id === id).at
-  expect(position(after)[2]).toBeLessThan(position(before)[2] - 0.1)
+  const horse = info => info.life.entities.find(e => e.id === id)
+  for (const save of [before, after]) {
+    expect(horse(save).form).toEqual(form)
+  }
+  expect(horse(after).at[2]).toBeLessThan(horse(before).at[2] - 0.1)
 })
 
 test('feed both chickens with seeds and save a new chick', async ({ page }) => {
@@ -3256,7 +3260,7 @@ test('feed both chickens with seeds and save a new chick', async ({ page }) => {
     Object.assign(info.life.rules, { spawn_monsters: false, spawn_animals: false })
     for (const side of [-1, 1]) {
       info.life.entities.push({
-        at: [x + side, y, z - 2], id: ++info.life.next_id, fleece: 0,
+        at: [x + side, y, z - 2], id: ++info.life.next_id, form: 'Natural', kit: 0,
         body: { Creature: 'Chicken' }, age: 0, health: 4,
       })
     }
@@ -3683,7 +3687,8 @@ for (const [piece, id, meta, bodies, strength] of [
       const [x, y, z] = player.feet
       for (let i = 0; i < bodies; i++) {
         life.entities.push({
-          at: [x + 1, y, z - 2], id: ++life.next_id, fleece: 0, health: 1, age: 0,
+          at: [x + 1, y, z - 2], id: ++life.next_id, form: 'Natural', kit: 0,
+          health: 1, age: 0,
           body: { Drop: { id: 4, meta: 0, count: 64 } },
         })
       }

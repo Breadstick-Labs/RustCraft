@@ -86,7 +86,7 @@ fn every_supported_mob_boards_and_reloads_on_each_hull_and_a_rolling_cart() {
     let riders: Vec<_> = SHARED
         .into_iter()
         .flat_map(|c| [Body::Creature(c), Body::Young(c)])
-        .chain([Body::SaddledPig])
+        .chain([Body::Creature(Pig)])
         .collect();
     let mut w = pickup_world();
     for item in [328, 333].into_iter().chain(621..=641) {
@@ -101,6 +101,10 @@ fn every_supported_mob_boards_and_reloads_on_each_hull_and_a_rolling_cart() {
             let mut life = empty.clone();
             life.entity(view.at, body, 5);
             let mob = life.entities[0].id;
+            let saddled = index + 1 == riders.len();
+            if saddled {
+                life.saddles.insert(mob, None);
+            }
             life.ride_passengers(&mut w, &[view.at]);
             assert_eq!(life.passengers.len(), 1, "{kind:?} {body:?}");
             let ticket = life.passengers[&mob];
@@ -119,6 +123,7 @@ fn every_supported_mob_boards_and_reloads_on_each_hull_and_a_rolling_cart() {
             assert_eq!(life.fleet.rider_kind(ticket), Some(kind));
             assert_eq!(life.fleet.rider_position(ticket), Some(front));
             assert_eq!(life.entities[0].at, front);
+            assert_eq!(life.saddles.contains_key(&mob), saddled);
             assert_eq!(
                 serde_json::to_value(life.entities[0].body).unwrap(),
                 serde_json::to_value(body).unwrap()
@@ -185,7 +190,7 @@ fn every_supported_mob_boards_and_reloads_on_each_hull_and_a_rolling_cart() {
         assert!(
             life.visible(view.at)
                 .iter()
-                .any(|e| { e.id == pig && matches!(e.body, Body::SaddledPig) && e.at == front })
+                .any(|e| { e.id == pig && e.saddled() && e.at == front })
         );
     }
 }
@@ -213,7 +218,7 @@ fn automatic_pickup_skips_unsupported_bodies_and_unavailable_vehicles() {
             velocity: [0.; 3],
             item: 344,
         },
-        Body::ChargedCreeper,
+        Body::Creature(Creature::Creeper),
         Body::FallingBlock { id: 12, descent: 0 },
         Body::PrimedTnt(10),
         Body::ShulkerBullet { velocity: [0.; 3] },
@@ -221,7 +226,7 @@ fn automatic_pickup_skips_unsupported_bodies_and_unavailable_vehicles() {
         assert!(!body.can_ride_vehicle(), "{body:?}");
         assert_eq!(
             body.can_ride_cart(),
-            matches!(body, Body::ChargedCreeper),
+            matches!(body, Body::Creature(Creature::Creeper)),
             "{body:?}"
         );
     }
@@ -343,17 +348,25 @@ fn a_cart_can_take_a_spider_along_its_wide_edge() {
 fn every_living_species_can_ride_a_stationary_cart_through_a_save() {
     let (empty, mut w) = stationary_cart();
     let cart = empty.fleet.views().next().unwrap();
-    for body in Creature::ALL
+    for (body, equipped) in Creature::ALL
         .iter()
         .copied()
         .flat_map(|c| [Body::Creature(c), Body::Young(c)])
-        .chain([Body::ChargedCreeper, Body::SaddledPig])
+        .map(|b| (b, false))
+        .chain([(Body::Creature(Creeper), true), (Body::Creature(Pig), true)])
     {
         let mut life = empty.clone();
         assert!(body.can_ride_in(VehicleKind::Cart));
         assert!(!body.can_ride_in(VehicleKind::ChestCart));
         life.entity([5.5, 115., 0.5], body, 8);
         let id = life.entities[0].id;
+        if equipped {
+            if matches!(body, Body::Creature(Pig)) {
+                life.saddles.insert(id, None);
+            } else {
+                life.creepers.entry(id).or_default().powered = true;
+            }
+        }
         let observers = [[5.5, 115., -3.5]];
         life.tick(&mut w, &observers);
         assert!(life.vehicle_passenger(id), "{body:?}");
@@ -362,6 +375,15 @@ fn every_living_species_can_ride_a_stationary_cart_through_a_save() {
         let mut life: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
         life.sync_passengers();
         assert_eq!(life.passengers.get(&id), Some(&ticket), "{body:?}");
+        if equipped {
+            let actor = life
+                .visible(observers[0])
+                .into_iter()
+                .find(|e| e.id == id && matches!(e.body, Body::Creature(_)))
+                .unwrap();
+            assert_eq!(actor.powered(), matches!(body, Body::Creature(Creeper)));
+            assert_eq!(actor.saddled(), matches!(body, Body::Creature(Pig)));
+        }
         life.tick(&mut w, &observers);
         assert_eq!(life.passengers.get(&id), Some(&ticket), "{body:?}");
         assert_eq!(Some(life.entities[0].at), cart.seat(0), "{body:?}");

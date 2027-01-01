@@ -53,11 +53,11 @@ fn both_guests_see_one_resident_and_their_hatched_cat_across_restart() -> Result
                 .entities
                 .iter()
                 .filter(|e| matches!(e.body, Body::Creature(Creature::Cat)))
-                .map(|e| (e.id, e.fleece))
+                .map(|e| (e.id, (e.form.coat(), e.form.voice())))
                 .collect::<Vec<_>>();
             cats.sort_unstable();
             assert_eq!(cats.len(), if t == 1 { 1 } else { 2 }, "t{t}");
-            assert!(cats.iter().all(|(_, coat)| coat & 31 == 1));
+            assert!(cats.iter().all(|(_, (coat, _))| *coat == 1));
             if *id == FIRST && (t == 1 || t == 3) {
                 assert!(cats.starts_with(&expected));
                 expected = cats;

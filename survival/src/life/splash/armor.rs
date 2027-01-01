@@ -21,7 +21,8 @@ impl Alchemy {
             || e.health == 0
             || e.charging()
             || e.linked_creaking()
-            || (matches!(e.body, Body::Creature(Creature::SulfurCube)) && e.fleece & 16 != 0)
+            || (matches!(e.body, Body::Creature(Creature::SulfurCube))
+                && e.form.swallowed().is_some())
         {
             return (0, false);
         }

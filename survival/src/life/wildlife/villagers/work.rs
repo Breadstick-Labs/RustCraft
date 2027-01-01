@@ -341,7 +341,7 @@ impl Life {
             // A resident in an older save may already be roaming. Check
             // the nearby posts immediately, before that walk carries them
             // out of range during the first second back in the village.
-            let newcomer = self.entities[index].fleece == 0;
+            let newcomer = self.entities[index].form == Form::Natural;
             if newcomer {
                 arrival(w, &mut self.entities[index], false);
             }
@@ -435,7 +435,10 @@ impl Life {
                 career.last_supply = Some(period);
                 cleric = (look.profession == Profession::Cleric).then_some(site);
             }
-            e.fleece = look.code() | if career.used >= STOCK { EXHAUSTED } else { 0 };
+            e.form = Form::Villager {
+                outfit: look,
+                exhausted: career.used >= STOCK,
+            };
             if let Some(site) = cleric {
                 self.stand_sound(site, crate::life::StandSound::Cleric);
             }
@@ -498,13 +501,7 @@ impl Life {
         p: &Player,
         target: Option<Cell>,
     ) -> Option<&Entity> {
-        let offers = |e: &Entity| {
-            e.health > 0
-                && (e.villager().is_some()
-                    || e.zombie_villager().is_some()
-                    || matches!(e.body, Body::Creature(Creature::WanderingTrader)))
-        };
-        if !self.entities.iter().any(offers) {
+        if !self.entities.iter().any(|e| e.has_offers()) {
             return None;
         }
         let index = self.nearest_animal(
@@ -515,24 +512,50 @@ impl Life {
             target,
         )?;
         let e = &self.entities[index];
-        if !offers(e) {
-            return None;
-        }
-        clear_line(
-            w,
-            p.eye().to_array(),
-            above(
-                e.at,
-                if matches!(e.body, Body::Young(_)) {
-                    0.5
-                } else {
-                    1.
-                },
-            ),
-        )
-        .then_some(e)
+        e.can_discuss(w, p).then_some(e)
+    }
+}
+
+impl Actor {
+    pub fn has_offers(&self) -> bool {
+        self.health > 0
+            && (self.villager().is_some()
+                || self.zombie_villager().is_some()
+                || matches!(self.body, Body::Creature(Creature::WanderingTrader)))
     }
 
+    pub fn can_discuss(&self, w: &mut World, p: &Player) -> bool {
+        self.has_offers()
+            && clear_line(
+                w,
+                p.eye().to_array(),
+                above(
+                    self.at,
+                    if matches!(self.body, Body::Young(_)) {
+                        0.5
+                    } else {
+                        1.
+                    },
+                ),
+            )
+    }
+}
+
+impl ActorView {
+    pub fn villager_target<'a>(
+        entities: &'a [Self],
+        w: &mut World,
+        p: &Player,
+        hit: Option<Cell>,
+    ) -> Option<&'a Self> {
+        if !entities.iter().any(|e| e.has_offers()) {
+            return None;
+        }
+        Self::nearest(entities, w, p, hit).filter(|e| e.can_discuss(w, p))
+    }
+}
+
+impl Life {
     pub(in crate::life) fn villager_use(
         &mut self,
         w: &mut World,
@@ -657,8 +680,10 @@ impl Life {
             career.fill_order(i)
         } else {
             career.record(cost);
-            if career.used == STOCK {
-                self.entities[index].fleece |= EXHAUSTED;
+            if career.used == STOCK
+                && let Form::Villager { exhausted, .. } = &mut self.entities[index].form
+            {
+                *exhausted = true;
             }
             career.advance(cost.id)
         };
@@ -764,7 +789,7 @@ mod tests {
             let sold_out = |life: &Life| {
                 let worker = &life.entities[0];
                 if post == BrewingStand {
-                    life.village_view(guest, 0, &life.entities)
+                    life.village_view(guest, 0, &life.resident_views())
                         .market_offer(worker, 0, Some(Stack::one(EMERALD)))
                         .unwrap()
                         .sold_out

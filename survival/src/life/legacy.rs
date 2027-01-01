@@ -1,8 +1,9 @@
 //! Positional save records for older worlds. Decode their frozen layouts before
 //! filling in the fields that were added to the live simulation.
-use super::{Body, Cell, Entity, Explorer, Life, Point, Station};
+use super::{Actor, Body, Cell, Entity, Explorer, Form, Life, Point, Station};
 use super::{Creature, ShotKind};
 use crate::{CraftGrid, Furnace, Inventory, Pack, Stack, Vitals};
+use rustcraft_voxel::Generator;
 use rustcraft_voxel::vehicles::VehicleKind;
 use serde::Deserialize;
 
@@ -41,13 +42,10 @@ struct LegacyEntity {
 impl From<LegacyEntity> for Entity {
     fn from(old: LegacyEntity) -> Self {
         Self {
-            id: old.id,
-            at: old.at,
-            body: old.body.into(),
-            health: old.health.into(),
+            actor: super::Actor::new(old.id, old.at, old.body.into(), old.health.into()),
+            birth: None,
+            carried_hp: None,
             age: old.age,
-            kit: Default::default(),
-            fleece: 0,
         }
     }
 }
@@ -63,6 +61,20 @@ pub struct LegacyLife {
 }
 impl From<LegacyLife> for Life {
     fn from(v: LegacyLife) -> Self {
+        // The two retired positional alternatives represented equipment
+        // and power, never separate species. Keep their original handles.
+        let mut life = Self::legacy();
+        for old in &v.entities {
+            match old.body {
+                OldBody::SaddledPig => {
+                    life.saddles.insert(old.id, None);
+                }
+                OldBody::ChargedCreeper => {
+                    life.legacy_charged.insert(old.id);
+                }
+                _ => {}
+            }
+        }
         Self {
             time: v.time,
             entities: v.entities.into_iter().map(Entity::from).collect(),
@@ -73,7 +85,7 @@ impl From<LegacyLife> for Life {
                 .collect(),
             torches: v.torches,
             next_id: v.next_id,
-            ..Self::legacy()
+            ..life
         }
     }
 }
@@ -184,7 +196,20 @@ macro_rules! positional_tags {
     }
 }
 
-positional_tags!(OldCreature => Creature {
+// Positional saves and the following unversioned JSON format had the same
+// roster. Check names against that roster even after a new egg is registered.
+macro_rules! old_creatures {
+    ($($tag:ident),+ $(,)?) => {
+        positional_tags!(OldCreature => Creature { $($tag),+ });
+        impl Creature {
+            pub(super) fn in_old_roster(self) -> bool {
+                matches!(self, $(Self::$tag)|+)
+            }
+        }
+    }
+}
+
+old_creatures! {
     Zombie,
     Sheep,
     Cow,
@@ -273,7 +298,109 @@ positional_tags!(OldCreature => Creature {
     Zoglin,
     ZombieHorse,
     ZombieNautilus,
-});
+}
+
+impl Life {
+    pub(crate) fn check_old_equipment<'a>(
+        players: impl Iterator<Item = &'a Explorer>,
+    ) -> std::io::Result<()> {
+        check_eggs(players.flat_map(super::apiary::possessions))
+    }
+
+    pub(crate) fn prepare_old_residents(
+        &mut self,
+        terrain: Generator,
+        visited_gate: bool,
+    ) -> std::io::Result<()> {
+        self.check_old_residents()?;
+        check_eggs(self.physical_stacks())?;
+        // A 1.5 writer can preserve an older animal. The generator survives
+        // these intermediate upgrades even when the save envelope changes.
+        let early = matches!(
+            terrain,
+            Generator::Preview
+                | Generator::Launch
+                | Generator::LaunchWilderness
+                | Generator::Millwater
+                | Generator::Riverbanks
+                | Generator::RiverbanksWilderness
+                | Generator::Uplands
+                | Generator::UplandsWilderness
+                | Generator::Nether
+        );
+        for e in &mut self.entities {
+            let (Body::Creature(kind) | Body::Young(kind)) = e.body else {
+                continue;
+            };
+            // An old gate could leave a Pigman leader's roll under a
+            // different handle. Never transfer a roll by matching numbers.
+            let missing_roll =
+                visited_gate && kind == Creature::Pigman && !self.horde.has_member(e.id);
+            if (missing_roll || early && e.early_health_limit().is_some())
+                && e.health > e.base_health(kind, &self.environment.owner, &self.horses)
+            {
+                e.carried_hp = Some(e.health);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn check_old_residents(&self) -> std::io::Result<()> {
+        for actor in self.saved_actors() {
+            if actor.carried_hp.is_some() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "Unexpected carried health in an earlier checkpoint",
+                ));
+            }
+            if let Body::Creature(kind) | Body::Young(kind) = actor.body
+                && !kind.in_old_roster()
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!(
+                        "Actor {} has a species unknown to the original save format",
+                        actor.id
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Actor {
+    /// Early wild spawns used a shared default, bred chicks could grow up
+    /// with eight health, and the Nether used twenty for unmarked cubes.
+    pub(super) fn early_health_limit(&self) -> Option<u16> {
+        use Creature::*;
+        match self.body {
+            Body::Creature(Sheep | Wolf | Silverfish) => Some(10),
+            Body::Creature(Chicken) | Body::Young(Chicken) => Some(8),
+            Body::Creature(MagmaCube) if self.form == Form::Natural => Some(20),
+            _ => None,
+        }
+    }
+}
+
+fn check_eggs(stacks: impl Iterator<Item = Stack>) -> std::io::Result<()> {
+    for s in stacks {
+        if s.id == 383
+            && s.meta != u64::from(crate::eggs::DRAGON)
+            && !crate::eggs::from_meta(s.meta).is_some_and(|egg| egg.kind.in_old_roster())
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!(
+                    "Egg {} was not issued in this save format. Restore the original world.",
+                    s.meta
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
 positional_tags!(OldShot => ShotKind {
     IceBall, Trident, WindCharge, SmallFireball, Fireball, Potion, Skull,
     BlueSkull, Fangs, DragonFireball, Spit
@@ -336,8 +463,8 @@ impl From<OldBody> for Body {
             Missile { velocity, arrow } => Self::Missile { velocity, arrow },
             Vehicle(k, y) => Self::Vehicle(k.into(), y),
             Thrown { velocity, item } => Self::Thrown { velocity, item },
-            SaddledPig => Self::SaddledPig,
-            ChargedCreeper => Self::ChargedCreeper,
+            SaddledPig => Self::Creature(super::Creature::Pig),
+            ChargedCreeper => Self::Creature(super::Creature::Creeper),
             FallingBlock { id, descent } => Self::FallingBlock { id, descent },
             PrimedTnt(t) => Self::PrimedTnt(t),
             ShulkerBullet { velocity } => Self::ShulkerBullet { velocity },

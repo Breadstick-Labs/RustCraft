@@ -22,7 +22,7 @@ fn fox_run(seed: u64, white: bool, young: bool, snow: Block) -> Game {
         Body::Creature(Creature::Fox)
     };
     g.life.entity([8.5, y, 6.5], body, 10);
-    g.life.entities[0].fleece = u8::from(white);
+    g.life.entities[0].paint(u8::from(white));
     g.life
         .entity([16.5, y, 6.5], Body::Creature(Creature::Chicken), 4);
     g

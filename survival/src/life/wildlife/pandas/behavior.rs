@@ -23,10 +23,10 @@ fn begin(me: Mob, draw: u64) -> Option<Activity> {
     // A decision every other tick. Playful and weak pandas get an
     // additional chance before the ordinary roll and sneeze checks.
     let extra = mix(draw);
-    if me.young && (me.appearance == Weak as u8 && trial(extra, 250) || trial(draw, 3000)) {
+    if me.young && (me.form.coat() == Weak as u8 && trial(extra, 250) || trial(draw, 3000)) {
         return Some(Sneeze(1));
     }
-    let playful = me.appearance == Playful as u8;
+    let playful = me.form.coat() == Playful as u8;
     if (playful || me.young)
         && (playful && trial(draw.rotate_left(32), 30) || trial(extra.rotate_left(32), 250))
     {
@@ -35,7 +35,7 @@ fn begin(me: Mob, draw: u64) -> Option<Activity> {
             heading: (extra >> 16) as u8,
         });
     }
-    (me.appearance == Lazy as u8 && trial(draw.rotate_left(13), 200)).then_some(OnBack)
+    (me.form.coat() == Lazy as u8 && trial(draw.rotate_left(13), 200)).then_some(OnBack)
 }
 
 impl Life {
@@ -64,7 +64,7 @@ impl Life {
                 continue;
             };
             if e.id != struck.id
-                && (me.appearance != Aggressive as u8
+                && (me.form.coat() != Aggressive as u8
                     || (e.at[0] - struck.at[0]).abs() >= 16.5 + me.radius()
                     || (e.at[2] - struck.at[2]).abs() >= 16.5 + me.radius()
                     || e.at[1] >= struck.at[1] + 11.
@@ -149,7 +149,7 @@ impl Brain {
     ) -> Plan {
         let me = s.me;
         let now = s.now;
-        let worried = me.appearance == Worried as u8;
+        let worried = me.form.coat() == Worried as u8;
         let wait = Plan::wait(Goal::Rest, me.at).until(now + 1);
         let dry = w
             .loaded_block(cell(me.at))
@@ -211,7 +211,7 @@ impl Brain {
                 frame: frame + 1,
                 heading,
             }),
-            Some(OnBack) if me.appearance == Lazy as u8 => Some(if decide && trial(draw, 1000) {
+            Some(OnBack) if me.form.coat() == Lazy as u8 => Some(if decide && trial(draw, 1000) {
                 Rested(200)
             } else {
                 OnBack
@@ -255,7 +255,7 @@ fn panda_idle_chances_track_expressed_traits_and_age() {
             20,
         );
         let e = l.entities.last_mut().unwrap();
-        e.fleece = gene as u8;
+        e.paint(gene as u8);
         let me = e.collision_body().unwrap();
         let mut counts = [0, 0, 0];
         for n in 0..150_000 {

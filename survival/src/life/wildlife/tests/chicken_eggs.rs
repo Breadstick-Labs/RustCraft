@@ -46,14 +46,16 @@ fn a_restored_egg_can_always_be_sent_to_observers() {
     let mut life = Life::default();
     life.throw_item(point(0, 0), [1., 0., 0.], 344, None);
     for color in [0, 1, 2, 3, 255] {
-        life.entities[0].fleece = color;
+        life.entities[0].form = Form::Egg { color };
         let data = serde_json::to_vec(&life).unwrap();
         assert_eq!(serde_json::from_slice::<Life>(&data).is_ok(), color <= 2);
     }
     let mut old = serde_json::to_value(&life).unwrap();
-    old["entities"][0].as_object_mut().unwrap().remove("fleece");
+    old["entities"][0].as_object_mut().unwrap().remove("form");
     assert_eq!(
-        serde_json::from_value::<Life>(old).unwrap().entities[0].fleece,
+        serde_json::from_value::<Life>(old).unwrap().entities[0]
+            .form
+            .egg_color(),
         0
     );
 }
@@ -65,7 +67,7 @@ fn first_egg_follows_the_hen_coat_without_voice_bits() {
         let (mut farmer, p) = player(42, 1);
         farmer.pack.items.belt[0] = Some(Stack::one(295));
         life.spawn_creature(point(0, 0), Chicken);
-        life.entities[0].fleece = coat | 32;
+        life.entities[0].form = Form::breed(Creature::Chicken, coat, 1);
         let id = life.entities[0].id;
         life.tick_players(&mut w, [(&farmer, &p)]);
         let wait = life.brains[&id].egg_wait;
@@ -126,7 +128,7 @@ fn throw_egg(meta: u64, id: u64, dispense: bool) -> Vec<u8> {
     assert_eq!(view.len(), 1);
     assert!(matches!(view[0].body, Body::Thrown { item: 344, .. }));
     assert_eq!(view[0].id, id);
-    assert_eq!(view[0].fleece, meta as u8);
+    assert_eq!(view[0].form.egg_color(), meta as u8);
     assert_eq!(
         life.throwers.get(&id).copied(),
         (!dispense).then_some(actor.owner)
@@ -138,7 +140,7 @@ fn throw_egg(meta: u64, id: u64, dispense: bool) -> Vec<u8> {
         .map(|e| {
             assert!(matches!(e.body, Body::Young(Chicken)));
             assert_eq!(e.health, Chicken.max_hp());
-            e.fleece & 15
+            e.form.coat()
         })
         .collect()
 }

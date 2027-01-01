@@ -11,7 +11,7 @@ use eframe::{
 };
 use glam::{Mat4, Vec3};
 use rustcraft_survival::{
-    life::{Body, Creature, Entity, Life},
+    life::{ActorView, Body, Creature},
     travel::Dimension,
 };
 use rustcraft_voxel::{Block, ChunkPos, World};
@@ -29,13 +29,13 @@ pub fn world() -> World {
 
 pub struct Lake {
     pivot: Vec3,
-    flock: Vec<Entity>,
+    flock: Vec<ActorView>,
     started: Option<f64>,
 }
 
 impl Default for Lake {
     fn default() -> Self {
-        let mut cast = Life::default();
+        let mut cast = crate::avatars::Cast::default();
         cast.entity(
             (CENTER + Vec3::new(16., 1., 0.)).to_array(),
             Body::Creature(Creature::Sheep),
@@ -127,6 +127,7 @@ impl Lake {
             &renderer.device,
             &renderer.queue,
             ActorFrame {
+                cages: Default::default(),
                 local_craft: false,
                 #[cfg(feature = "item-studio")]
                 shot_seats: None,

@@ -15,29 +15,30 @@ pub(in crate::life) fn heat_arrow(
     if delta.iter().any(|v| !v.is_finite() || v.abs() > 8.) {
         return;
     }
-    if projectile.fleece != u8::MAX {
-        projectile.fleece = projectile.fleece.saturating_sub(1);
+    let mut fire_ticks = projectile.form.fire_ticks();
+    if fire_ticks != u8::MAX {
+        fire_ticks = fire_ticks.saturating_sub(1);
     }
     let mut p = cell(start);
     // Check the shaft's exposure before tracing. Unlike a player, an arrow
     // can shelter directly under the block above it. Never load a column
     // just to check for rainfall at an inactive chunk boundary.
     let [x, y, z] = p;
-    if projectile.fleece > 0
+    if fire_ticks > 0
         && weather != crate::environment::Weather::Clear
         && w.loaded(rustcraft_voxel::ChunkPos::at(x, z)).is_some()
         && weather.precipitation_from(w, [x, y.saturating_add(1), z])
             == Some(crate::environment::Precipitation::Rain)
     {
-        projectile.fleece = 0;
+        fire_ticks = 0;
     }
     let end = cell(dest);
     loop {
         match w.loaded_block(p) {
             Some(Block::Fire | Block::SoulFire | Block::Lava | Block::FlowingLava) => {
-                projectile.fleece = projectile.fleece.max(100)
+                fire_ticks = fire_ticks.max(100)
             }
-            Some(b) if b.is_water() || b.is_waterlogged() => projectile.fleece = 0,
+            Some(b) if b.is_water() || b.is_waterlogged() => fire_ticks = 0,
             _ => {}
         }
         if p == end {
@@ -59,6 +60,7 @@ pub(in crate::life) fn heat_arrow(
             }
         }
     }
+    projectile.form = Form::Arrow { fire_ticks };
 }
 
 // Resolve after tracing the shots, since both cargo drops and explosions
@@ -138,7 +140,7 @@ fn tnt_cart_stops_fire_shots_and_respects_walls_water_and_cold_arrows() {
         let cart = life.fleet.occupied_views().next();
         assert_eq!(cart.is_none(), instant);
         assert_eq!(
-            cart.is_some_and(|(_, flags)| flags != 0),
+            cart.is_some_and(|(_, ride)| ride.flashes() != 0),
             lit,
             "{item} {source:?} {barrier:?}"
         );

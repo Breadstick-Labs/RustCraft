@@ -8,9 +8,9 @@ impl Life {
             return false;
         }
         match e.body {
-            Body::Creature(Sheep) => e.fleece & 16 == 0 && !self.environment.shorn.contains(&e.id),
+            Body::Creature(Sheep) => !e.form.shorn(),
             Body::Creature(Mooshroom) => true,
-            Body::Creature(Bogged | SnowGolem) => e.fleece & 15 == 0,
+            Body::Creature(Bogged | SnowGolem) => !e.form.shorn(),
             Body::Creature(CopperGolem | SulfurCube) => {
                 self.carried(e).is_some() && !self.families.primer.contains_key(&e.id)
             }
@@ -24,11 +24,10 @@ impl Life {
         if !self.ready_to_shear(e) {
             return false;
         }
-        let (id, at, coat) = (e.id, e.at, e.fleece & 15);
+        let (id, at, coat) = (e.id, e.at, e.form.coat());
         let product = match e.body {
             Body::Creature(Sheep) => {
-                self.environment.shorn.insert(id);
-                self.entities[index].fleece |= 16;
+                self.entities[index].set_shorn(true);
                 Stack {
                     id: 35,
                     meta: u64::from(coat),
@@ -40,20 +39,20 @@ impl Life {
                 self.families.forget(id);
                 self.affection.remove(&id);
                 self.entities[index].body = Body::Creature(Cow);
-                self.entities[index].fleece = 0;
+                self.entities[index].form = Form::Natural;
                 Stack {
                     count: 5,
                     ..Stack::one(if coat == 1 { 39 } else { 40 })
                 }
             }
             Body::Creature(Bogged) => {
-                self.entities[index].fleece |= 1;
+                self.entities[index].form = Form::Sheared;
                 let bits = mix(id ^ self.time);
                 self.drop_stack(at, Stack::one(39 + (bits & 1) as u16));
                 Stack::one(39 + ((bits >> 1) & 1) as u16)
             }
             Body::Creature(SnowGolem) => {
-                self.entities[index].fleece |= 1;
+                self.entities[index].form = Form::Sheared;
                 Stack::one(4256)
             }
             Body::Creature(k @ (CopperGolem | SulfurCube)) => {
@@ -62,9 +61,9 @@ impl Life {
                 };
                 if k == SulfurCube {
                     self.families.pickup_delay.insert(id, 100);
-                    self.entities[index].fleece &= !31;
+                    self.entities[index].form = Form::Natural;
                 } else {
-                    self.entities[index].fleece &= !16;
+                    self.entities[index].carry_copper(false);
                 }
                 stack
             }

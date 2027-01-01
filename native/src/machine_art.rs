@@ -391,11 +391,10 @@ impl TrackPose {
 /// Studio can also stage a rear passenger on an empty boat.
 pub(crate) fn occupied_seats(
     view: rustcraft_voxel::vehicles::VehicleView,
-    flags: u8,
+    seats: rustcraft_voxel::vehicles::Seats,
 ) -> impl Iterator<Item = (usize, [f32; 3])> {
-    let occupancy = flags & 3;
-    let first = usize::from(occupancy == 3);
-    (first..usize::from(occupancy).min(view.kind.seat_count()))
+    (0..view.kind.seat_count())
+        .filter(move |&i| if i == 0 { seats.front } else { seats.rear })
         .filter_map(move |index| view.seat(index).map(|feet| (index, feet)))
 }
 
@@ -405,10 +404,11 @@ pub(crate) fn occupied_seats(
 pub(crate) struct Rowing([u8; 2]);
 
 impl Rowing {
-    pub fn advance(&mut self, flags: u8, elapsed: u64) -> bool {
+    pub fn advance(&mut self, paddles: rustcraft_voxel::vehicles::Paddles, elapsed: u64) -> bool {
+        use rustcraft_voxel::vehicles::Paddles;
         let mut catch = false;
-        for (phase, mask) in self.0.iter_mut().zip([0x10, 0x20]) {
-            if flags & mask == 0 {
+        for (phase, side) in self.0.iter_mut().zip([Paddles::Left, Paddles::Right]) {
+            if paddles != Paddles::Forward && paddles != side {
                 *phase = 0;
                 continue;
             }
@@ -949,9 +949,9 @@ mod tests {
     #[test]
     fn turning_moves_only_the_active_blade_and_catches_survive_missed_packets() {
         let mut phases = super::Rowing::default();
-        assert!(!phases.advance(0x10, 1));
-        assert!(phases.advance(0x30, 1));
-        assert!(phases.advance(0x20, 2));
+        assert!(!phases.advance(rustcraft_voxel::vehicles::Paddles::Left, 1));
+        assert!(phases.advance(rustcraft_voxel::vehicles::Paddles::Forward, 1));
+        assert!(phases.advance(rustcraft_voxel::vehicles::Paddles::Right, 2));
         assert_eq!(phases.angles(), [0., 3. * std::f32::consts::TAU / 16.]);
         for ornate in [false, true] {
             let mesh = |angles| {

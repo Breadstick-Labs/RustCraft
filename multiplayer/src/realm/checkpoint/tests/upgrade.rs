@@ -298,7 +298,7 @@ fn historical_world_upgrades_once_and_remains_recoverable_after_rotation() -> Re
         WorldAction::Verify,
         WorldAction::DryRun,
     ] {
-        assert!(world_action(&source, action)?.contains("2 migration steps"));
+        assert!(world_action(&source, action)?.contains("3 migration steps"));
         assert_eq!(fs::read(source.join(INDEX))?, V2);
         assert!(!recovery.exists());
         assert!(!source.join("voxel.lock").exists());
@@ -431,5 +431,105 @@ fn pending_snapshot_holds_the_lock_and_refuses_a_changed_root() -> Result<()> {
     assert!(save.write().is_err());
     assert_eq!(fs::read(&path)?, b"future data");
     assert!(!folder.join("level-b.rcvox").exists());
+    Ok(())
+}
+
+#[test]
+fn a_v3_ominous_trial_previews_its_first_birth_to_a_guest_and_resumes_once() -> Result<()> {
+    use serde_json::json;
+    let tmp = tempfile::tempdir()?;
+    let folder = tmp.path().join("trial");
+    fs::create_dir(&folder)?;
+    HostKey::open(&folder)?;
+    let cell = [8, 116, 8];
+    let mut world = World::new(64);
+    world.set(8, 116, 8, Block::EmptySpawner.trial_pose(true, 2));
+    world.save(&world_file(&folder, true, Dimension::Overworld))?;
+
+    // The selector and the encounter lived in separate lists in v3.
+    // Reopen one step before the first scheduled skeleton.
+    let mut old = Checkpoint::new(Default::default());
+    old.generation = true;
+    old.version = 3;
+    old.tick = 317;
+    old.life.time = 73;
+    let mut state = serde_json::to_value(old)?;
+    state["life"]["relics"] = json!({
+        "waves": [[cell, {"players":[33],"living":[],"spawned":0,"next":74,
+            "cooldown":0,"reward":0,"potato_rewards":false}]],
+        "eggs": [[cell,51]], "claims":[], "vaults":[],
+        "omens":{"33":{"bad_until":[0,0,0,0,0],"trial_until":18034}}
+    });
+    let original = json_root(&state)?;
+    fs::write(folder.join(INDEX), &original)?;
+    let recovery = Recovery::capture::<backup::Server>(&folder, &original)?.destination(&folder);
+    trial_visits(&folder)?;
+    assert_eq!(fs::read(recovery.join(INDEX))?, original);
+    Ok(())
+}
+
+fn trial_visits(folder: &Path) -> Result<()> {
+    use crate::Frame;
+    use rustcraft_survival::life::{CageView, SpawnSpec};
+    let cell = [8, 116, 8];
+    let expected = CageView {
+        cell,
+        occupant: SpawnSpec::Adult(Creature::Skeleton),
+    };
+    let mut owner = [0; 32];
+    owner[0] = 33;
+    let guest = [27; 32];
+    for visit in 0..3 {
+        let mut realm = Realm::open(folder, "64", None)?;
+        assert_eq!(realm.tick, 317 + visit);
+        let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+        assert_eq!(layer.life.time, 73 + visit);
+        assert_eq!(
+            layer.world.get(8, 116, 8),
+            Block::EmptySpawner.trial_pose(true, 2)
+        );
+        let (_, mut owner_view) = realm.join(owner, "Keeper".into(), 2)?;
+        let (_, mut guest_view) = realm.join(guest, "Guest".into(), 2)?;
+        realm
+            .online
+            .get_mut(&owner)
+            .unwrap()
+            .relocate([8.5, 116., 10.5]);
+        realm
+            .online
+            .get_mut(&guest)
+            .unwrap()
+            .relocate([6.5, 116., 10.5]);
+        for before in [true, false] {
+            if !before {
+                realm.advance();
+            }
+            for (id, views) in [(owner, &mut owner_view), (guest, &mut guest_view)] {
+                let frame = realm.frame(&id, views)?;
+                let view = Frame::from_scene(frame.decode_scene()?).expect("guest readback");
+                assert_eq!(view.cages, [expected]);
+                let born = visit != 0 || !before;
+                let mut skeletons = view
+                    .entities
+                    .iter()
+                    .filter(|e| matches!(e.body, Body::Creature(Creature::Skeleton)));
+                assert_eq!(skeletons.next().map(|e| e.id), born.then_some(1));
+                assert!(skeletons.next().is_none());
+            }
+        }
+        realm.checkpoint().write()?;
+        drop(realm);
+        let data = fs::read(folder.join(INDEX))?;
+        let saved: serde_json::Value = serde_json::from_slice(&data[1..])?;
+        let life = &saved["life"];
+        assert_eq!(life["time"], 74 + visit);
+        assert!(life["relics"].get("eggs").is_none());
+        let wave = &life["relics"]["waves"][0][1];
+        assert_eq!(wave["spawned"], 1);
+        assert_eq!(wave["next"], 114);
+        assert_eq!(wave["living"], serde_json::json!([1]));
+        assert!(world_action(folder, WorldAction::Verify)?.contains("0 migration steps"));
+        assert_eq!(fs::read(folder.join(INDEX))?, data);
+    }
     Ok(())
 }

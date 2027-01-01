@@ -137,7 +137,7 @@ fn all_shell_colors_reach_both_observers_after_checkpoint() -> Result<()> {
             dye: Some(dye),
         };
         let e = life.entities.last_mut().unwrap();
-        e.fleece = shell.encode();
+        e.form = rustcraft_survival::life::Form::Shulker(shell);
         shells.push((e.id, shell));
     }
     realm.checkpoint().write()?;
@@ -151,7 +151,7 @@ fn all_shell_colors_reach_both_observers_after_checkpoint() -> Result<()> {
         let copy = Frame::from_scene(frame.decode_scene()?).unwrap();
         for (key, shell) in &shells {
             let e = copy.entities.iter().find(|e| e.id == *key).unwrap();
-            assert_eq!(ShulkerShell::decode(e.fleece), *shell);
+            assert_eq!(e.form.shell(), *shell);
         }
     }
     Ok(())

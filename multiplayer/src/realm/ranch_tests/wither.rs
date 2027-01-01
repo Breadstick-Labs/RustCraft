@@ -15,7 +15,7 @@ fn both_observers_resume_one_awakening_and_count_one_rose_per_victim() -> Result
         l.entities.iter_mut().find(|e| e.id == cow).unwrap().health = 1;
         l.summon_wither([1.5, 116., -1.5]);
         let boss = l.entities.last_mut().unwrap();
-        boss.fleece = 2;
+        boss.form = rustcraft_survival::life::Form::Wither { spawn_ticks: 2 };
         let id = boss.id;
         game.step();
         for t in 0..4 {
@@ -33,7 +33,7 @@ fn both_observers_resume_one_awakening_and_count_one_rose_per_victim() -> Result
                 let e = f.entities.iter().find(|e| e.id == id).unwrap();
                 assert!(matches!(e.body, Body::Creature(Creature::Wither)));
                 assert_eq!(
-                    (e.fleece, e.health),
+                    (e.form.spawn_ticks(), e.health),
                     if t < 2 { (1, 100) } else { (0, 300) }
                 );
                 // A zero-health body remains visible during its defeat animation.

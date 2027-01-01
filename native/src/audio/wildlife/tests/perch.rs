@@ -104,18 +104,18 @@ fn a_carried_bird_never_walks_and_landing_discards_partial_wingbeats() {
 
 #[test]
 fn a_meal_is_consumed_once_even_if_another_attempt_immediately_follows() {
-    for (kind, shift) in [(Cat, 11), (Parrot, 15)] {
+    for kind in [Cat, Parrot] {
         let mut e = resident(Body::Creature(kind));
         let mut scene = Nearby::default();
         for (t, bite, event) in [
-            (1, 0u32, false),
+            (1, 0u8, false),
             (4, 2, true),
             (5, 3, false),
             (6, 1, true),
             (9, 4, false),
             (21, 1, false),
         ] {
-            e.kit = (bite << shift).try_into().unwrap();
+            e = e.with_pet_meal(bite.checked_sub(1));
             assert_eq!(
                 listen(&mut scene, &e, t).map(|v| v.sound),
                 event.then_some(Sound::Action(Feed))
@@ -160,13 +160,14 @@ fn timing_and_voice_are_independent_of_the_coat() {
         assert_eq!(perch::pause(Parrot, id, 20), domestic);
         assert_eq!(perch::pause(Ocelot, id, 20), domestic + 780);
     }
-    let call = |young, fleece| {
+    let call = |young, coat, voice, bonded| {
         let mut e = resident(if young {
             Body::Young(Cat)
         } else {
             Body::Creature(Cat)
         });
-        e.fleece = fleece;
+        e.form = Form::breed(Cat, coat, voice);
+        e = e.with_companion_pose(bonded, false);
         let seed = perch::inflection(Cat, &e, young, 731);
         render(
             Voice {
@@ -178,8 +179,8 @@ fn timing_and_voice_are_independent_of_the_coat() {
             1.,
         )
     };
-    assert_eq!(call(true, 16), call(true, 48));
-    assert_eq!(call(false, 16), call(false, 21));
-    assert_ne!(call(false, 16), call(false, 48));
-    assert_ne!(call(false, 16), call(false, 0));
+    assert_eq!(call(true, 0, 0, true), call(true, 0, 1, true));
+    assert_eq!(call(false, 0, 0, true), call(false, 5, 0, true));
+    assert_ne!(call(false, 0, 0, true), call(false, 0, 1, true));
+    assert_ne!(call(false, 0, 0, true), call(false, 0, 0, false));
 }

@@ -146,7 +146,7 @@ fn spore_blossom_particles_move_independently_of_the_terrain_mesh() -> Result<()
     };
     set(&mut stage, Block::SporeBlossom);
     mesh(&stage.state, &stage.world, &mut stage.gpu.columns);
-    let mut life = Life::default();
+    let mut life = crate::avatars::Cast::default();
     for look in Look::ALL {
         stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
         let mut changes = HashSet::new();

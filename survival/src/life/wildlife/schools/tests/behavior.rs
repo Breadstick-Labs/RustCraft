@@ -75,14 +75,14 @@ fn pufferfish_expand_near_vulnerable_players_and_relax_in_two_stages() {
     for t in 1..=5 {
         life.time = t;
         life.wildlife_step(&mut world, std::slice::from_ref(&visitor));
-        assert_eq!(life.entities[0].fleece, 0);
+        assert_eq!(life.entities[0].form.puff() as u8, 0);
     }
     for t in 1..=42 {
         let feet = life.entities[0].at;
         life.time += 1;
         life.wildlife_step(&mut world, &[Observer::at(feet)]);
         assert_eq!(
-            life.entities[0].fleece,
+            life.entities[0].form.puff() as u8,
             match t {
                 1 => 0,
                 2..=41 => 1,
@@ -104,7 +104,7 @@ fn pufferfish_expand_near_vulnerable_players_and_relax_in_two_stages() {
         life.time += 1;
         life.wildlife_step(&mut world, &[Observer::at([12.5, 116., 0.5])]);
         assert_eq!(
-            life.entities[0].fleece,
+            life.entities[0].form.puff() as u8,
             match t {
                 1..=62 => 2,
                 63..=102 => 1,
@@ -156,7 +156,7 @@ fn pufferfish_ignore_the_quiet_species_and_restart_a_warning_after_retreat() {
             life.wildlife_step(&mut w, &[Observer::at([12., 116., 0.5])]);
         }
         assert_eq!(
-            life.entities[0].fleece,
+            life.entities[0].form.puff() as u8,
             u8::from(scary),
             "{kind:?}, young={young}"
         );
@@ -178,7 +178,7 @@ fn pufferfish_ignore_the_quiet_species_and_restart_a_warning_after_retreat() {
             life = reload(&life);
         }
         assert_eq!(
-            life.entities[0].fleece,
+            life.entities[0].form.puff() as u8,
             match t {
                 1..=4 => 0,
                 5..=120 => 1,
@@ -264,9 +264,9 @@ fn spines_respect_difficulty_visibility_and_hit_recovery() {
         (Normal, [2, 3]),
         (Hard, [3, 5]),
     ] {
-        for level in [1, 2] {
+        for level in [1u8, 2] {
             let e = &mut life.entities[0];
-            e.fleece = level;
+            e.form = Form::Puffer(Puff::ALL[level as usize]);
             let mut a = Explorer::default();
             touch(&mut world, e, &mut a, FEET, difficulty);
             assert_eq!(a.vitals.health, 20);

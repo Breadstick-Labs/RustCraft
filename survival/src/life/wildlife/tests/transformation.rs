@@ -72,7 +72,7 @@ fn first_exposure_waits_for_activation_even_after_reload() {
             prepare(&mut l, &mut w, shake - 1);
             assert!(l.entities.iter().all(|e| !e.undead_shaking()));
             prepare(&mut l, &mut w, 1);
-            assert!(l.entities.iter().all(Entity::undead_shaking));
+            assert!(l.entities.iter().all(|e| e.undead_shaking()));
             let e = &l.entities[0];
             assert_eq!(l.alchemy.physical_hit(e, 1, &mut l.recovery), (0, true));
             prepare(&mut l, &mut w, 300);
@@ -107,11 +107,11 @@ fn water_and_powder_conversion_preserve_age_and_equipment_through_reload() {
         }
         prepare(&mut l, &mut w, duration - 302);
         for e in &l.entities {
-            assert_eq!(e.fleece, 0);
+            assert_eq!(e.form, Form::Natural);
         }
         prepare(&mut l, &mut w, 1);
         for e in &l.entities {
-            assert_ne!(e.fleece, 0, "{from:?} {medium:?}");
+            assert_eq!(e.form, Form::Transforming, "{from:?} {medium:?}");
             assert!(e.zombie_villager().is_none());
         }
         let mut saved: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
@@ -121,7 +121,7 @@ fn water_and_powder_conversion_preserve_age_and_equipment_through_reload() {
             prepare(state, &mut w, 1);
             check_pair(state, to);
             for e in &state.entities {
-                assert_eq!((e.fleece, e.kit, e.health), (0, kit, to.max_hp()));
+                assert_eq!((e.form, e.kit, e.health), (Form::Natural, kit, to.max_hp()));
             }
         }
     }
@@ -134,7 +134,7 @@ fn submersion_uses_eyes_and_skips_patients_pigmen_and_drowned() {
     for k in [Zombie, Zombie, Pigman, Drowned] {
         add(&mut l, k, 0, 0);
     }
-    l.entities[1].fleece = 3;
+    l.entities[1].form = Form::Infected(villagers::Outfit::from_code(3, false));
     for b in [Body::Creature(Zombie), Body::Young(Zombie)] {
         l.entity(point(3, 0), b, 7);
     }
@@ -160,7 +160,7 @@ fn dry_contact_cancels_even_the_final_tick_and_distance_pauses_conversion() {
         prepare(&mut l, &mut w, duration - 1);
         fill(&mut w, Block::Air);
         prepare(&mut l, &mut w, 1);
-        assert_eq!(l.entities[0].fleece, 0);
+        assert_eq!(l.entities[0].form, Form::Natural);
         fill(&mut w, medium);
         prepare(&mut l, &mut w, duration);
         for _ in 0..4 {
@@ -183,7 +183,7 @@ fn leather_in_any_slot_blocks_snow_but_does_not_prevent_drowning() {
     }
     prepare(&mut l, &mut w, 500);
     for e in &l.entities {
-        assert_eq!(e.fleece, 0);
+        assert_eq!(e.form, Form::Natural);
         assert!(matches!(e.body, Body::Creature(Zombie)));
     }
     fill(&mut w, Block::Water);

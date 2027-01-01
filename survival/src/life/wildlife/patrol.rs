@@ -9,14 +9,14 @@ pub(super) use travel::March;
 #[cfg(test)]
 mod tests;
 
-impl Entity {
+impl crate::life::Actor {
     pub fn patrol_captain(&self) -> bool {
-        matches!(self.body, Body::Creature(Creature::Pillager)) && self.fleece & 15 == 1
+        matches!(self.body, Body::Creature(Creature::Pillager)) && self.form == Form::Captain
     }
 
     pub(super) fn lead_patrol(&mut self) {
         debug_assert!(matches!(self.body, Body::Creature(Creature::Pillager)));
-        self.fleece = (self.fleece & !15) | 1;
+        self.form = Form::Captain;
     }
 }
 

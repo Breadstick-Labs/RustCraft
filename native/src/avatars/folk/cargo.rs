@@ -97,18 +97,21 @@ fn sprig(m: &mut Model<'_>, block: Block) {
 #[test]
 fn enderman_carries_the_right_mesh_in_both_styles() {
     use crate::avatars::CreatureModel;
-    use rustcraft_survival::life::Entity;
-    let mut e: Entity = serde_json::from_value(serde_json::json!({
-        "body":{"Creature":"Enderman"},"id":13,"health":40,"at":[0.,0.,0.],"age":0
-    }))
-    .unwrap();
+    use rustcraft_survival::life::ActorView;
+    let mut e = ActorView::staged(
+        13,
+        [0.; 3],
+        rustcraft_survival::life::Body::Creature(rustcraft_survival::life::Creature::Enderman),
+        rustcraft_survival::life::Form::Natural,
+    );
+    e.health = 40;
     let empty = CreatureModel::of(&e).unwrap();
     for ornate in [false, true] {
         let mut body = Vec::new();
         empty.append_with_style(&mut body, [0.; 3], ornate);
         let mut hands = 0;
         for code in 1..=u8::MAX {
-            e.fleece = code;
+            e.form = rustcraft_survival::life::Form::CarriedBlock { slot: code };
             let key = CreatureModel::of(&e).unwrap();
             if e.enderman_block().is_none() {
                 assert!(key == empty);
@@ -126,6 +129,6 @@ fn enderman_carries_the_right_mesh_in_both_styles() {
             assert!(pose.iter().all(|v| !matches!(v.tile & 255, 8 | 9)));
         }
         assert_eq!(hands, 46);
-        e.fleece = 0;
+        e.form = rustcraft_survival::life::Form::Natural;
     }
 }

@@ -112,14 +112,14 @@ fn check_saw(mut world: World, [x, y, z]: [i32; 3]) {
         Body::Creature(Creature::Villager),
         20,
     );
-    let newcomer = life.entities.clone();
+    let newcomer = life.visible(feet);
     audio.mason_work(&newcomer, &world, 0, 2499, feet, 1.);
     life.tick(&mut world, &[feet]);
     assert_eq!(
         life.entities[0].villager().unwrap().profession,
         Profession::Mason
     );
-    let ready = &life.entities;
+    let ready = &life.visible(feet);
     audio.mason_work(ready, &world, 1, 2500, feet, 1.);
     let tone = rx.try_recv().unwrap();
     assert!(matches!(tone.cue, Cue::Saw(Saw::Work)));

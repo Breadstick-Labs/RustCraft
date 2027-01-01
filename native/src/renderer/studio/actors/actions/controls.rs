@@ -267,12 +267,13 @@ mod tests {
     fn motion_picker_reaches_each_form_and_respects_its_cli_choices() {
         for base in Actor::all() {
             let mut choices = vec![base];
-            if let Actor::Mob(Mob::Creature { kind, fleece, .. }) = base
+            if let Actor::Mob(Mob::Creature { kind, look, .. }) = base
                 && young_form(kind)
+                && !look.adult_only()
             {
                 choices.push(Actor::Mob(Mob::Creature {
                     kind,
-                    fleece,
+                    look,
                     young: true,
                 }));
             }
@@ -330,7 +331,7 @@ mod tests {
         d.actor = Actor::Mob(Mob::Creature {
             kind: Creature::Skeleton,
             young: true,
-            fleece: 0,
+            look: Default::default(),
         });
         refresh(&mut d);
         assert_eq!(Mode::active(&d), Mode::Orbit);

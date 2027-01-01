@@ -26,7 +26,9 @@ fn two_visitors_share_one_bastion_guard_detail_across_a_restart() -> Result<()> 
     }
     game.step();
 
-    let detail = |entities: &[Entity]| {
+    fn detail<T: std::ops::Deref<Target = rustcraft_survival::life::Actor>>(
+        entities: &[T],
+    ) -> Vec<(u64, Creature, rustcraft_survival::life::MobKit, Weapon)> {
         entities
             .iter()
             .filter_map(|e| {
@@ -36,8 +38,8 @@ fn two_visitors_share_one_bastion_guard_detail_across_a_restart() -> Result<()> 
                 };
                 Some((e.id, kind, e.kit, e.weapon()))
             })
-            .collect::<Vec<_>>()
-    };
+            .collect()
+    }
     let expected = detail(&game.layers[&Dimension::Nether].life.entities);
     assert!(
         expected

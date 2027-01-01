@@ -6,7 +6,7 @@ const THIRD: Id = [3; 32];
 fn camel_passengers_add_one_count_plus_a_mount_and_peer_per_pair() -> Result<()> {
     use rustcraft_survival::life::horses::HorseView;
     let mut view = HorseView::default();
-    let old = postcard::to_allocvec(&(&view.cages, &view.animals, &view.jockeys))?.len();
+    let old = postcard::to_allocvec(&(&view.animals, &view.jockeys))?.len();
     assert_eq!(postcard::to_allocvec(&view)?.len() - old, 1);
     view.rear.push((u64::MAX, 2));
     assert_eq!(postcard::to_allocvec(&view)?.len() - old, 12);

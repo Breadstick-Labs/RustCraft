@@ -107,7 +107,7 @@ struct Observation {
     hedge: Block,
 }
 
-fn observe(w: &mut World, entities: &[rustcraft_survival::life::Entity]) -> Observation {
+fn observe(w: &mut World, entities: &[rustcraft_survival::life::ActorView]) -> Observation {
     Observation {
         output: w.get(OUTPUT[0], OUTPUT[1], OUTPUT[2]),
         cake: w.get(0, 110, 3),

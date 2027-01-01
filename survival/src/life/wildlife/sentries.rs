@@ -40,6 +40,22 @@ pub(in crate::life) struct Sentries {
 }
 
 impl Sentries {
+    pub(in crate::life) fn check_records(
+        &self,
+        ids: crate::life::identity::Issued,
+    ) -> std::io::Result<()> {
+        ids.map(&self.targets)?;
+        ids.set(&self.residents)?;
+        ids.set(&self.falling)?;
+        if let Some(shots) = &self.launching {
+            ids.map(shots)?;
+            for &id in shots.values() {
+                ids.actor(id)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(in crate::life) fn discard(&mut self, id: u64) {
         self.targets.remove(&id);
         if let Some(launching) = &mut self.launching {
@@ -71,8 +87,7 @@ const ATTACH: [Cell; 6] = [
     [-1, 0, 0],
     [1, 0, 0],
 ];
-#[cfg(test)]
-const OPEN: u8 = 8;
+
 pub(in crate::life) const BULLET_RADIUS: f32 = 0.15625;
 
 fn base([x, y, z]: Cell) -> Point {
@@ -158,24 +173,24 @@ impl Life {
     }
 }
 
-impl Entity {
+impl Actor {
     pub(in crate::life) fn closed_shell(&self) -> bool {
-        matches!(self.body, Body::Creature(Creature::Shulker))
-            && !ShulkerShell::decode(self.fleece).open
+        matches!(self.body, Body::Creature(Creature::Shulker)) && !self.form.shell().open
     }
 
     pub(in crate::life) fn lid(&self) -> Option<Point> {
         if !matches!(self.body, Body::Creature(Creature::Shulker)) {
             return None;
         }
-        let shell = ShulkerShell::decode(self.fleece);
+        let shell = self.form.shell();
         if !shell.open {
             return None;
         }
         let d = ATTACH[usize::from(shell.face)];
         Some(std::array::from_fn(|i| self.at[i] - d[i] as f32))
     }
-
+}
+impl Entity {
     pub(in crate::life) fn bullet_contact(
         &mut self,
         actor: &mut Explorer,
@@ -233,7 +248,10 @@ impl Life {
                     };
                     self.sentries.occupied.insert(p);
                     self.spawn_creature(base(p), Creature::Shulker);
-                    self.entities.last_mut().unwrap().fleece = face;
+                    self.entities.last_mut().unwrap().form = Form::Shulker(ShulkerShell {
+                        face,
+                        ..Default::default()
+                    });
                 }
             }
         }
@@ -432,10 +450,10 @@ impl Life {
         let e = &self.entities[index];
         let p = cell(e.at);
         let id = Some(e.id);
-        let mut shell = ShulkerShell::decode(e.fleece);
+        let mut shell = e.form.shell();
         let Some(face) = self.attachment(w, p, players, id) else {
             shell.open = false;
-            self.entities[index].fleece = shell.encode();
+            self.entities[index].form = Form::Shulker(shell);
             self.relocate_shell(w, players, index, roll);
             return;
         };
@@ -443,7 +461,7 @@ impl Life {
         let open = shell.open;
         shell.open = target.is_some();
         shell.face = face;
-        e.fleece = shell.encode();
+        e.form = Form::Shulker(shell);
         let Some(player) = target else {
             return;
         };

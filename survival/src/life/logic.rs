@@ -233,11 +233,11 @@ impl Life {
         let rest = rest.trim();
         match verb {
             "/help" | "/?" => Ok(
-                "Use /give @s ID for Barrier 4389, Light 4390 (default 15, try 4390:8), Structure Void 4391, Command Block 4394, Wither Spawn Egg 383:190 or Ender Dragon Spawn Egg 383:191. See /logic help, /logic help items and /test help."
+                "Use /give @s ID for Barrier 4389, Light 4390 (default 15, try 4390:8), Structure Void 4391, Command Block 4394, Wither Spawn Egg 383:190, Ender Dragon Spawn Egg 383:191 or Lantern Moth Spawn Egg 383:192. See /logic help, /logic help items and /test help."
                     .into(),
             ),
             "/give" => {
-                const USAGE: &str = "Use /give @s with ID 4389–4391 or 4394–4400, a light level like 4390:8, or a boss egg like 383:190";
+                const USAGE: &str = "Use /give @s with ID 4389–4391 or 4394–4400, a light level like 4390:8, or a special egg like 383:192";
                 let token = rest.strip_prefix("@s ").ok_or(USAGE)?;
                 let item = if let Some(number) = token.strip_prefix("4390:") {
                     let level = number

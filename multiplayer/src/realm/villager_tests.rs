@@ -9,11 +9,11 @@ use crate::{
 use ed25519_dalek::SigningKey;
 use rustcraft_survival::{
     Stack,
-    life::{Body, Creature, Entity, villagers::Profession},
+    life::{ActorView, Body, Creature, villagers::Profession},
 };
 use rustcraft_voxel::Block;
 
-fn worker(frame: &Frame) -> &Entity {
+fn worker(frame: &Frame) -> &ActorView {
     frame
         .entities
         .iter()
@@ -141,8 +141,8 @@ async fn market(currency: u16) -> Result<()> {
     let farmer = worker(&frame);
     let peer = browser_frame(&mut visitor, false).await?;
     assert_eq!(
-        (worker(&peer).id, worker(&peer).fleece),
-        (farmer.id, farmer.fleece)
+        (worker(&peer).id, worker(&peer).form),
+        (farmer.id, farmer.form)
     );
     let buy = Input {
         command: Some(Command::Use),
@@ -320,7 +320,7 @@ async fn browsing_is_exclusive_and_relative_to_each_travellers_view() -> Result<
             let id = escorted_counter(realm);
             let life = &realm.layers[&Dimension::Overworld].life;
             let e = life.entities.iter().find(|e| e.id == id).unwrap();
-            let view = life.village_view(e.at, 0, std::slice::from_ref(e));
+            let view = life.village_view(e.at, 0, &life.visible(e.at));
             let offer = view.trader_offer(e, 0).unwrap();
             for id in realm.online.keys() {
                 let pack = &mut realm.explorers.get_mut(id).unwrap().pack.items;
@@ -419,7 +419,7 @@ async fn travellers_share_one_board_and_keep_the_last_sale_across_a_restart() ->
             let id = escorted_counter(realm);
             let life = &realm.layers[&Dimension::Overworld].life;
             let e = life.entities.iter().find(|e| e.id == id).unwrap();
-            let view = life.village_view(e.at, 0, std::slice::from_ref(e));
+            let view = life.village_view(e.at, 0, &life.visible(e.at));
             let (slot, offer) = (4..=8)
                 .map(|s| (s, view.trader_offer(e, s).unwrap()))
                 .min_by_key(|(_, o)| o.stock)
@@ -770,12 +770,15 @@ async fn allay_reference_item_can_change_hands_across_clients_and_restart() -> R
             2 => items.push(items[0]),
             3 => e.health = 0,
             4 => e.body = Body::Drop(one),
-            5 => e.fleece &= !1,
-            6 => e.fleece |= 128,
+            5 => e.set_allay(Default::default()),
+            6 => e.form = rustcraft_survival::life::Form::Captain,
             7 => items.clear(),
             _ => {
                 items.clear();
-                e.fleece = 2;
+                e.set_allay(rustcraft_survival::life::AllayPose {
+                    delivering: true,
+                    ..Default::default()
+                });
             }
         }
         assert!(Frame::from_scene(scene).is_none(), "{defect}");

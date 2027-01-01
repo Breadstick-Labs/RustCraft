@@ -25,7 +25,7 @@ fn enderman_moves_one_block_through_a_checkpoint() {
             g.world.get(6, 116, 6),
             if success { Block::Air } else { source }
         );
-        assert_eq!(g.life.entities[0].fleece != 0, success);
+        assert_eq!(g.life.entities[0].enderman_block().is_some(), success);
         assert_eq!(g.world.get(8, 116, 7), Block::Air);
         g.wait(1);
         g.reload();
@@ -33,7 +33,7 @@ fn enderman_moves_one_block_through_a_checkpoint() {
             g.world.get(8, 116, 7),
             if success { source } else { Block::Air }
         );
-        assert_eq!(g.life.entities[0].fleece, 0);
+        assert_eq!(g.life.entities[0].enderman_block(), None);
         assert_eq!(g.world.get(7, 116, 6), cover);
     }
 }
@@ -122,16 +122,14 @@ fn enderman_growth_cannot_create_a_carried_block() {
     let mut save = serde_json::to_value(&g.life).unwrap();
     save["entities"][0]["age"] = 23_999.into();
     for code in [19, 255] {
-        save["entities"][0]["fleece"] = code.into();
+        save["entities"][0]["form"] =
+            serde_json::to_value(Form::CarriedBlock { slot: code }).unwrap();
         assert!(
             serde_json::from_value::<Life>(save.clone()).is_err(),
             "{code}"
         );
     }
-    save["entities"][0]
-        .as_object_mut()
-        .unwrap()
-        .remove("fleece");
+    save["entities"][0]["form"] = serde_json::to_value(Form::Natural).unwrap();
     g.life = serde_json::from_value(save).unwrap();
     g.wait(1);
     g.reload();

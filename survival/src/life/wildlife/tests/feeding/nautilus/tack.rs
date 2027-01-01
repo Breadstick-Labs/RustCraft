@@ -281,22 +281,25 @@ fn nautilus_target_works_with_local_bonds_and_projected_bonds_without_an_owner_i
     for kind in [Nautilus, ZombieNautilus] {
         let (mut host, mut w, id) = stock(kind);
         let (visitor, p) = keeper(12, 0);
-        let mut client = pool().0;
-        client.entities = host.visible(p.feet);
-        assert!(client.environment.owner.is_empty());
+        let client = host.visible(p.feet);
         let local = host.horse_target(&mut w, &p, None).unwrap();
-        let view = host.horse_view(p.feet, std::slice::from_ref(local), &visitor, []);
+        assert_eq!(local.id, id);
+        let view = host.horse_view(p.feet, &client, &visitor, []);
         assert!(
             view.animal(id)
                 .is_some_and(|h| h.tame && h.tack == Tack::default())
         );
-        assert_eq!(
-            client.horse_target(&mut w, &p, None).map(|e| e.id),
-            Some(id)
-        );
+        let picked = ActorView::nearest(&client, &mut w, &p, None).unwrap();
+        assert_eq!((picked.id, picked.mount_kind()), (id, Some(kind)));
+        assert!(!serde_json::to_string(picked).unwrap().contains("owner"));
         host.environment.owner.clear();
         assert!(host.horse_target(&mut w, &p, None).is_none());
-        client.entities = host.visible(p.feet);
-        assert!(client.horse_target(&mut w, &p, None).is_none());
+        let client = host.visible(p.feet);
+        assert!(
+            ActorView::nearest(&client, &mut w, &p, None)
+                .unwrap()
+                .mount_kind()
+                .is_none()
+        );
     }
 }

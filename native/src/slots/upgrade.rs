@@ -60,7 +60,6 @@ struct Opened {
 impl Opened {
     fn read(path: &Path, bytes: &[u8]) -> io::Result<Self> {
         let (mut info, schema) = Desktop::metadata(path, bytes)?;
-        info.validate()?;
         let (world, sum) = World::load_checked(&path.join(terrain_file(info.checkpoint)))?;
         let mut layers = BTreeMap::from([(info.explorer.journey.dimension, sum)]);
         let mut parked = BTreeMap::new();
@@ -75,13 +74,12 @@ impl Opened {
             layers.insert(dim, sum);
             parked.insert(dim, layer);
         }
-        Slot::resume_dimensions(&mut info, &world, &parked)?;
         let source = match &schema {
             Some(value) => Source::Versioned(value),
             None if info.sharing.is_some() => Source::SharedV1,
             None => Source::Private,
         };
-        let plan = Plan::build(source, layers)?;
+        let plan = Slot::prepare_checkpoint(&mut info, &world, &parked, source, layers)?;
         Ok(Self {
             info,
             world,

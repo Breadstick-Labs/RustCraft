@@ -27,7 +27,7 @@ fn shearing_once_is_authoritative_and_survives_restart() {
         a.pack.items.belt[0] = Some(Stack::one(359));
         press(&mut l, &mut w, &mut a, &p, Use);
         l = reload(&l);
-        assert_eq!(mob(&l, id).fleece & 15, 1);
+        assert_eq!(mob(&l, id).form.coat(), 1);
         let first = drops(&l);
         if kind == SnowGolem {
             assert_eq!(first, [Stack::one(4256)]);
@@ -49,7 +49,7 @@ fn brown_and_red_caps_are_distinct_after_conversion() {
         let (mut l, mut w) = arena();
         let (mut a, p) = farmer(Survival);
         let id = add(&mut l, Mooshroom, 0, -2);
-        l.entities[0].fleece = coat;
+        l.entities[0].paint(coat);
         a.pack.items.belt[0] = Some(Stack::one(359));
         press(&mut l, &mut w, &mut a, &p, Use);
         assert_eq!(
@@ -59,7 +59,7 @@ fn brown_and_red_caps_are_distinct_after_conversion() {
                 ..Stack::one(if coat == 1 { 39 } else { 40 })
             }]
         );
-        assert_eq!(mob(&l, id).fleece, 0);
+        assert_eq!(mob(&l, id).form.coat(), 0);
     }
 }
 
@@ -113,7 +113,10 @@ fn powered_cut_waits_for_an_adult_and_pays_only_for_a_successful_cut() {
         }
         assert_eq!(l.machines.take_dispenser_if(outlet, |_, _| true), expected);
         assert_eq!(l.machines.take_dispenser_if(outlet, |_, _| true), None);
-        assert_eq!(l.environment.shorn.contains(&id), !young);
+        assert_eq!(
+            l.entities.iter().find(|e| e.id == id).unwrap().form.shorn(),
+            !young
+        );
         assert_eq!(drops(&l).len(), usize::from(!young));
     }
 }
@@ -126,8 +129,22 @@ fn outlet_cuts_one_overlapping_body_and_rejects_touching_or_dead_bodies() {
     let high = add(&mut l, Sheep, 0, -2);
     l.entities.reverse();
     assert!(l.shear_outlet(&mut w, outlet));
-    assert!(l.environment.shorn.contains(&low));
-    assert!(!l.environment.shorn.contains(&high));
+    assert!(
+        l.entities
+            .iter()
+            .find(|e| e.id == low)
+            .unwrap()
+            .form
+            .shorn()
+    );
+    assert!(
+        !l.entities
+            .iter()
+            .find(|e| e.id == high)
+            .unwrap()
+            .form
+            .shorn()
+    );
     let other = &mut l.entities[0];
     other.at[1] += 1.;
     assert!(!l.shear_outlet(&mut w, outlet));

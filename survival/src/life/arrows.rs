@@ -33,11 +33,18 @@ pub(super) struct Lodged {
 }
 
 impl Lodged {
-    pub(super) fn view(&self) -> Entity {
-        let mut e = self.arrow.clone();
+    pub(super) fn valid(&self) -> bool {
+        self.settled < LIFETIME
+            && self.arrow.health == 1
+            && (!self.recoverable || matches!(self.arrow.body, Body::Thrown { item: 262, .. }))
+            && self.view().valid_for_play()
+    }
+
+    pub(super) fn view(&self) -> ActorView {
+        let mut e = self.arrow.as_view();
         // Only the snapshot uses this byte. Zero means airborne, and
         // 255 keeps an old contact silent without wrapping the clock.
-        e.fleece = self.settled.min(254) as u8 + 1;
+        e.set_arrow_impact(Some(self.settled.min(254) as u8));
         e
     }
 }
@@ -85,36 +92,36 @@ impl ShotKind {
     }
 }
 
-impl Entity {
+impl ActorView {
     /// Studio's empty turntable has no blocks or actors in the flight path.
     /// Advance one unobstructed tick with the live integration order.
     #[cfg(feature = "studio")]
     pub fn stage_bow_step(&mut self) {
-        if let Body::Missile { arrow, velocity } = &mut self.body {
+        let sample = &mut self.actor;
+        if let Body::Missile { arrow, velocity } = &mut sample.body {
             let (delta, next) = if *arrow {
                 (*velocity, flight::velocity_after_step(*velocity, false))
             } else {
                 ShotKind::IceBall.step(*velocity, false)
             };
-            self.at = std::array::from_fn(|axis| self.at[axis] + delta[axis]);
+            sample.at = std::array::from_fn(|axis| sample.at[axis] + delta[axis]);
             *velocity = next;
-            self.age = self.age.saturating_add(1);
+            self.flight = self.flight.saturating_add(1);
         }
-        if let Body::Shot { kind, velocity } = &mut self.body {
+        if let Body::Shot { kind, velocity } = &mut sample.body {
             let (delta, next) = kind.step(*velocity, false);
-            self.at = std::array::from_fn(|axis| self.at[axis] + delta[axis]);
+            sample.at = std::array::from_fn(|axis| sample.at[axis] + delta[axis]);
             *velocity = next;
-            self.age = self.age.saturating_add(1);
+            self.flight = self.flight.saturating_add(1);
         }
     }
 
     pub fn projectile_sample(&self) -> Option<(Point, u32)> {
-        match self.body {
-            Body::Shot { velocity, .. } | Body::Missile { velocity, .. } => {
-                Some((velocity, self.age))
-            }
-            _ => self.arrow_sample(),
-        }
+        self.actor.projectile_sample_at(self.flight)
+    }
+
+    pub fn arrow_sample(&self) -> Option<(Point, u32)> {
+        self.actor.arrow_sample_at(self.flight)
     }
 
     /// Ticks since a block stopped this shaft, saturated at 254. The
@@ -129,15 +136,36 @@ impl Entity {
                 }
             )
         {
-            self.fleece.checked_sub(1)
+            self.lodged_ticks()
         } else {
             None
+        }
+    }
+}
+
+impl Entity {
+    pub fn projectile_sample(&self) -> Option<(Point, u32)> {
+        self.actor.projectile_sample_at(self.age)
+    }
+
+    pub fn arrow_sample(&self) -> Option<(Point, u32)> {
+        self.actor.arrow_sample_at(self.age)
+    }
+}
+
+impl Actor {
+    fn projectile_sample_at(&self, elapsed: u32) -> Option<(Point, u32)> {
+        match self.body {
+            Body::Shot { velocity, .. } | Body::Missile { velocity, .. } => {
+                Some((velocity, elapsed))
+            }
+            _ => self.arrow_sample_at(elapsed),
         }
     }
 
     /// Velocity and flight age stay fixed at the last sample after a hit.
     /// Clients can interpolate a shot without changing the entity format.
-    pub fn arrow_sample(&self) -> Option<(Point, u32)> {
+    fn arrow_sample_at(&self, elapsed: u32) -> Option<(Point, u32)> {
         match self.body {
             Body::Thrown {
                 item: 262,
@@ -146,7 +174,7 @@ impl Entity {
             | Body::Missile {
                 arrow: true,
                 velocity,
-            } => Some((velocity, self.age)),
+            } => Some((velocity, elapsed)),
             _ => None,
         }
     }
@@ -190,7 +218,10 @@ impl Contact {
     pub(super) fn lodge(self, shot: &Entity, recoverable: bool) -> Lodged {
         Lodged {
             arrow: Entity {
-                at: self.at,
+                actor: Actor {
+                    at: self.at,
+                    ..shot.actor
+                },
                 // Keep the final flight sample continuous for clients.
                 age: shot.age.saturating_add(1),
                 ..shot.clone()

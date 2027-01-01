@@ -273,7 +273,10 @@ fn a_line_of_teeth_grows_from_the_locked_floor_without_homing_or_replaying() {
     l.waves.fangs(&w, l.time, origin, p.feet, None);
     l.waves(&[]);
     assert_eq!(l.entities.iter().filter(|e| jaws(e)).count(), 1);
-    assert_eq!(l.entities.iter().find(|e| jaws(e)).unwrap().fleece, 64);
+    assert_eq!(
+        l.entities.iter().find(|e| jaws(e)).unwrap().form,
+        Form::Fangs { yaw: 64 }
+    );
     p.feet[2] += 1.1;
     for t in 1..=40 {
         l.tick_players(&mut w, [(&a, &p), (&b, &q)]);
@@ -507,7 +510,7 @@ fn a_crown_stays_invulnerable_until_a_single_seven_power_blast() {
             reload(&mut l);
         }
         l.tick_players(&mut w, [(&a, &p)]);
-        assert_eq!(mob(&l, id).fleece, 220_u8.saturating_sub(t));
+        assert_eq!(mob(&l, id).form.spawn_ticks(), 220_u8.saturating_sub(t));
         assert_eq!(
             l.blasts().iter().filter(|b| b.power == 7.).count(),
             usize::from(t == 220)

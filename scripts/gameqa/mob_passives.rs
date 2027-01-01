@@ -112,13 +112,13 @@ fn passive_colored_eggs_hatch_only_on_a_successful_throw_after_restart() {
                 g.life.entities[0].body,
                 Body::Thrown { item: 344, .. }
             ));
-            assert_eq!(g.life.entities[0].fleece, meta as u8);
+            assert_eq!(g.life.entities[0].form.egg_color(), meta as u8);
             g.wait(6);
             g.inventory(&[]);
             assert_eq!(g.life.entities.len(), n, "seed {seed} meta {meta}");
             for e in &g.life.entities {
                 assert!(matches!(e.body, Body::Young(Creature::Chicken)));
-                assert_eq!(e.fleece & 15, coat);
+                assert_eq!(e.form.coat(), coat);
             }
         }
     }
@@ -141,7 +141,7 @@ fn passive_one_flower_serves_only_the_first_mooshroom_bowl() {
             Body::Creature(kind)
         };
         g.life.entity([8.5, 116., 6.5], body, 10);
-        g.life.entities[0].fleece = coat;
+        g.life.entities[0].paint(coat);
         let id = g.life.entities[0].id;
         let flower = Stack {
             meta: 9,
@@ -166,7 +166,7 @@ fn passive_one_flower_serves_only_the_first_mooshroom_bowl() {
         }
         assert_eq!(g.life.entities[0].health, 10);
         let actual = coat ^ u8::from(strike);
-        assert_eq!(g.life.entities[0].fleece, actual);
+        assert_eq!(g.life.entities[0].form.coat(), actual);
         let fed = !young && actual == 1;
         for _ in 0..2 {
             serve(&mut g, 0);
@@ -317,7 +317,7 @@ fn passive_rainbow_wool_wraps_and_shears_the_original_dye() {
         let mut g = Game::new(31);
         g.life
             .entity([8.5, 116., 6.5], Body::Creature(Creature::Sheep), 8);
-        g.life.entities[0].fleece = 14;
+        g.life.entities[0].paint(14);
         let mut saved = serde_json::to_value(&g.life).unwrap();
         saved["entities"][0]["age"] = 394.into();
         g.life = serde_json::from_value(saved).unwrap();
@@ -326,7 +326,7 @@ fn passive_rainbow_wool_wraps_and_shears_the_original_dye() {
         let wool = |g: &Game, phase| {
             let visible = g.life.visible(g.player.feet);
             let ewe = visible.iter().find(|e| e.id == id).unwrap();
-            assert_eq!(ewe.fleece, 14);
+            assert_eq!(ewe.form.coat(), 14);
             assert_eq!(ewe.rainbow_wool_tick(), (text == "jeb_").then_some(phase));
         };
         wool(&g, 399);
@@ -359,8 +359,11 @@ fn passive_rainbow_wool_wraps_and_shears_the_original_dye() {
                     .iter()
                     .find(|e| e.id == id)
                     .unwrap()
-                    .fleece,
-                30
+                    .form,
+                Form::Wool {
+                    dye: 14,
+                    shorn: true
+                }
             );
         }
     }
@@ -389,7 +392,7 @@ fn passive_toast_keeps_its_underlying_coat_and_distinguishes_both_players() {
                 }
                 g.life
                     .entity([8.5, 116., 6.5], Body::Creature(Creature::Rabbit), 3);
-                g.life.entities[0].fleece = coat;
+                g.life.entities[0].paint(coat);
                 let mut saved = serde_json::to_value(&g.life).unwrap();
                 saved["names"] = serde_json::json!({"1":"Toast"});
                 g.life = serde_json::from_value(saved).unwrap();
@@ -420,9 +423,9 @@ fn passive_toast_keeps_its_underlying_coat_and_distinguishes_both_players() {
                         assert_eq!(plan["destination"], serde_json::json!(g.player.feet));
                     }
                     for feet in [p.feet, g.player.feet] {
-                        assert_eq!(g.life.visible(feet)[0].fleece, 6);
+                        assert_eq!(g.life.visible(feet)[0].form.coat(), 6);
                     }
-                    assert_eq!(g.life.entities[0].fleece, coat);
+                    assert_eq!(g.life.entities[0].form.coat(), coat);
                     g.reload();
                     assert_eq!(g.world.get(8, 115, 6), Block::Stone);
                 }

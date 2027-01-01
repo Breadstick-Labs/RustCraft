@@ -179,7 +179,7 @@ fn a_young_zombie_villager_is_not_a_lava_chicken_source() {
         .iter_mut()
         .find(|e| e.id == seat.rider)
         .unwrap();
-    rider.fleece = 1;
+    rider.form = Form::Infected(crate::life::villagers::Outfit::from_code(1, false));
     rider.at[1] += 0.0625;
     assert!(rider.zombie_villager().is_some());
     let mut life = load(&life);

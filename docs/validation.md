@@ -136,9 +136,9 @@ The replay cross-checks the simulation's serving list, saved stack shape and cue
 
 ## Replay feeding and breeding in Chromium
 
-With the same setup, change the filter to `--grep @families`. The 48 trials include 38 breeding checks across mouse and touch. Each input method covers 13 farm animal and feed combinations and tests six meats for owned wolves. Each breeding check tries to feed the first adult twice before aiming at the second one. Both mouse and touch must leave the hungry player's food bar unchanged. The save and reload must preserve a single youngster, the parents' cooldowns and any inherited ownership.
+With the same setup, change the filter to `--grep @families`. The 48 trials include 38 breeding checks across mouse and touch. Each input method covers 13 farm animal and feed combinations and tests six meats for owned wolves. Repeat Use after the first adult eats. An owned wolf sits on this press and stands on the next one. Check the two orders consume no extra food before feeding the second adult. Both mouse and touch must leave the hungry player's food bar unchanged. The save and reload must preserve a single youngster, the parents' cooldowns and any inherited ownership.
 
-The remaining ten trials use cooked chicken while facing a wolf. Use must respect ownership and sitting, heal an injured pet first and advance a pup's growth. The dedicated **F** or touch **Eat** action must feed the player. To run both sweeps, use `--grep '@servings|@families'`.
+The remaining ten trials use cooked chicken while facing a wolf. Visitors can feed a pet, but only its owner can give orders. A sitting wolf can eat and stays seated. An injured pet gains one heart per food point before it can breed. A pup gains one tenth of its remaining growth time in whole seconds. The dedicated **F** or touch **Eat** action must feed the player. To run both sweeps, use `--grep '@servings|@families'`.
 
 ## Compare local references
 

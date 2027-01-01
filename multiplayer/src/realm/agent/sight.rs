@@ -81,6 +81,10 @@ fn figures(layer: &Layer, player: &Player, peers: impl Iterator<Item = [f32; 3]>
             Body::Creature(Creature::Shulker) => ("Shulker".into(), 0.5, 0.5),
             Body::Creature(Creature::Horse) => ("Horse".into(), 0.8, 0.69825),
             Body::Young(Creature::Horse) => ("Foal".into(), 0.56, 0.48875),
+            Body::Creature(Creature::Pig) if e.saddled() => ("Saddled pig".into(), 0.7, 0.45),
+            Body::Creature(Creature::Creeper) if e.powered() => {
+                ("Charged creeper".into(), 0.7, 0.45)
+            }
             Body::Creature(k) => {
                 let height = match k {
                     Creature::Chicken | Creature::Spider | Creature::CaveSpider => 0.36,
@@ -90,8 +94,6 @@ fn figures(layer: &Layer, player: &Player, peers: impl Iterator<Item = [f32; 3]>
                 (format!("{k:?}"), height, 0.45)
             }
             Body::Young(k) => (format!("Young {k:?}"), 0.35, 0.25),
-            Body::SaddledPig => ("Saddled pig".into(), 0.7, 0.45),
-            Body::ChargedCreeper => ("Charged creeper".into(), 0.7, 0.45),
             Body::Vehicle(kind, _) => (format!("{kind:?}"), 0.3, 0.5),
             Body::Missile { arrow: true, .. } => ("Arrow".into(), 0., 0.1),
             Body::Missile { arrow: false, .. } => ("Snowball".into(), 0., 0.125),

@@ -31,6 +31,7 @@ Edit the checked-in tables. Keep launch history intact.
   Check keys in [stonecutting.csv](../../survival/stonecutting.csv) and [formulas.csv](../../survival/formulas.csv) before renaming one.
 - Use [`Stack::checked` and `components`](../../survival/src/inventory/components.rs) to create and inspect one physical stack. The compact encoding stays in the family codec.
   Check `stack_limit`, `can_merge`, `split` and `fuel_ticks` at item boundaries. Use `Inventory::insert` for physical transfers, `insert_bulk` for issuing batches and `covers` for one-slot payments.
+  A fresh `/give` request can span several slots. Check `Stack::grantable` before issuing the batch. Reserve `Inventory::reclaim` for an existing piece returned by closing a window or picking up a drop. This lets an unknown historical potion occupy one empty slot while keeping it out of new grants and brewing recipes.
   `item` translates stable numeric codes into dense local positions. Only the codes and keys cross storage or network boundaries.
   `Payload` identifies the issuing library, apiary or shulker inventory and a dimension-qualified number. Check every physical owner with `Life::check_custody`, including offline players and carried boxes.
   Exercise old JSON tags, current writes, vehicle cargo and the positional reader in [legacy.rs](../../survival/src/life/legacy.rs). Keep full-width integers in Rust on web.
@@ -48,6 +49,31 @@ When adding a selector or a choice sent as an index, include its resolved target
 For values outside the palette, update [saved component mappings](../../survival/src/registry/values.rs). Exercise the production encoder and decoder. For example, link each trim to the template, ingredient, saved stack and peer armor word. Keep translated names and rendering colors out of those rows.
 For [packed counters](../../survival/src/registry/values/layout.rs), keep a word from a known older reader with different values in neighboring fields. Check each decoded field, the word written on capture and the projection a player sees. Swapping two fields in both directions can pass a round trip while changing what an older save means.
 For a change to the meaning of a saved number, follow [the world upgrade guide](../../docs/world-upgrades.md#add-a-save-change).
+
+## Add a creature
+
+Use the Lantern Moth as a small example. Put its egg in an empty cage, bring in another player, watch the preview change, hatch an adult near a lamp and restart the host. Both players should see the same occupant and find the same adult after reconnecting.
+
+1. Add one row to the [species table](../../survival/src/life/species.rs). Keep earlier codes and saved spellings stable. The moth's binary species code is `88`, its key is `lantern_moth` and its egg is `383:192`. These numbers have different owners. `Access::Command(192)` gives the moth an egg outside Creative. `Access::Creative` also takes a palette position. Use `Access::None` for a species without an egg. Record adult dimensions, optional young dimensions, population, movement, health and senses here.
+2. Define behavior at the decision point. The [flight controller](../../survival/src/life/wildlife/bat.rs) looks for lamps in loaded terrain and steers toward them. The moth uses `Form::Natural`. For a new persistent trait, give it a [named form](../../survival/src/life/form.rs), validate it for the right species and age and follow the [save change procedure](../../docs/world-upgrades.md#add-a-save-change).
+3. Let the [egg catalog](../../survival/src/eggs.rs) and [cages](../../survival/src/life/cages.rs) consume the definition. A new egg can share the empty carrier block. Keep the choice in the cage, then send a fresh `CageView` even if the block stayed the same. Use `SpawnSpec` for a preview. Creating a live entity would spend an ID and could advance the simulation.
+4. Add the [model and both looks](studio.md). In Studio try `mob:LanternMoth`. Check a moving pose, a cage preview and a guest view. Keep equipment and visible cues in the [public projection](../../survival/src/life/actor.rs). Birth records, AI, targets and growth deadlines stay with the authority.
+5. Extend the [two-client cage test](../../multiplayer/src/realm/recovery_tests.rs) and exercise the species in the [mob checks](../../scripts/gameqa/README.md). Run the commands below with the game's normal test toolchain.
+
+```sh
+cargo test --locked -p rustcraft-net --lib both_transports_follow
+cargo test --locked -p rustcraft-net --test actor_views --test spawn_eggs
+cargo test --locked -p rustcraft-survival --lib -- life::identity:: life::cages:: life::wildlife::tests::tusks::crossing::
+python3 scripts/gameqa/qa.py check mobs
+```
+
+An animal's current handle is local to one dimension. A cart can have the same number. When an animal crosses dimensions, [`Entity::relocate`](../../survival/src/life/identity.rs) retains its birth dimension and serial under its new handle. Check both layers after a crossing and after a restart. Try a second animal with the same original number in the destination, and verify who owns the rider, gear and possessions.
+
+For a new traveler, separate what follows the animal from what refers to the old terrain. [GateState](../../survival/src/life/frog_gates.rs) carries remaining durations. [GateIntent](../../survival/src/life/wildlife/crossing.rs) resumes outstanding actions such as a paid barter or a clutch on a fresh route. Move gear with [its contents](../../survival/src/life/apiary/carried.rs) and keep attribute rolls under the new handle. Leave a mount behind if another traveler is riding it. Test a blocked landing, a return to a different clock and a save immediately after arrival.
+
+For a saved timer or relationship, identify which numbers refer to local creatures. Check those handles in the owning subsystem with [`Issued`](../../survival/src/life/identity/records.rs). A record waiting for cleanup can refer to an animal that left on the last tick. A record for the next birth could make a newborn inherit damage. Test both cases, and use a player number above the local counter to catch accidental checks on accounts.
+
+A cage that depends on a nearby structure must give the same answer before and after neighboring terrain loads. [The mineshaft test](../../survival/src/life/cages.rs) compares the two previews with the actual first spawn, then removes the web and unloads its column. Use [`World::site_cell`](../../voxel/src/world.rs) for these rare reads. It can generate a sample for an absent column. Ordinary movement and rendering should keep using resident terrain.
 
 ## Follow the command through the tick
 

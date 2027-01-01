@@ -297,13 +297,18 @@ impl MarketStock {
         .any(|job| self.fits(job))
     }
 
-    pub fn valid(self, entities: &[Entity]) -> bool {
-        entities.iter().take(Life::VIEW_LIMIT).any(|e| {
-            e.id == self.id
-                && e.health > 0
-                && matches!(e.body, Body::Creature(Creature::Villager))
-                && e.villager().is_some_and(|look| self.fits(look.profession))
-        })
+    pub fn valid(self, entities: &[crate::life::ActorView]) -> bool {
+        entities
+            .iter()
+            .take(Life::VIEW_LIMIT)
+            .any(|e| self.matches_trader(e))
+    }
+
+    pub(in crate::life::wildlife) fn matches_trader(self, e: &crate::life::Actor) -> bool {
+        e.id == self.id
+            && e.health > 0
+            && matches!(e.body, Body::Creature(Creature::Villager))
+            && e.villager().is_some_and(|look| self.fits(look.profession))
     }
 
     /// Holding a requested item selects it directly. Empty slots browse

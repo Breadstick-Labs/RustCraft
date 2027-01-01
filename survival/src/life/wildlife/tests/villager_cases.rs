@@ -103,8 +103,11 @@ fn every_job(generator: rustcraft_voxel::Generator, tender: u16, other: u16) {
             profession: Profession::Nitwit,
         };
         assert_eq!(resident.villager(), Some(green));
-        assert!(appearances.insert(resident.fleece));
-        println!("Village {origin:?} Nitwit {x} {z} {}", resident.fleece);
+        assert!(appearances.insert(resident.villager().unwrap().code()));
+        println!(
+            "Village {origin:?} Nitwit {x} {z} {}",
+            resident.villager().unwrap().code()
+        );
         for i in x - 3..=x + 3 {
             for j in z - 3..=z + 3 {
                 w.set(i, Y - 1, j, Block::Stone);
@@ -132,7 +135,7 @@ fn every_job(generator: rustcraft_voxel::Generator, tender: u16, other: u16) {
             ));
             if profession == Profession::Nitwit {
                 // The naturally spawned green coat cannot take a job.
-                life.entities[0].fleece = resident.fleece;
+                life.entities[0].form = resident.form;
                 site(&mut w, x + 1, z, Profession::Farmer);
             } else if profession.offer().is_some() {
                 site(&mut w, x + 1, z, profession);
@@ -143,10 +146,16 @@ fn every_job(generator: rustcraft_voxel::Generator, tender: u16, other: u16) {
             let expected = Outfit { origin, profession };
             let e = &life.entities[0];
             assert_eq!(e.villager(), Some(expected), "{origin:?} {profession:?}");
-            assert_eq!((e.fleece, e.health), (expected.code(), 20));
+            assert_eq!(
+                (e.villager().unwrap().code(), e.health),
+                (expected.code(), 20)
+            );
             if profession != Profession::Nitwit {
-                assert!(appearances.insert(e.fleece));
-                println!("Village {origin:?} {profession:?} {x} {z} {}", e.fleece);
+                assert!(appearances.insert(e.villager().unwrap().code()));
+                println!(
+                    "Village {origin:?} {profession:?} {x} {z} {}",
+                    e.villager().unwrap().code()
+                );
             }
             let mut actor = Explorer::default();
             if let Some(offer) = profession.offer() {
@@ -190,7 +199,10 @@ fn every_job(generator: rustcraft_voxel::Generator, tender: u16, other: u16) {
                     let child = life.entities.last().unwrap();
                     assert!(matches!(child.body, Body::Young(Creature::Villager)));
                     assert_eq!(child.villager(), Some(expected));
-                    println!("Village {origin:?} Baby {x} {z} {}", child.fleece);
+                    println!(
+                        "Village {origin:?} Baby {x} {z} {}",
+                        child.villager().unwrap().code()
+                    );
                 }
             }
             let restored: Life =
@@ -234,7 +246,7 @@ fn an_engraved_tag_labels_both_merchants_and_the_next_payment_still_trades() {
             .unwrap();
         assert_eq!(press(&mut l, &mut w, &mut a, 0, 0, tag), None);
         let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
-        let view = l.village_view(point(0, 2), a.owner, &l.entities);
+        let view = l.village_view(point(0, 2), a.owner, &l.resident_views());
         assert_eq!(view.name_for(id), Some("Lee"));
         let (cost, goods) = if visitor {
             let offer = view.trader_offer(mob(&l, id), 0).unwrap();
@@ -488,10 +500,7 @@ fn villager_migrating_a_roaming_legacy_resident_checks_local_work_before_walking
     assert!(l.brains.contains_key(&id));
     assert_ne!((l.time + 1) % 20, id % 20);
     let mut save = serde_json::to_value(&l).unwrap();
-    save["entities"][0]
-        .as_object_mut()
-        .unwrap()
-        .remove("fleece");
+    save["entities"][0].as_object_mut().unwrap().remove("form");
     assert!(save.get("careers").is_none());
     let mut restored: Life = serde_json::from_value(save).unwrap();
     site(&mut w, 1, 0, Profession::Mason);

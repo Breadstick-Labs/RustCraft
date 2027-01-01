@@ -305,7 +305,7 @@ fn conversion_preserves_a_legacy_shell_in_both_intermediate_and_final_forms() {
         }
     }
     let mut patient = victim(Zombie);
-    patient.fleece = 3;
+    patient.form = Form::Infected(villagers::Outfit::from_code(3, false));
     patient.kit = patient.kit.with_shell(true);
     assert!(patient.zombie_villager().is_some());
     assert!(!patient.carries_shell());

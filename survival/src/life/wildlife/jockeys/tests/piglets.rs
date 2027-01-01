@@ -82,9 +82,9 @@ fn hoglin_jockeys_play_in_a_stack_of_three_then_leave() {
             peak = l.jockeys.len();
             l = load(&l);
             let viewer = Explorer::default();
-            let v = l.horse_view(SITE, &l.entities, &viewer, []);
+            let v = l.horse_view(SITE, &l.resident_views(), &viewer, []);
             assert_eq!(v.jockeys, l.jockeys);
-            assert!(v.valid(&l.entities, &viewer, 0));
+            assert!(v.valid(&l.resident_views(), &viewer, 0));
         }
         released |= first.is_some_and(|id| !l.in_jockey_pair(id));
         if peak == 3 && released {
@@ -113,7 +113,7 @@ fn hoglin_partial_view_and_hurt_rider_keep_only_supported_seats() {
     let old = l.jockeys.clone();
     let viewer = Explorer::default();
     for missing in 0..3 {
-        let mut visible = l.entities.clone();
+        let mut visible = l.resident_views();
         visible.retain(|e| e.id != old[missing].rider);
         let v = l.horse_view(SITE, &visible, &viewer, []);
         assert_eq!(v.jockeys, old[..missing]);
@@ -311,7 +311,7 @@ fn converted_seats_need_clearance_and_contiguous_support() {
         Zoglin,
         &links[..2]
     ));
-    let mut partial = l.entities.clone();
+    let mut partial = l.resident_views();
     partial.retain(|e| e.id != links[1].rider);
     let viewer = Explorer::default();
     let shown = l.horse_view(SITE, &partial, &viewer, []);
@@ -329,7 +329,7 @@ fn converted_seats_need_clearance_and_contiguous_support() {
             1 => rider.health = Pigman.max_hp() + 1,
             2 => rider.body = Body::Creature(Pigman),
             3 => bad.jockeys.swap(0, 2),
-            4 => bad.entities = partial.clone(),
+            4 => bad.entities.retain(|e| e.id != links[1].rider),
             _ => {
                 bad.entity(
                     above(at(&l, 1), 3.065),

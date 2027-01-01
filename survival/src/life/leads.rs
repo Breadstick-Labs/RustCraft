@@ -33,6 +33,16 @@ pub(super) struct Link {
 }
 
 impl Link {
+    pub(super) fn check_records(&self, ids: crate::life::identity::Issued) -> std::io::Result<()> {
+        if let Subject::Mob(id) = self.subject {
+            ids.actor(id)?;
+        }
+        if let Some(id) = self.resident_holder() {
+            ids.actor(id)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn escort(llama: u64, trader: u64, at: Point) -> Self {
         Self {
             subject: Subject::Mob(llama),
@@ -132,7 +142,7 @@ fn fence(block: Block) -> bool {
     matches!(block.launch_id(), 85 | 113)
 }
 
-fn neck(e: &Entity) -> Option<(Subject, Point)> {
+fn neck(e: &Actor) -> Option<(Subject, Point)> {
     use Creature::*;
     let (kind, scale) = match e.body {
         Body::Creature(k) => (k, 1.),
@@ -140,7 +150,7 @@ fn neck(e: &Entity) -> Option<(Subject, Point)> {
         Body::Young(GlowSquid) => (GlowSquid, 0.625),
         Body::Young(Bee) => (Bee, 0.5),
         Body::Young(k) => (k, 0.58),
-        Body::SaddledPig => (Pig, 1.),
+
         Body::Vehicle(
             VehicleKind::Boat | VehicleKind::WoodBoat(_) | VehicleKind::ChestBoat(_),
             _,
@@ -161,7 +171,7 @@ fn neck(e: &Entity) -> Option<(Subject, Point)> {
         }
         GlowSquid => 0.55,
         Bee => 0.25,
-        SulfurCube if e.fleece & 16 != 0 => 0.49,
+        SulfurCube if e.form.swallowed().is_some() => 0.49,
         Cow | Sheep | Mooshroom => 1.12,
         k if k.horse_mount() => k.species().dimensions(matches!(e.body, Body::Young(_)))[1] * 0.825,
         SnowGolem => 1.45,
@@ -171,7 +181,7 @@ fn neck(e: &Entity) -> Option<(Subject, Point)> {
 }
 
 // A trader can hold the ropes of its escorts. It cannot be roped.
-fn endpoint(e: &Entity) -> Option<(Subject, Point)> {
+fn endpoint(e: &Actor) -> Option<(Subject, Point)> {
     if matches!(e.body, Body::Creature(Creature::WanderingTrader)) {
         Some((Subject::Mob(e.id), lift(e.at, 1.05)))
     } else {
@@ -548,7 +558,7 @@ impl Life {
     /// never needs to know another player's internal owner number.
     pub fn lead_views(
         &self,
-        entities: &[Entity],
+        entities: &[crate::life::ActorView],
         viewer: &Explorer,
         feet: Point,
         others: impl IntoIterator<Item = (u64, Point)>,

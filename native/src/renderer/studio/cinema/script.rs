@@ -73,7 +73,7 @@ pub(super) enum Cue {
 
 pub(super) enum Part {
     Player(&'static str),
-    Entity(Steps<Model>),
+    ActorView(Steps<Model>),
 }
 
 #[derive(Clone, Copy)]
@@ -106,7 +106,7 @@ pub(super) struct Role {
     pub pose: Track<5>,
     // A cue is active up to, but excluding, the next attachment change.
     rides: Steps<(usize, Option<(usize, usize)>)>,
-    pub seats: Steps<u8>,
+    pub seats: Steps<rustcraft_voxel::vehicles::Seats>,
     gaze: Track<2>,
     gaze_keys: Vec<(u32, usize)>,
     poses: BTreeMap<u32, usize>,
@@ -593,7 +593,7 @@ impl Shot {
                 _ => bail!("choose coast, keeper or grove"),
             })
         } else {
-            Part::Entity(Steps(BTreeMap::from([(0, model(cmd, kind)?)])))
+            Part::ActorView(Steps(BTreeMap::from([(0, model(cmd, kind)?)])))
         };
         self.cast.push(Role {
             name: name.into(),
@@ -675,7 +675,7 @@ impl Shot {
                 let (kind, spec) = word(rest);
                 let i = self.role(name)?;
                 self.cast[i].lines.entry(frame).or_default().model = Some(line);
-                let Part::Entity(track) = &mut self.cast[i].part else {
+                let Part::ActorView(track) = &mut self.cast[i].part else {
                     bail!("recast needs a creature, projectile or drop")
                 };
                 let new = model(kind, spec)?;

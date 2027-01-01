@@ -177,7 +177,7 @@ impl Actors {
         self.rides.sample(&frame, frame.entities.len(), 1.);
         let limit = device.limits().max_buffer_size;
         let cages = spawners::nearby(&frame);
-        let count = frame.entities.len().saturating_add(cages.len());
+        let count = frame.entities.len().saturating_add(frame.cages.len());
         let instances = (count as u64).saturating_mul(std::mem::size_of::<Instance>() as u64);
         ensure!(
             instances <= limit && count <= u32::MAX as usize,

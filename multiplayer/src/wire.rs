@@ -12,7 +12,7 @@ use tokio::io::AsyncReadExt;
 /// Discovery and the join handshake use the same game revision. Bump it for
 /// incompatible changes, even when the preview's release label stays the same.
 /// The palette size guards state IDs. Bits 7 and 31 select native modes only.
-pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 35;
+pub const PROTOCOL: u32 = ((rustcraft_voxel::Block::ALL.len() as u32) << 8) | 36;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const COMPACT_PROTOCOL: u32 = PROTOCOL | (1 << 7);
 #[cfg(not(target_arch = "wasm32"))]
@@ -401,6 +401,7 @@ pub struct Frame {
     pub acknowledged: u8,
     pub collections: Vec<rustcraft_survival::life::Collection>,
     pub leads: Vec<rustcraft_survival::life::LeadView>,
+    pub cages: Vec<rustcraft_survival::life::CageView>,
     pub village: rustcraft_survival::life::recovery::VillageView,
     pub horses: rustcraft_survival::life::horses::HorseView,
     pub fish: rustcraft_survival::life::schools::FishView,
@@ -426,7 +427,7 @@ pub struct Frame {
     pub peers: Vec<Peer>,
     pub patches: Vec<Patch>,
     pub explorer: rustcraft_survival::life::Explorer,
-    pub entities: Vec<rustcraft_survival::life::Entity>,
+    pub entities: Vec<rustcraft_survival::life::ActorView>,
     /// Sorted entity IDs for the courtship marker. Never includes an owner ID.
     pub courting: Vec<u64>,
     pub clock: u64,
@@ -488,6 +489,7 @@ impl Frame {
             || frame.peers.len() > MAX_PEERS
             || !frame.peers.iter().all(Peer::valid)
             || frame.explorer.journey.emerald_market(frame.generator) != scene.home_emeralds
+            || !rustcraft_survival::life::CageView::valid(&frame.cages)
             || !frame.village.valid()
             || !frame.village.equipment_matches(&frame.entities)
             || !frame.village.names.iter().all(|(id, _)| {
@@ -513,23 +515,16 @@ impl Frame {
                 frame.entities.iter().take(Life::VIEW_LIMIT).any(|e| {
                     e.id == *id
                         && e.health > 0
-                        && e.fleece & 1 != 0
+                        && e.allay().holding
                         && matches!(e.body, Body::Creature(Creature::Allay))
                 })
             })
             || frame.entities.iter().take(Life::VIEW_LIMIT).any(|e| {
-                if !e.valid_egg_color() || !e.valid_gold_pose() || !e.valid_enderman_hand() {
+                if !e.valid_for_play() {
                     return true;
                 }
-                if matches!(e.body, Body::Creature(Creature::WanderingTrader)) {
-                    return e.fleece != 0 && !e.trader_milk();
-                }
-                matches!(e.body, Body::Creature(Creature::Allay))
-                    && e.health > 0
-                    && (e.fleece & !15 != 0
-                        // Delivery cargo always has a reference item in hand.
-                        || e.fleece & 3 == 2
-                        || (e.fleece & 1 != 0 && frame.village.allay_item(e.id).is_none()))
+                // The pose already rejects delivery without a reference item.
+                e.allay().holding && frame.village.allay_item(e.id).is_none()
             })
             || !frame.village.traders.iter().all(|stock| {
                 frame.entities.iter().take(Life::VIEW_LIMIT).any(|e| {

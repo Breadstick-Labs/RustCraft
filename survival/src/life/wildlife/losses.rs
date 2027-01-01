@@ -163,7 +163,7 @@ impl Life {
                     self.burning.remove(&id);
                     self.brains.remove(&id);
                     self.alchemy.clear_witch(id);
-                    entity.fleece = 0;
+                    entity.form = Form::Natural;
                     entity.age = 0;
                     entity.body = Body::Creature(Witch);
                     entity.health = Witch.max_hp();
@@ -174,15 +174,17 @@ impl Life {
             }
             if kind == CopperGolem
                 && !young
-                && entity.fleece & 3 != 0
+                && entity.form.coat() != 0
                 && self.copper_weather.get(&id) != Some(&Patina::Waxed)
             {
-                entity.fleece -= 1;
+                let stage = entity.form.coat();
+                entity.set_patina(stage - 1);
                 self.copper_weather.remove(&id);
             }
             if kind == Mooshroom {
                 // Change only the coat. A separate fire can still hurt it.
-                entity.fleece ^= 1;
+                let coat = entity.form.coat();
+                entity.paint(1 - coat);
                 continue;
             }
             if kind == SulfurCube
@@ -212,7 +214,7 @@ impl Life {
                 self.creature_recovery.remove(&id);
                 self.brains.remove(&id);
                 self.alchemy.infect(id);
-                entity.fleece = 0;
+                entity.form = Form::Natural;
                 entity.body = if young {
                     Body::Young(Pigman)
                 } else {
@@ -223,7 +225,7 @@ impl Life {
             }
             if kind == Creeper {
                 // The bolt charges the creeper. Only the resulting fire can hurt it.
-                self.charged_creepers.insert(id);
+                self.creepers.entry(id).or_default().powered = true;
             } else if !combat::storm_protected(&self.creature_recovery, entity, self.time) {
                 rescue::hands!(self).injure(
                     entity,
@@ -354,37 +356,45 @@ impl Life {
         self.environment.angry.remove(&id);
         self.environment.owner.remove(&id);
         self.environment.sitting.remove(&id);
-        self.environment.shorn.remove(&id);
         self.families.forget(id);
         self.careers.remove(&id);
         self.creature_recovery.remove(&id);
-        self.creeper_fuses.remove(&id);
+        let powered = self.creepers.remove(&id).is_some_and(|c| c.powered);
         let recoil = self.brains.remove(&id).and_then(|b| b.navigation.recoil);
         // A swallowed cube disappears immediately, with no death animation.
         if meal.is_some() {
             return;
         }
-        if self.charged_creepers.remove(&id) {
-            e.body = Body::ChargedCreeper;
-        }
         e.health = 0;
-        self.defeated.push((until, e, recoil));
+        self.defeated.push(Defeated {
+            until,
+            resident: e,
+            recoil,
+            powered,
+        });
     }
 
     pub(in crate::life) fn advance_defeated(&mut self, w: &mut World) {
-        self.defeated.retain_mut(|(until, e, recoil)| {
-            if *until <= self.time {
-                return false;
-            }
-            if recoil.is_some()
-                && let Some(me) = e.collision_body()
-            {
-                // This short-lived view must not stream terrain after the
-                // resident has gone and its rewards have been settled.
-                navigation::advance_recoil(recoil, w, e, me, terrain::TerrainRead::Loaded);
-            }
-            true
-        });
+        self.defeated.retain_mut(
+            |Defeated {
+                 until,
+                 resident: e,
+                 recoil,
+                 ..
+             }| {
+                if *until <= self.time {
+                    return false;
+                }
+                if recoil.is_some()
+                    && let Some(me) = e.collision_body()
+                {
+                    // This short-lived view must not stream terrain after the
+                    // resident has gone and its rewards have been settled.
+                    navigation::advance_recoil(recoil, w, e, me, terrain::TerrainRead::Loaded);
+                }
+                true
+            },
+        );
     }
 
     fn split_cube(&mut self, w: &mut World, kind: Creature, parent: &Entity) {
@@ -408,7 +418,7 @@ impl Life {
         }
         // Marked cubes start a half block up, a quarter parent-width
         // either side of center. Preserve the old split for unmarked saves.
-        let legacy = parent.fleece & 3 == 0;
+        let legacy = parent.form == Form::Natural;
         let step = if legacy {
             child.radius() + 0.02
         } else {

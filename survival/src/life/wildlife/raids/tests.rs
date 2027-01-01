@@ -67,10 +67,16 @@ fn first_wave_waits_three_hundred_ticks_on_loaded_ground() {
 #[test]
 fn adult_vindicator_captain_has_a_distinct_coat() {
     use Creature::*;
-    assert_eq!(Vindicator.appearance(0xe1, false), 1);
-    assert_eq!(Vindicator.appearance(1, true), 0);
-    assert_eq!(Vindicator.appearance(2, false), 0);
-    assert_eq!(Evoker.appearance(1, false), 0);
+    let mut resident = ActorView::staged(1, [0.; 3], Body::Creature(Vindicator), Form::Captain);
+    assert!(resident.valid_pose());
+    assert_eq!(resident.form.coat(), 1);
+    resident.body = Body::Young(Vindicator);
+    assert!(!resident.valid_pose());
+    resident.body = Body::Creature(Evoker);
+    assert!(!resident.valid_pose());
+    resident.body = Body::Creature(Vindicator);
+    resident.paint(2);
+    assert!(!resident.valid_pose());
 }
 
 fn reload(l: &Life) -> Life {
@@ -127,7 +133,7 @@ fn captain_bottles_depend_on_the_death_site_even_across_reload() {
     let leader = active
         .entities
         .iter()
-        .position(Entity::raid_captain)
+        .position(|e| e.raid_captain())
         .unwrap();
     for kind in [Pillager, Vindicator] {
         for enrolled in [false, true] {

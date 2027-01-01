@@ -4,7 +4,7 @@ use super::Desktop;
 use crate::chest::{self, center};
 use crate::renderer::ChestLids;
 use glam::Vec3;
-use rustcraft_survival::life::{Body, OpenChest};
+use rustcraft_survival::life::{ActorView, Body, OpenChest};
 use rustcraft_voxel::Block;
 use web_time::Instant;
 
@@ -86,6 +86,12 @@ impl Lids {
     }
 }
 
+fn remote_vehicle(subjects: &[ActorView], id: u64) -> Option<[f32; 3]> {
+    subjects.iter().find_map(|view| {
+        (view.id == id && matches!(view.body, Body::Vehicle(..))).then_some(view.at)
+    })
+}
+
 impl Desktop {
     pub(super) fn update_lids(&mut self) {
         let now = Instant::now();
@@ -111,11 +117,7 @@ impl Desktop {
             }
             OpenChest::Vehicle(id) => {
                 let at = if self.online.playing {
-                    self.life
-                        .entities
-                        .iter()
-                        .find(|e| e.id == id && matches!(e.body, Body::Vehicle(..)))?
-                        .at
+                    remote_vehicle(&self.subjects, id)?
                 } else {
                     self.life.fleet.views().find(|v| v.id == id)?.at
                 };
@@ -133,6 +135,43 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_moving_remote_lid_uses_the_vehicle_namespace_and_follows_removal() {
+        use rustcraft_survival::life::Creature;
+        use rustcraft_voxel::vehicles::VehicleKind;
+        let mut actors = vec![
+            ActorView::staged(
+                7,
+                [2.; 3],
+                Body::Creature(Creature::Cow),
+                rustcraft_survival::life::Form::Natural,
+            ),
+            ActorView::staged(
+                7,
+                [4.; 3],
+                Body::Vehicle(VehicleKind::ChestCart, 0.),
+                rustcraft_survival::life::Form::Natural,
+            ),
+        ];
+        let mut lids = Lids::default();
+        let mut cues = Vec::new();
+        for at in [Some([4.; 3]), Some([5.; 3]), None] {
+            if let Some(at) = at {
+                actors[1].at = at;
+            } else {
+                actors.pop();
+            }
+            lids.advance(
+                &[OpenChest::Vehicle(7)],
+                0.05,
+                |_| Some((Block::Chest, remote_vehicle(&actors, 7)?.into())),
+                |_, center, open| cues.push((center, open)),
+            );
+            assert_eq!(lids.tracks.first().map(|t| t.center.to_array()), at);
+        }
+        assert_eq!(cues, [(Vec3::splat(4.), true)]);
+    }
 
     #[test]
     fn barrels_only_show_open_caps_while_watched_and_never_drive_the_chest_hinge() {

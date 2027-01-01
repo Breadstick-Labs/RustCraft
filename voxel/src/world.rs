@@ -2,10 +2,10 @@ mod batch;
 
 use crate::{Block, ChunkPos, Column, Snapshot, WIDTH};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
     io,
     path::Path,
-    sync::Arc,
+    sync::{Arc, Mutex},
 };
 
 pub(crate) type Edits = BTreeMap<ChunkPos, Arc<BTreeMap<u32, Block>>>;
@@ -49,6 +49,8 @@ pub struct World {
     fresh: BTreeSet<ChunkPos>,
     columns: HashMap<ChunkPos, Column>,
     prepared: HashMap<ChunkPos, Column>,
+    // Immutable generator samples, never installed or used for simulation.
+    site_samples: Mutex<VecDeque<(ChunkPos, Column)>>,
     light_cache: HashMap<ChunkPos, CachedLight>,
     // Player coordinates belong to the caller. Only keep this step's
     // displacement until all local players have taken their turn.
@@ -73,6 +75,7 @@ impl World {
             fresh: BTreeSet::new(),
             columns: HashMap::new(),
             prepared: HashMap::new(),
+            site_samples: Mutex::default(),
             light_cache: Default::default(),
             pushes: Vec::new(),
             launches: Vec::new(),
@@ -263,6 +266,34 @@ impl World {
         }
         self.loaded(ChunkPos::at(x, z))
             .map(|col| col.get_signed(local(x), y, local(z)))
+    }
+
+    /// Read across an old structure boundary without activating its neighbor.
+    /// A missing column may require generation. Keep a few pristine samples
+    /// so repeated previews never need to replay edits or poll a terrain job.
+    pub fn site_cell(&self, p @ [x, y, z]: [i32; 3]) -> Block {
+        if !self.contains_y(y) {
+            return Block::VoidAir;
+        }
+        if let Some(block) = self.loaded_cell(p).or_else(|| self.edited_block(p)) {
+            return block;
+        }
+        let pos = ChunkPos::at(x, z);
+        let read = |c: &Column| c.get_signed(local(x), y, local(z));
+        if let Some(column) = self.prepared.get(&pos) {
+            return read(column);
+        }
+        let mut samples = self.site_samples.lock().unwrap();
+        if let Some((_, column)) = samples.iter().find(|(at, _)| *at == pos) {
+            return read(column);
+        }
+        let column = self.generator.column(self.seed, pos);
+        let block = read(&column);
+        if samples.len() == 4 {
+            samples.pop_front();
+        }
+        samples.push_back((pos, column));
+        block
     }
 
     /// Read a cell without generating a column for an inactive simulation.

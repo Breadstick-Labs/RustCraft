@@ -45,8 +45,13 @@ fn apiary_materials_and_cage_have_unambiguous_saved_identities() {
     }
     let bee = eggs::from_meta(127).expect("missing bee egg");
     assert_eq!(bee.name, "Bee");
-    assert_eq!(bee.spawner.launch_id(), 52);
-    assert_eq!(eggs::configured(bee.spawner).unwrap().meta, 127);
+    assert!(bee.preset.is_none());
+    assert_eq!(
+        eggs::configured(rustcraft_voxel::Block::BeeSpawner)
+            .unwrap()
+            .meta,
+        127
+    );
     assert!(stack(383, 127).valid());
     assert!(creative::PALETTE.contains(&(383, 127)));
     assert!(!stack(383, 128).valid());

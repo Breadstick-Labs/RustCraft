@@ -58,12 +58,9 @@ fn companion_eggs_follow_the_parent_and_leave_parrots_alone() {
         assert_eq!(g.life.entities.len(), 1);
         let adult = &g.life.entities[0];
         assert!(matches!(adult.body, Body::Creature(k) if k == kind));
-        let (id, coat) = (adult.id, adult.fleece);
+        let (id, coat) = (adult.id, adult.form);
         g.reload();
-        assert_eq!(
-            (g.life.entities[0].id, g.life.entities[0].fleece),
-            (id, coat)
-        );
+        assert_eq!((g.life.entities[0].id, g.life.entities[0].form), (id, coat));
         // Aim through the mob at the floor. A mismatched egg must not
         // find another landing spot on the far side of the target.
         let other = Some(Stack { meta: 90, ..egg });
@@ -82,8 +79,12 @@ fn companion_eggs_follow_the_parent_and_leave_parrots_alone() {
             let child = g.life.entities.iter().find(|e| e.id != id).unwrap();
             assert!(matches!(child.body,Body::Young(k) if k==kind));
             assert_eq!(
-                child.fleece & 15,
-                if kind == Creature::Goat { 0 } else { coat & 15 }
+                child.form.coat(),
+                if kind == Creature::Goat {
+                    0
+                } else {
+                    coat.coat()
+                }
             );
         }
     }
@@ -105,7 +106,7 @@ fn egg_on_a_seated_pet_keeps_its_family_but_not_its_orders() {
             g.press(0, Command::Use);
             assert_eq!(g.actor.pack.items.belt[0], Some(egg));
             let parent = g.life.entities[0].id;
-            g.life.entities[0].fleece = 3;
+            g.life.entities[0].paint(3);
             if tame {
                 // Load a seated pet with a blue collar belonging to someone
                 // other than the person using the egg.
@@ -137,7 +138,7 @@ fn egg_on_a_seated_pet_keeps_its_family_but_not_its_orders() {
                 assert!(owners[&id].is_null());
                 assert!(collars[&id].is_null());
             }
-            assert_eq!(child.fleece & 15, 3);
+            assert_eq!(child.form.coat(), 3);
         }
     }
 }
@@ -156,18 +157,18 @@ fn rabbit_egg_can_draw_a_local_coat_instead_of_the_parent_coat() {
         g.press(0, Command::Use);
         // A desert rabbit relocated to the same temperate pen. The
         // second clock value selects a habitat roll on the next use.
-        g.life.entities[0].fleece = 4;
+        g.life.entities[0].paint(4);
         g.life.time = start;
         g.reload();
         g.press(0, Command::Use);
         g.reload();
         assert_eq!(g.life.entities.len(), 2);
-        assert_eq!(g.life.entities[0].fleece, 4);
+        assert_eq!(g.life.entities[0].form.coat(), 4);
         assert!(matches!(
             g.life.entities[1].body,
             Body::Young(Creature::Rabbit)
         ));
-        assert_eq!(g.life.entities[1].fleece, expected);
+        assert_eq!(g.life.entities[1].form.coat(), expected);
         assert!(g.actor.pack.items.belt[0].is_none());
     }
 }
@@ -193,10 +194,10 @@ fn bat_egg_on_the_ceiling_keeps_its_perch_only_under_cover() {
         let bat = |g: &Game| {
             let e = g.life.entities.iter().find(|e| e.id == id).unwrap();
             assert!(matches!(e.body, Body::Creature(Creature::Bat)));
-            (e.fleece, e.at)
+            (e.form == Form::Hanging, e.at)
         };
         let (pose, at) = bat(&g);
-        assert_eq!(pose, u8::from(roof == Block::Stone));
+        assert_eq!(pose, roof == Block::Stone);
         if roof == Block::Stone {
             assert!((at[1] - 119.1).abs() < 0.001);
             g.reload();
@@ -204,7 +205,7 @@ fn bat_egg_on_the_ceiling_keeps_its_perch_only_under_cover() {
             assert_eq!(bat(&g), (pose, at));
             g.world.set(8, 120, 8, Block::Air);
             g.wait(1);
-            assert_eq!(bat(&g).0, 0);
+            assert!(!bat(&g).0);
         }
     }
 }
@@ -230,11 +231,11 @@ fn forest_eggs_keep_ancestry_and_leave_the_parents_goods_alone() {
         let mut save = serde_json::to_value(&g.life).unwrap();
         if kind == Creature::Fox {
             // A snow coat and a single found emerald belong to the adult.
-            save["entities"][0]["fleece"] = 1.into();
+            save["entities"][0]["form"] = serde_json::to_value(Form::breed(kind, 1, 0)).unwrap();
             save["families"]["carried"][id.to_string()] =
                 serde_json::to_value(Stack::one(388)).unwrap();
         } else {
-            save["entities"][0]["fleece"] = 4.into();
+            save["entities"][0]["form"] = serde_json::to_value(Form::breed(kind, 4, 0)).unwrap();
             save["families"]["pandas"][id.to_string()] = serde_json::json!(["Brown", "Brown"]);
         }
         g.life = serde_json::from_value(save).unwrap();
@@ -252,14 +253,14 @@ fn forest_eggs_keep_ancestry_and_leave_the_parents_goods_alone() {
         assert!(matches!(child.body,Body::Young(k) if k==kind));
         let families = &serde_json::to_value(&g.life).unwrap()["families"];
         if kind == Creature::Fox {
-            assert_eq!(child.fleece, 1);
+            assert_eq!(child.form.coat(), 1);
             assert_eq!(families["carried"].as_object().unwrap().len(), 1);
             assert_eq!(
                 families["carried"][id.to_string()],
                 serde_json::to_value(Stack::one(388)).unwrap()
             );
         } else {
-            assert_eq!(child.fleece, 4);
+            assert_eq!(child.form.coat(), 4);
             assert_eq!(
                 families["pandas"][child.id.to_string()],
                 serde_json::json!(["Brown", "Brown"])

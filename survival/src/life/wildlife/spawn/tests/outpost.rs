@@ -63,7 +63,7 @@ fn natural_captains_keep_their_role_and_crossbow_for_both_observers() {
             for player in [OBSERVER, p] {
                 let entities = copy.visible(player);
                 let seen = entities.iter().find(|v| v.id == e.id).unwrap();
-                assert_eq!(seen.fleece & 1, 1);
+                assert_eq!(seen.form, Form::Captain);
                 assert!(seen.patrol_captain());
                 assert_eq!(seen.weapon(), Weapon::Crossbow);
             }
@@ -74,9 +74,10 @@ fn natural_captains_keep_their_role_and_crossbow_for_both_observers() {
     placed.spawn_creature(p, Pillager);
     assert!(!placed.entities[0].patrol_captain());
     let mut e = placed.entities.pop().unwrap();
-    e.fleece = 0xe0;
+    let kit = e.kit;
     e.lead_patrol();
-    assert_eq!(e.fleece, 0xe1);
+    assert_eq!(e.form, Form::Captain);
+    assert_eq!(e.kit, kit);
     assert!(e.patrol_captain());
     for body in [
         Body::Young(Pillager),

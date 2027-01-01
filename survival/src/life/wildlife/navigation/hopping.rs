@@ -11,7 +11,7 @@ fn gravity(velocity: f32) -> f32 {
 }
 
 #[cfg(feature = "studio")]
-impl Entity {
+impl crate::life::ActorView {
     /// Replay a standing jump on a flat, dry studio floor from a fresh pose.
     /// The same three snapshots carry each edge as in a live encounter.
     pub fn stage_hop(&mut self, step: u32) -> f32 {

@@ -85,12 +85,12 @@ impl Life {
 }
 
 impl Brain {
-    pub(in crate::life) fn bear_pose(&self, now: u64) -> u8 {
-        self.rearing.as_ref().map_or(0, |p| {
+    pub(in crate::life) fn bear_pose(&self, now: u64) -> (u8, bool) {
+        self.rearing.as_ref().map_or((0, false), |p| {
             let warning = p
                 .warning
                 .is_some_and(|t| now.checked_sub(t).is_some_and(|dt| dt < 6));
-            p.height.min(6) | (u8::from(warning) << 3)
+            (p.height.min(6), warning)
         })
     }
 

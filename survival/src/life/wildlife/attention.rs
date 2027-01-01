@@ -12,7 +12,11 @@ pub(super) struct Attention {
     lure: Option<usize>,
     ready: [u64; 2],
     pace: f32,
-    pursuit: Option<Focus>,
+    pub(super) pursuit: Option<Focus>,
+    // A charge can remain suspended until its observer returns. Only
+    // that observer may resume it, even if a second player is closer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    confirm_pursuit: bool,
     swelling: bool,
     #[serde(default)]
     resume: u64,
@@ -61,6 +65,36 @@ pub(super) fn nearest(
                 .total_cmp(&dist(me.at, b.feet))
                 .then(a.owner.cmp(&b.owner))
         })
+}
+
+impl Life {
+    /// Early saves kept a timer and a plan without a dedicated fuse target.
+    /// Bind the plan once, before a later goal or a new player can replace it.
+    pub(in crate::life) fn restore_fuse_targets(&mut self) {
+        let night = self.night();
+        for e in &self.entities {
+            let Some(charge) = self.creepers.get(&e.id) else {
+                continue;
+            };
+            if charge.ignited || charge.fuse_ticks == 0 {
+                continue;
+            }
+            let Some(me) = Mob::snapshot(e, &self.environment, night, self.time) else {
+                continue;
+            };
+            let brain = self
+                .brains
+                .entry(e.id)
+                .or_insert_with(|| Brain::new(me, self.time));
+            if brain.attention.is_none() {
+                brain.attention = Some(Box::new(Attention {
+                    pursuit: brain.plan.focus,
+                    confirm_pursuit: true,
+                    ..Attention::default()
+                }));
+            }
+        }
+    }
 }
 
 impl Attention {
@@ -494,16 +528,21 @@ impl Brain {
     // An explicit ignition runs even without a target. A natural charge
     // belongs to the original target, including the very last tick. A
     // second observer cannot inherit lethal progress on a disconnect.
-    pub(super) fn prime(&mut self, w: &mut World, s: &Senses, fuse: &mut u8) -> bool {
-        let legacy = self.attention.is_none() && *fuse > 0;
+    pub(super) fn prime(
+        &mut self,
+        w: &mut World,
+        s: &Senses,
+        ignited: bool,
+        fuse: &mut u8,
+    ) -> bool {
         let mut a = self.attention.take().unwrap_or_default();
+        let confirm = std::mem::take(&mut a.confirm_pursuit);
         let me = s.me;
         let now = s.now;
-        if legacy && !self.ignited {
-            // Old saves had a timer and a plan, but no dedicated fuse target.
-            // A named player must match the old plan. Position-only worlds
-            // can resume an anonymous charge inside the start radius.
-            a.pursuit = self.plan.focus.or_else(|| {
+        if confirm && !ignited {
+            // An anonymous charge can only resume in the position-only
+            // simulation, inside the ordinary start radius.
+            a.pursuit = a.pursuit.or_else(|| {
                 s.players
                     .iter()
                     .find(|p| p.position_only && dist(p.feet, me.at) < 9.)
@@ -513,7 +552,7 @@ impl Brain {
             if !a.swelling {
                 *fuse = 0;
             }
-        } else if !self.ignited && a.updated.checked_add(1) != Some(now) {
+        } else if !ignited && a.updated.checked_add(1) != Some(now) {
             // An unloaded natural charge cannot finish on the first frame
             // after the area becomes active again.
             *fuse = 0;
@@ -524,7 +563,7 @@ impl Brain {
         }
         let previous = a
             .pursuit
-            .filter(|_| legacy || self.last_seen.is_some_and(|(_, until)| until >= now))
+            .filter(|_| confirm || self.last_seen.is_some_and(|(_, until)| until >= now))
             .and_then(|id| Mark::present(s, id));
         let current = previous.filter(|m| dist(me.at, m.feet) <= REACH * REACH);
         let target = current
@@ -545,14 +584,14 @@ impl Brain {
             let d = dist(me.at, t.feet);
             if primed && same { d <= 49. } else { d < 9. }
         });
-        a.swelling = self.ignited || (can_start && near);
+        a.swelling = ignited || (can_start && near);
         // The previous decision advances the fuse before sight and
         // distance can reverse it, even on the last tick. Require the
         // original target to still be active, even outside pursuit range.
         if primed && !a.swelling {
             a.resume = now + 2;
         }
-        if self.ignited || (primed && previous.is_some()) {
+        if ignited || (primed && previous.is_some()) {
             *fuse = fuse.saturating_add(1);
         } else {
             *fuse = fuse.saturating_sub(1);

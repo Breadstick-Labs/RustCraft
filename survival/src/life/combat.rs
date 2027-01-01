@@ -455,8 +455,28 @@ impl Life {
         limit: f32,
         ignore: Option<u64>,
     ) -> Option<(usize, f32)> {
+        Actor::ray(&self.entities, eye, dir, limit, ignore)
+    }
+}
+
+impl ActorView {
+    /// Read-only picking on the same snapshot the viewer can see.
+    pub fn aimed(entities: &[Self], eye: Point, dir: Point, limit: f32) -> Option<&Self> {
+        let (index, _) = Actor::ray(entities, eye, dir, limit, None)?;
+        entities.get(index)
+    }
+}
+
+impl Actor {
+    pub(super) fn ray(
+        entities: &[impl std::ops::Deref<Target = Self>],
+        eye: Point,
+        dir: Point,
+        limit: f32,
+        ignore: Option<u64>,
+    ) -> Option<(usize, f32)> {
         use Creature::*;
-        self.entities
+        entities
             .iter()
             .enumerate()
             .filter_map(|(index, e)| {

@@ -3,7 +3,7 @@
 use super::*;
 use Creature::*;
 use MobSignal::*;
-use rustcraft_survival::life::{Body, ElixirView, Entity, Status};
+use rustcraft_survival::life::{ActorView, Body, ElixirView, Status};
 
 pub(super) fn caster(actor: Actor) -> Option<Creature> {
     match actor {
@@ -58,10 +58,10 @@ pub(in super::super) fn bounds(actor: Actor) -> (Vec3, f32) {
     }
 }
 
-pub(in super::super) fn mirrors(life: &Life) -> ElixirView {
+pub(in super::super) fn mirrors(cast: &Cast) -> ElixirView {
     ElixirView {
         creatures: vec![(
-            life.entities[0].id,
+            cast.entities[0].id,
             Status {
                 invisible: true,
                 ..Default::default()
@@ -71,18 +71,29 @@ pub(in super::super) fn mirrors(life: &Life) -> ElixirView {
     }
 }
 
-fn shot(life: &mut Life, id: u64, at: Vec3, body: Body, yaw: u8, age: u32) {
-    let mut s = Entity::staged(id, at.into(), body, yaw);
+fn shot(cast: &mut Cast, id: u64, at: Vec3, body: Body, yaw: u8, age: u32) {
+    let form = if matches!(
+        body,
+        Body::Shot {
+            kind: rustcraft_survival::life::ShotKind::Fangs,
+            ..
+        }
+    ) {
+        rustcraft_survival::life::Form::Fangs { yaw }
+    } else {
+        rustcraft_survival::life::Form::Natural
+    };
+    let mut s = ActorView::staged(id, at.into(), body, form);
     for _ in 0..age {
         s.stage_bow_step();
     }
-    life.entities.push(s);
+    cast.entities.push(s);
 }
 
-pub(super) fn enact(actor: Actor, frame: u32, signal: MobSignal, life: &mut Life) {
+pub(super) fn enact(actor: Actor, frame: u32, signal: MobSignal, cast: &mut Cast) {
     let k = caster(actor).unwrap();
     let f = frame % period(actor);
-    let e = &mut life.entities[0];
+    let e = &mut cast.entities[0];
     let id = e.id;
     let origin = Vec3::from(e.at);
     let distance = match k {
@@ -94,17 +105,19 @@ pub(super) fn enact(actor: Actor, frame: u32, signal: MobSignal, life: &mut Life
     let rise = 1.62 - k.species().dimensions(false)[2];
     if matches!(k, Evoker | Illusioner) {
         use rustcraft_survival::life::Spell;
-        e.fleece = (if k == Evoker {
-            Spell::Fangs
-        } else {
-            Spell::Mirror
-        }) as u8;
+        e.set_spell(
+            matches!(signal, Draw(_) | Strike(_)).then_some(if k == Evoker {
+                Spell::Fangs
+            } else {
+                Spell::Mirror
+            }),
+        );
     } else if matches!(k, Guardian | ElderGuardian | Warden) {
-        e.fleece = if matches!(signal, Draw(_) | Strike(_)) {
-            (rise.hypot(distance) * 8.).round() as u8
+        e.set_beam_length(if matches!(signal, Draw(_) | Strike(_)) {
+            rise.hypot(distance)
         } else {
-            0
-        };
+            0.
+        });
     } else if k == Wither {
         e.health = 300;
     }
@@ -126,7 +139,7 @@ pub(super) fn enact(actor: Actor, frame: u32, signal: MobSignal, life: &mut Life
                     let angle = std::f32::consts::TAU * bearing;
                     let place = origin + Vec3::new(angle.sin(), 0., -angle.cos()) * radius;
                     shot(
-                        life,
+                        cast,
                         id + first + i,
                         place,
                         Body::Shot {
@@ -149,7 +162,7 @@ pub(super) fn enact(actor: Actor, frame: u32, signal: MobSignal, life: &mut Life
                 let velocity =
                     ((Vec3::new(0., 0.81, -distance) - position).normalize() * 0.1).into();
                 shot(
-                    life,
+                    cast,
                     id + number,
                     origin + position,
                     Body::Shot {

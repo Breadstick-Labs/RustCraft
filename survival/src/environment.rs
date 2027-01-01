@@ -374,7 +374,10 @@ pub struct Environment {
     pub(crate) player_deaths: Vec<(Cell, u32)>,
     pub(crate) love: BTreeMap<u64, u64>,
     pub(crate) cooldown: BTreeMap<u64, u64>,
-    pub(crate) shorn: BTreeSet<u64>,
+    // Some early saves stored shearing here and later saves also wrote a
+    // wool flag. Only migration reads these marks. New writers omit them.
+    #[serde(default, rename = "shorn", skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) legacy_shorn: BTreeSet<u64>,
     pub(crate) owner: BTreeMap<u64, u64>,
     pub(crate) sitting: BTreeSet<u64>,
     pub(crate) angry: BTreeMap<u64, u64>,
@@ -1699,12 +1702,7 @@ mod tests {
         );
         let snapshot = serde_json::to_vec(&life).unwrap();
         let reloaded: Life = serde_json::from_slice(&snapshot).unwrap();
-        assert!(
-            reloaded
-                .visible(at)
-                .iter()
-                .any(|e| matches!(e.body, Body::ChargedCreeper))
-        );
+        assert!(reloaded.visible(at).iter().any(|e| e.powered()));
         assert_eq!(w.get(x, 121, 0), Block::Fire);
         let mut player = Explorer::default();
         life.tick_actor(&mut w, &mut player, at, false);

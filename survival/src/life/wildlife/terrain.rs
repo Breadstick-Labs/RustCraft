@@ -217,6 +217,7 @@ impl Mob {
                 self.kind,
                 Creature::Guardian
                     | Creature::Bat
+                    | Creature::LanternMoth
                     | Creature::Dolphin
                     | Creature::Armadillo
                     | Creature::Allay
@@ -265,7 +266,7 @@ impl Mob {
             return (side * 0.5, side);
         }
         if self.kind.fish() {
-            return schools::dimensions(self.kind, self.appearance);
+            return schools::dimensions(self.kind, self.form);
         }
         let kind = if self.infected {
             Creature::Villager
@@ -373,7 +374,7 @@ impl Mob {
     }
 }
 
-impl Entity {
+impl crate::life::Actor {
     /// Resistance scales attack impulses before the collision sweep.
     /// Mechanical pushes and route clearance still use the full body.
     pub(in crate::life) fn knockback(&mut self, w: &mut World, target: Point, terminal: bool) {
@@ -413,16 +414,13 @@ impl Entity {
 
     pub(super) fn collision_body(&self) -> Option<Mob> {
         let (kind, young) = match self.body {
-            // The defeat view retains its charge during the final sweep.
-            Body::ChargedCreeper => (Creature::Creeper, false),
-            Body::SaddledPig => (Creature::Pig, false),
             Body::Creature(kind) => (kind, false),
             Body::Young(kind) => (kind, true),
             _ => return None,
         };
         Some(Mob {
             infected: self.zombie_villager().is_some(),
-            appearance: self.fleece,
+            form: self.form,
             ..Mob::unowned(kind, self.at, young)
         })
     }
@@ -453,23 +451,27 @@ impl Entity {
             Body::Creature(
                 Creature::Skeleton | Creature::Stray | Creature::Bogged | Creature::Parched,
             ) => 1.74,
-            Body::SaddledPig | Body::Creature(Creature::Pig) => 0.765,
+            Body::Creature(Creature::Pig) => 0.765,
             Body::Young(Creature::Pig) => 0.40625,
             _ => self.collision_body().map_or(1., |m| m.eye_height()),
         }
     }
+}
 
+impl ActorView {
     /// Bounds of visible flames, including young and variant bodies.
     pub fn flame_bounds(&self) -> Option<(f32, f32)> {
         if !self.on_fire() {
             return None;
         }
-        if matches!(self.body, Body::SaddledPig) {
+        if self.saddled() {
             return Some((0.32, 1.3));
         }
         self.collision_body().map(|m| (m.radius(), m.height()))
     }
+}
 
+impl Actor {
     pub(in crate::life) fn pressure_body(&self) -> rustcraft_voxel::machines::PressureBody {
         use rustcraft_voxel::machines::PressureBody;
         let Some(mob) = self.collision_body() else {

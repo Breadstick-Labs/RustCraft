@@ -106,7 +106,14 @@ mod families {
                     g.press(1, Command::Use);
                 }
                 for id in 1..=2 {
-                    feed(&mut g, id, 0.35);
+                    face_mount(&mut g, id, 0.35);
+                    g.press(0, Command::Use);
+                    let expected = if kind == Wolf && id as usize <= 2 - standing {
+                        Feedback::FedSittingWolf
+                    } else {
+                        Feedback::Fed
+                    };
+                    assert_eq!(g.notice(), Some(expected));
                 }
                 g.inventory(&[]);
                 g.reload();
@@ -214,7 +221,7 @@ mod families {
                 };
                 g.life.entity([8.5, 116., 6.5], body, 1);
                 if kind == Sheep {
-                    g.life.entities[0].fleece = 4;
+                    g.life.entities[0].paint(4);
                 }
                 g.actor.pack.items.belt[0] = stack(276, 1);
                 g.reload();

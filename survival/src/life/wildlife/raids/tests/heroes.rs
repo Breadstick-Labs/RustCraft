@@ -36,7 +36,7 @@ fn opponent(l: &mut Life) -> u64 {
 }
 
 fn level(l: &Life, id: u64) -> u64 {
-    let v = l.village_view(WATCH, id, &l.entities);
+    let v = l.village_view(WATCH, id, &l.resident_views());
     assert!(v.valid());
     u64::from(v.hero_level)
 }
@@ -67,7 +67,7 @@ fn no_victory_no_reward_and_a_saved_result_cannot_pay_twice() {
 fn claims_and_viewers_cannot_add_extra_contributors_or_excess_power() {
     let (mut l, _) = finale(3);
     l.relics.award_hero(0, 2);
-    let view = l.village_view(WATCH, 0, &l.entities);
+    let view = l.village_view(WATCH, 0, &l.resident_views());
     let mut v = serde_json::to_value(&view).unwrap();
     assert_eq!(
         serde_json::from_value::<recovery::VillageView>(v.clone()).unwrap(),
@@ -208,11 +208,13 @@ fn hero_pays_the_discounted_price_and_a_bystander_needs_the_whole_lot() {
     l.time += 1;
     l.tick_spawners(&mut w, &[Observer::new(&buyer, &p)]);
     let e = &mut l.entities[0];
-    e.fleece = Outfit {
-        origin: Origin::Desert,
-        profession: Profession::Farmer,
-    }
-    .code();
+    e.form = Form::Villager {
+        outfit: Outfit {
+            origin: Origin::Desert,
+            profession: Profession::Farmer,
+        },
+        exhausted: false,
+    };
     l.careers.insert(e.id, Career::legacy(e));
     for (mut shopper, count, sold) in [
         (actor(13), 9, false),

@@ -6,7 +6,7 @@ use rustcraft_voxel::{
     vehicles::{CART_HALF_WIDTH, VehicleKind, VehicleView},
 };
 
-impl Entity {
+impl crate::life::ActorView {
     /// A peer has a snapshot rather than a local Fleet. Only the front
     /// seat owns the oars, including reverse thrust without a stroke.
     pub fn rowing_at(&self, feet: Point) -> bool {
@@ -19,7 +19,9 @@ impl Entity {
             yaw,
             at: self.at,
         };
-        kind.boat() && self.fleece & 0x38 != 0 && view.seat(0) == Some(feet)
+        kind.boat()
+            && self.ride().paddles() != rustcraft_voxel::vehicles::Paddles::Idle
+            && view.seat(0) == Some(feet)
     }
 }
 
@@ -27,10 +29,7 @@ impl Body {
     /// All living mob bodies in this simulation can board an ordinary
     /// cart. Occupancy and riders on the animal are checked at contact.
     pub fn can_ride_cart(self) -> bool {
-        matches!(
-            self,
-            Self::Creature(_) | Self::Young(_) | Self::SaddledPig | Self::ChargedCreeper
-        )
+        matches!(self, Self::Creature(_) | Self::Young(_))
     }
 
     pub fn can_ride_in(self, kind: VehicleKind) -> bool {
@@ -50,7 +49,7 @@ impl Body {
                 Chicken | Pig | Wolf | Cat | Cow | Sheep | Mooshroom | Zombie | Skeleton | Villager
             ) | Self::Young(
                 Chicken | Pig | Wolf | Cat | Cow | Sheep | Mooshroom | Zombie | Skeleton | Villager
-            ) | Self::SaddledPig
+            )
         )
     }
 }
@@ -63,17 +62,20 @@ impl Life {
         &self,
         dimension: crate::travel::Dimension,
         players: impl Iterator<Item = &'a Explorer>,
+        riders: &mut std::collections::BTreeSet<u64>,
     ) -> bool {
         let mut seen = std::collections::BTreeSet::new();
+        let active = |ticket| self.fleet.rider_position(ticket).is_some();
         self.passengers
             .values()
-            .copied()
-            .chain(
-                players
-                    .filter(|p| p.journey.dimension == dimension)
-                    .filter_map(Explorer::craft_ticket),
-            )
-            .all(|ticket| seen.insert(ticket) || self.fleet.rider_position(ticket).is_none())
+            .all(|&ticket| !active(ticket) || seen.insert(ticket))
+            && players
+                .filter(|p| p.journey.dimension == dimension)
+                .all(|p| {
+                    p.craft_ticket().is_none_or(|ticket| {
+                        !active(ticket) || (seen.insert(ticket) && riders.insert(p.owner))
+                    })
+                })
     }
 
     pub(super) fn vehicle_passenger(&self, id: u64) -> bool {
@@ -112,13 +114,14 @@ impl Life {
     }
 
     fn can_board(&self, e: &Entity, kind: VehicleKind) -> bool {
-        e.health > 0
-            && e.body.can_ride_in(kind)
-            && !self.passengers.contains_key(&e.id)
+        e.health > 0 && !self.passengers.contains_key(&e.id) && self.valid_passenger(e, kind)
+    }
+
+    pub(super) fn valid_passenger(&self, e: &Entity, kind: VehicleKind) -> bool {
+        e.body.can_ride_in(kind)
             && !self.horses.values().any(|h| h.jockey == Some(e.id))
             && !self.in_jockey_pair(e.id)
-            && !self.saddles.get(&e.id).is_some_and(Option::is_some)
-            && !self.pigman_riders.contains_key(&e.id)
+            && self.pig_rider(e).is_none()
             && self.horses.get(&e.id).is_none_or(|h| h.can_be_passenger())
     }
 
@@ -266,6 +269,16 @@ mod tests {
         second.journey.dimension = Dimension::Nether;
         check(&life, &second).unwrap();
         life.passengers.insert(1, ticket);
+        assert!(
+            check(&life, &second)
+                .unwrap_err()
+                .to_string()
+                .contains("unissued")
+        );
+        life.passengers.clear();
+        let at = life.fleet.rider_position(ticket).unwrap();
+        life.entity(at, Body::Creature(Creature::Chicken), 4);
+        life.passengers.insert(life.entities[0].id, ticket);
         assert!(
             check(&life, &second)
                 .unwrap_err()

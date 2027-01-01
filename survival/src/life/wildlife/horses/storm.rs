@@ -4,9 +4,9 @@ use super::Horse;
 use crate::Difficulty;
 use crate::environment::{Lightning, Precipitation, Weather, mix};
 use crate::life::{
-    ArmorMaterial, Body, Cell,
+    Actor, ArmorMaterial, Body, Cell,
     Creature::{Skeleton, SkeletonHorse},
-    Entity, Life, Point, cell, combat, dist,
+    Life, Point, cell, combat, dist,
     wildlife::{ACTIVE_RADIUS, Mob, Observer, above, terrain},
 };
 use rustcraft_voxel::World;
@@ -18,7 +18,11 @@ pub const JOCKEY_SEAT: f32 = 0.61875;
 mod tests;
 pub(super) const EXPIRES: u16 = 18_000;
 
-pub(super) fn linked(horse: &Entity, id: u64, entities: &[Entity]) -> bool {
+pub(super) fn linked(
+    horse: &Actor,
+    id: u64,
+    entities: &[impl std::ops::Deref<Target = Actor>],
+) -> bool {
     if horse.id == 0
         || horse.id == id
         || id == 0
@@ -91,6 +95,15 @@ pub(in crate::life) fn trap_site(
 }
 
 impl Life {
+    // The trap marks the first horse. Once sprung, each new horse
+    // and archer are born together. Ordinary passengers never set jockey.
+    pub(in crate::life::wildlife) fn storm_residents(&self) -> impl Iterator<Item = u64> {
+        self.horses.iter().flat_map(|(&id, horse)| {
+            let storm = horse.trap_age.is_some() || horse.jockey.is_some();
+            storm.then_some(id).into_iter().chain(horse.jockey)
+        })
+    }
+
     pub(in crate::life) fn storm_arrival(&mut self, at: Point) {
         self.families.flash = Some(self.time);
         self.entity(at, Body::Creature(SkeletonHorse), SkeletonHorse.max_hp());

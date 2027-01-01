@@ -20,6 +20,10 @@ enum Event {
 }
 
 impl Reaction {
+    pub(super) fn resident(&self) -> Option<u64> {
+        self.source.resident()
+    }
+
     pub(super) fn valid(&self) -> bool {
         self.feet.iter().all(|v| v.abs() < 16_000_000.)
             && (0.05..=8.).contains(&self.half)
@@ -182,7 +186,7 @@ impl Life {
                             self.entity(r.feet, Body::Creature(Creature::Slime), 4);
                             // The regular splitting cube has a one-block
                             // footprint. Mark these for the lower HP cap.
-                            self.entities.last_mut().unwrap().fleece = 2;
+                            self.entities.last_mut().unwrap().form = Form::Cube { units: 2 };
                         }
                     }
                 }

@@ -365,7 +365,7 @@ fn cat_collar_and_voice_survive_every_view_pose_and_real_kit_does_not_change() {
     let (mut life, mut w) = arena();
     let (owner, mut p) = player(55, 6);
     let id = add(&mut life, Cat, 0, 0);
-    life.entities[0].fleece = 10 | 2 << 5;
+    life.entities[0].form = Form::breed(Creature::Cat, 10, 1);
     life.environment.owner.insert(id, owner.owner);
     add(&mut life, Rabbit, -1, 0);
     for (d, expected) in [
@@ -391,7 +391,9 @@ fn cat_collar_and_voice_survive_every_view_pose_and_real_kit_does_not_change() {
         ] {
             let mut frame = view(&life, id).with_feline_pose(pose);
             assert_eq!(frame.feline_pose(), pose);
-            assert_eq!(frame.fleece, 10 | 16 | 2 << 5);
+            assert!(frame.bonded());
+            assert_eq!(frame.form, Form::breed(Creature::Cat, 10, 1));
+            assert_eq!(frame.form, mob(&life, id).form);
             assert_eq!(frame.collar_dye(), Some(dye));
             assert_eq!(MobKit::try_from(u32::from(frame.kit)).unwrap(), frame.kit);
             frame.health = 0;

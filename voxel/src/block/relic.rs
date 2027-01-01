@@ -8,7 +8,7 @@ impl Block {
     }
 
     pub(crate) const fn indexed_device(self) -> bool {
-        self.configured_spawner() || matches!(self.launch_id(), 4318 | 4319)
+        self.cage_or_vault()
     }
 
     /// Convert only the configured trial cages, never a generic dungeon cage.

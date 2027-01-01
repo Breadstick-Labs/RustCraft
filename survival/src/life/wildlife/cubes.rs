@@ -1,36 +1,72 @@
-//! Slimes and magma cubes share a geometric size, independent of age.
-//! Unmarked saves keep their original body and health until a new spawn.
-//! Low codes 1/2/3 mark natural side lengths 1/2/4. A trial-only
-//! size-three slime adds bit 2 to the medium code, yielding 6.
+//! Slimes and magma cubes have a physical side length, independent of age.
+//! Unmarked early saves retain the original size and health until a new spawn.
 use super::*;
+use crate::eggs::Egg;
 use Creature::{MagmaCube, Slime};
 
-fn size(kind: Creature, young: bool, code: u8) -> Option<u8> {
+const WILD: [u8; 3] = [1, 2, 4];
+const CHAMBER: [u8; 2] = [2, 3];
+
+impl Creature {
+    pub(in crate::life) fn permits_cube_size(self, units: u8) -> bool {
+        match self {
+            Slime => WILD.contains(&units) || CHAMBER.contains(&units),
+            MagmaCube => WILD.contains(&units),
+            _ => false,
+        }
+    }
+}
+
+/// The chamber preset and a portable Slime egg share a preview but draw
+/// from different sets. Admission and spawning use the same two sets.
+#[derive(Clone, Copy)]
+pub(super) enum CubeDraw {
+    Wild(Creature),
+    Chamber,
+}
+
+impl Egg {
+    pub(super) fn cubes(self) -> Option<CubeDraw> {
+        match self.kind {
+            Slime if self.preset == Some(Block::TrialSlimeSpawner) => Some(CubeDraw::Chamber),
+            Slime | MagmaCube => Some(CubeDraw::Wild(self.kind)),
+            _ => None,
+        }
+    }
+}
+
+impl CubeDraw {
+    pub(super) fn contains(self, units: u8) -> bool {
+        match self {
+            Self::Wild(_) => WILD.contains(&units),
+            Self::Chamber => CHAMBER.contains(&units),
+        }
+    }
+
+    pub(super) fn draw(self, life: &Life, at: Point, roll: u64) -> Mob {
+        match self {
+            Self::Wild(kind) => life.wild_cube(kind, at, roll),
+            Self::Chamber => {
+                // Both trial modes favor medium slimes 3:1 over size three.
+                let units = CHAMBER[usize::from(mix(roll).is_multiple_of(4))];
+                Mob::sized_cube(Slime, at, units)
+            }
+        }
+    }
+}
+
+fn size(kind: Creature, young: bool, form: Form) -> Option<u8> {
     if !matches!(kind, Slime | MagmaCube) {
         return None;
     }
-    if kind == Slime && code & 7 == 6 {
-        return Some(3);
-    }
-    Some(match code & 3 {
-        0 if young => 1,
-        1 => 1,
-        3 => 4,
+    Some(match form {
+        Form::Cube { units } => units,
+        _ if young => 1,
         _ => 2,
     })
 }
 
-fn marker(size: u8) -> Option<u8> {
-    match size {
-        1 => Some(1),
-        2 => Some(2),
-        3 => Some(6),
-        4 => Some(3),
-        _ => None,
-    }
-}
-
-impl Entity {
+impl crate::life::Actor {
     /// Side length in units of the smallest cube (0.52 blocks).
     pub fn cube_size(&self) -> Option<u8> {
         let (kind, young) = match self.body {
@@ -38,19 +74,16 @@ impl Entity {
             Body::Young(k) => (k, true),
             _ => return None,
         };
-        size(kind, young, self.fleece)
+        size(kind, young, self.form)
     }
 
     /// Initialize a freshly created cube, including its full health.
     /// No effect for an unsupported size or another creature.
     pub fn set_cube_size(&mut self, units: u8) -> bool {
-        let Some(code) = marker(units) else {
-            return false;
-        };
         let (Body::Creature(kind) | Body::Young(kind)) = self.body else {
             return false;
         };
-        if !matches!(kind, Slime | MagmaCube) || units == 3 && kind != Slime {
+        if !kind.permits_cube_size(units) {
             return false;
         }
         self.body = if units == 1 {
@@ -58,7 +91,7 @@ impl Entity {
         } else {
             Body::Creature(kind)
         };
-        self.fleece = (self.fleece & !7) | code;
+        self.form = Form::Cube { units };
         self.health = u16::from(units).pow(2);
         true
     }
@@ -84,12 +117,12 @@ impl Mob {
     }
 
     pub(super) fn cube_size(self) -> Option<u8> {
-        size(self.kind, self.young, self.appearance)
+        size(self.kind, self.young, self.form)
     }
 
     pub(super) fn sized_cube(kind: Creature, at: Point, units: u8) -> Self {
         Self {
-            appearance: marker(units).expect("supported cube size"),
+            form: Form::Cube { units },
             ..Self::unowned(kind, at, units == 1)
         }
     }
@@ -103,7 +136,7 @@ impl Life {
         let chance = ((self.local_difficulty(cell(at)) - 2.) * 0.25).clamp(0., 0.5);
         let roll = (mix(draw ^ 0x4355_4245_5349_5a45) >> 40) as f32 / 16_777_216.;
         let index = base + u64::from(base < 2 && roll < chance);
-        Mob::sized_cube(kind, at, 1 << index)
+        Mob::sized_cube(kind, at, WILD[index as usize])
     }
 
     pub(super) fn cube_arrival(&mut self, m: Mob) {

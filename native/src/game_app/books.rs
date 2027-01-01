@@ -42,6 +42,7 @@ enum Step {
 // this blank book. Sneak + Use always keeps the writing gesture.
 fn buys_quill(
     life: &rustcraft_survival::life::Life,
+    subjects: &[rustcraft_survival::life::ActorView],
     world: &mut rustcraft_voxel::World,
     player: &rustcraft_voxel::player::Player,
     actor: &rustcraft_survival::life::Explorer,
@@ -56,7 +57,9 @@ fn buys_quill(
     {
         return false;
     }
-    let Some(e) = life.villager_target(world, player, target) else {
+    let Some(e) =
+        rustcraft_survival::life::ActorView::villager_target(subjects, world, player, target)
+    else {
         return false;
     };
     let local;
@@ -93,7 +96,7 @@ impl Desktop {
             &self.life,
             &self.explorer,
             self.player.feet,
-            self.online.playing,
+            self.online.playing.then_some(&self.subjects),
         ) {
             return false;
         }
@@ -107,6 +110,7 @@ impl Desktop {
             let p = self.aiming_view();
             if buys_quill(
                 &self.life,
+                &self.subjects,
                 &mut self.world,
                 &p,
                 &self.explorer,

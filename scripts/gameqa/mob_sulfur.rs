@@ -50,14 +50,13 @@ fn sulfur_cube_materials_require_an_adult_and_keep_the_exact_drop() {
         for young in [true, false] {
             let (mut g, cube) = sulfur_pen(young);
             let cargo = |g: &Game| {
-                Creature::SulfurCube.swallowed(
-                    g.life
-                        .entities
-                        .iter()
-                        .find(|e| e.id == cube)
-                        .unwrap()
-                        .fleece,
-                )
+                g.life
+                    .entities
+                    .iter()
+                    .find(|e| e.id == cube)
+                    .unwrap()
+                    .form
+                    .swallowed()
             };
             g.actor.pack.items.belt[0] = Some(pair);
             g.actor.pack.items.belt[1] = stack(359, 1);

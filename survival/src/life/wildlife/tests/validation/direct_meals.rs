@@ -80,8 +80,10 @@ fn check_target(
                     life.saddles.insert(id, None);
                 }
                 Sheep => {
-                    life.environment.shorn.insert(id);
-                    life.entities[0].fleece = 30;
+                    life.entities[0].form = Form::Wool {
+                        dye: 14,
+                        shorn: true,
+                    };
                 }
                 Wolf => {
                     life.environment.owner.insert(id, 13);
@@ -107,7 +109,6 @@ fn check_target(
             &l.entities,
             &l.saddles,
             &l.environment.love,
-            &l.environment.shorn,
             &l.environment.owner,
         ))
         .unwrap()

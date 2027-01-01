@@ -95,6 +95,49 @@ fn reload(l: &Life) -> Life {
 }
 
 #[test]
+fn a_scavenged_container_and_its_contents_cross_the_gate_together() {
+    use crate::travel::{Dimension, Travel};
+    use rustcraft_voxel::portals;
+
+    let (mut w, mut src, guest) = fixture(Pigman);
+    // A Pigman with its usual golden sword will not trade it for a box.
+    assert_eq!(src.entities[0].weapon(), Weapon::GoldenSword);
+    src.entities[0].kit = src.entities[0].kit.with_weapon(Weapon::Bare);
+    let p = cell(P);
+    src.register_shulker(&w, p, Block::ShulkerBox);
+    src.environment.chests.get_mut(&p).unwrap()[1] = Some(Stack::one(264));
+    src.detach_shulker(p, Block::Air, p);
+    let Body::Drop(item) = src.entities.pop().unwrap().body else {
+        panic!()
+    };
+    assert!(offer(&mut w, &mut src, guest, item));
+    let mut src = reload(&src);
+    let mut dest = Life::default();
+    dest.entity([10.; 3], Body::Creature(Pig), 10);
+    let mut other = World::with_generator(w.seed(), w.generator().nether());
+    let travel = Travel {
+        from: portals::build_gate(&mut w, p),
+        dest: Dimension::Nether,
+        return_home: false,
+    };
+    portals::build_gate(&mut other, p);
+    let mut owner = Explorer::default();
+    owner.journey.dimension = travel.dest;
+    let group = src.gate_guests(&mut w, &owner, travel).unwrap();
+    group.arrive(&mut src, &mut dest, &mut other, P, &[]);
+    let dest = reload(&dest);
+    assert!(src.shulkers.packed.is_empty());
+    assert_eq!(dest.entities.len(), 2);
+    assert_eq!(dest.recovery.worn_hand(dest.next_id), Some(item));
+    assert_eq!(dest.shulkers.packed[&item.meta][1], Some(Stack::one(264)));
+    Life::check_custody(
+        [(Dimension::Overworld, &src), (travel.dest, &dest)].into_iter(),
+        [&owner].into_iter(),
+    )
+    .unwrap();
+}
+
+#[test]
 fn scavenging_a_packed_box_preserves_contents_until_void_or_handoff() {
     let (mut w, mut l, m) = fixture(Zombie);
     l.rules.spawn_animals = false;
@@ -496,7 +539,7 @@ fn generated_helmet_wears_and_protects_without_creating_a_second_inventory() {
 fn observers_see_the_equipped_shape_and_shimmer_without_the_inventory() {
     let (mut world, mut life, mob) = fixture(Zombie);
     let id = mob.id;
-    let view = |l: &Life| l.village_view(P, 53, &l.entities);
+    let view = |l: &Life| l.village_view(P, 53, &l.resident_views());
     assert!(view(&life).equipment.is_empty());
     assert!(offer(
         &mut world,
@@ -524,9 +567,9 @@ fn observers_see_the_equipped_shape_and_shimmer_without_the_inventory() {
     assert!(scene.valid());
     assert_eq!(scene.equipment, [(id, 666, 2)]);
     assert_eq!(scene.equipment_for(id), (666, 2));
-    assert!(scene.equipment_matches(&life.entities));
+    assert!(scene.equipment_matches(&life.resident_views()));
     assert!(!scene.equipment_matches(&[]));
-    let e = life.entities[0].clone();
+    let e = life.entities[0].as_view();
     let mut wrong = e.clone();
     wrong.body = Body::Creature(Cow);
     assert!(!scene.equipment_matches(&[wrong]));
@@ -565,7 +608,7 @@ fn worn_trim_is_visible_only_on_the_carrier_that_picked_it_up() {
     let (mut w, life, mob) = fixture(Zombie);
     let plate = Stack::one(311);
     let gold = plate.with_trim(Stack::one(266)).unwrap();
-    let scene = |l: &Life| l.village_view(P, 53, &l.entities);
+    let scene = |l: &Life| l.village_view(P, 53, &l.resident_views());
     let mut plain = reload(&life);
     assert!(offer(&mut w, &mut plain, mob, plate));
     let mut adorned = reload(&life);
@@ -574,18 +617,18 @@ fn worn_trim_is_visible_only_on_the_carrier_that_picked_it_up() {
     let b = scene(&reload(&plain));
     assert_ne!(a, b);
     let word = gold.worn_appearance();
-    assert!(a.valid() && a.equipment_matches(&adorned.entities));
+    assert!(a.valid() && a.equipment_matches(&adorned.resident_views()));
     assert_eq!(a.trims_for(mob.id), [0, word, 0, 0]);
     assert!(b.armor_trims.is_empty());
     assert!(!a.equipment_matches(&[]));
-    let mut cart = adorned.entities[0].clone();
+    let mut cart = adorned.entities[0].as_view();
     cart.body = Body::Vehicle(rustcraft_voxel::vehicles::VehicleKind::Cart, 0.);
-    let mut frame = vec![cart.clone(), adorned.entities[0].clone()];
+    let mut frame = vec![cart.clone(), adorned.entities[0].as_view()];
     assert!(a.equipment_matches(&frame));
-    frame.insert(0, adorned.entities[0].clone());
+    frame.insert(0, adorned.entities[0].as_view());
     assert!(!a.equipment_matches(&frame));
     let mut culled = vec![cart; Life::VIEW_LIMIT];
-    culled.push(adorned.entities[0].clone());
+    culled.push(adorned.entities[0].as_view());
     assert!(!a.equipment_matches(&culled));
     assert!(scene(&adorned).valid());
     assert!(adorned.village_view(P, 53, &culled).armor_trims.is_empty());
@@ -607,7 +650,7 @@ fn worn_trim_is_visible_only_on_the_carrier_that_picked_it_up() {
     dup.armor_trims.extend_from_slice(&a.armor_trims);
     assert!(!dup.valid());
     adorned.entities[0].health = 0;
-    assert!(!a.equipment_matches(&adorned.entities));
+    assert!(!a.equipment_matches(&adorned.resident_views()));
     assert!(scene(&adorned).armor_trims.is_empty());
 }
 
@@ -616,12 +659,16 @@ fn worn_trim_leaves_with_the_replaced_piece() {
     let (mut w, mut l, mob) = fixture(Skeleton);
     let iron = Stack::one(307).with_trim(Stack::one(266)).unwrap();
     assert!(offer(&mut w, &mut l, mob, iron));
-    let old = l.village_view(P, 53, &l.entities);
+    let old = l.village_view(P, 53, &l.resident_views());
     assert_eq!(old.trims_for(mob.id)[1], iron.worn_appearance());
     assert!(offer(&mut w, &mut l, mob, Stack::one(311)));
     let l = reload(&l);
-    assert!(l.village_view(P, 53, &l.entities).armor_trims.is_empty());
-    assert!(!old.equipment_matches(&l.entities));
+    assert!(
+        l.village_view(P, 53, &l.resident_views())
+            .armor_trims
+            .is_empty()
+    );
+    assert!(!old.equipment_matches(&l.resident_views()));
     assert_eq!(
         l.entities
             .iter()
@@ -637,7 +684,8 @@ fn worn_trim_and_sheen_roundtrip_in_each_ordinary_and_patient_slot() {
         let (mut w, mut l, mob) = fixture(Zombie);
         if patient {
             l.recovery.scavengers.clear();
-            l.entities[0].fleece = 2;
+            l.entities[0].form =
+                Form::Infected(crate::life::villagers::Outfit::from_code(2, false));
             assert!(l.entities[0].zombie_villager().is_some());
         }
         let mut words = [0; 4];

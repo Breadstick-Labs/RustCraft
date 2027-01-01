@@ -1,8 +1,9 @@
 //! Transient companion voices only use public signals. Pausing, joining
 //! mid-call, or looking away cannot queue a second copy of a heard event.
 use super::{
+    ActorView,
     Creature::{self, *},
-    Entity, Sound, Voice,
+    Sound, Voice,
     calls::Action,
     draw, sample_clip,
 };
@@ -27,7 +28,7 @@ pub(super) struct Presence {
 }
 
 impl Phrase {
-    fn current(kind: Creature, e: &Entity) -> Self {
+    fn current(kind: Creature, e: &ActorView) -> Self {
         match kind {
             Parrot => e.parrot_imitation().map_or(Self::Quiet, Self::Imitate),
             Cat | Ocelot => match e.feline_pose() {
@@ -65,7 +66,7 @@ impl Phrase {
 }
 
 impl Presence {
-    pub(super) fn new(kind: Creature, e: &Entity, now: u64) -> Self {
+    pub(super) fn new(kind: Creature, e: &ActorView, now: u64) -> Self {
         let phrase = Phrase::current(kind, e);
         Self {
             phrase,
@@ -78,7 +79,7 @@ impl Presence {
     pub(super) fn hear(
         &mut self,
         kind: Creature,
-        e: &Entity,
+        e: &ActorView,
         now: u64,
         elapsed: u64,
         stride: &mut f32,
@@ -144,11 +145,11 @@ pub(super) fn pause(kind: Creature, id: u64, tick: u64) -> u64 {
     rest + chance + 1
 }
 
-pub(super) fn inflection(kind: Creature, e: &Entity, young: bool, seed: u32) -> u32 {
+pub(super) fn inflection(kind: Creature, e: &ActorView, young: bool, seed: u32) -> u32 {
     match kind {
         Cat => {
             (seed & 0x1fff_ffff)
-                | (u32::from(!young && Cat.voice(e.fleece) == 1) << 31)
+                | (u32::from(!young && e.form.voice() == 1) << 31)
                 | (u32::from(e.bonded()) << 30)
                 | (u32::from(e.cat_courting()) << 29)
         }

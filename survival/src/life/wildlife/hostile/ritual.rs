@@ -25,7 +25,7 @@ impl Rite {
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub(in crate::life::wildlife) struct Ritual {
     updated: u64,
-    focus: Option<Focus>,
+    pub(in crate::life::wildlife) focus: Option<Focus>,
     gaze: Point,
     cast: Option<(Rite, u64)>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -162,7 +162,7 @@ impl Brain {
             }
             s.closest(16., |m| {
                 m.kind == Sheep
-                    && m.appearance & 15 == 11
+                    && m.form.coat() == 11
                     && (rules.mob_griefing || r.focus == Some(Focus::Creature(m.id)))
             })
             .map(Mark::creature)

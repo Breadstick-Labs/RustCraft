@@ -85,10 +85,28 @@ fn replay<S>(mut r: Simulation<S>, portable: bool) -> Result<()> {
         let mut digest = Sha256::new();
         for id in [a, b] {
             let f = r.frame(&id, &mut Baseline::default())?;
+            // Normalize the public drop into the original trace layout. Its
+            // lifetime still advances on the host and is now private.
+            let residents = &r.layers[&f.explorer.journey.dimension].life.entities;
             let drops: Vec<_> = f
                 .entities
                 .iter()
                 .filter(|e| matches!(e.body, Body::Drop(_)))
+                .map(|drop| {
+                    let resident = residents.iter().find(|e| e.id == drop.id).unwrap();
+                    let age = serde_json::to_value(resident).unwrap()["age"]
+                        .as_u64()
+                        .unwrap() as u32;
+                    (
+                        drop.kit,
+                        0_u8,
+                        drop.id,
+                        drop.at,
+                        drop.body,
+                        drop.health,
+                        age,
+                    )
+                })
                 .collect();
             digest.update(postcard::to_allocvec(&(
                 f.tick,

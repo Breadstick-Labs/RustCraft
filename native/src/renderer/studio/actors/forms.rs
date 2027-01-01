@@ -2,6 +2,103 @@
 #[cfg(not(target_arch = "wasm32"))]
 use super::egui;
 use super::{Context, Creature, Result, bail};
+use rustcraft_survival::life::{Form, Swallowed};
+
+/// Non-resident choices for Studio. Only the applicable cue is representable.
+#[derive(Clone, Copy, Default, Debug, Eq, PartialEq)]
+pub(crate) enum Preset {
+    #[default]
+    Plain,
+    Bonded,
+    Rainbow,
+    Saddled,
+    Powered,
+    Cracks(u8),
+}
+
+#[derive(Clone, Copy, Default, Debug, Eq, PartialEq)]
+pub(crate) struct Appearance {
+    pub form: Form,
+    pub preset: Preset,
+}
+
+impl Appearance {
+    pub fn single(form: Form) -> Self {
+        Self {
+            form,
+            ..Default::default()
+        }
+    }
+
+    pub fn adult_only(self) -> bool {
+        matches!(self.preset, Preset::Saddled | Preset::Powered)
+    }
+
+    pub fn bonded(self) -> bool {
+        self.preset == Preset::Bonded
+    }
+
+    pub fn variant(self, kind: Creature) -> u8 {
+        match (self.form, self.preset) {
+            (_, Preset::Cracks(level)) => level,
+            (Form::Cube { units: 3 }, _) => 1,
+            (Form::Cube { units: 2 }, _) => {
+                if kind == Creature::Slime {
+                    2
+                } else {
+                    1
+                }
+            }
+            _ => self.form.coat(),
+        }
+    }
+
+    pub fn choose(
+        k: Creature,
+        young: bool,
+        skin: u8,
+        voice: u8,
+        held: Option<u8>,
+        bonded: bool,
+    ) -> Self {
+        use Creature::*;
+        let form = match k {
+            Slime | MagmaCube => Form::Cube {
+                units: match (young, k, skin) {
+                    (true, _, _) => 1,
+                    (_, _, 0) => 4,
+                    (_, Slime, 1) => 3,
+                    _ => 2,
+                },
+            },
+            IronGolem => Form::Natural,
+            CopperGolem => Form::Copper {
+                stage: skin,
+                carrying: held.is_some(),
+            },
+            SulfurCube => held.map_or(Form::Natural, |slot| {
+                Form::Sulfur(Swallowed::ALL[usize::from(slot)])
+            }),
+            _ => Form::breed(k, skin, voice),
+        };
+        let preset = if bonded {
+            Preset::Bonded
+        } else if k == IronGolem && skin != 0 {
+            Preset::Cracks(skin)
+        } else {
+            Preset::Plain
+        };
+        Self { form, preset }
+    }
+
+    fn held(self) -> Option<u8> {
+        match self.form {
+            Form::Copper { carrying: true, .. } => Some(0),
+            Form::Sulfur(material) => Some(material as u8),
+            _ => None,
+        }
+    }
+}
 use serde_json::{Value, json};
 
 pub(super) fn young_form(kind: Creature) -> bool {
@@ -52,22 +149,11 @@ pub(super) fn carrying(kind: Creature) -> &'static [&'static str] {
     }
 }
 
-fn carried_index(kind: Creature, code: u8) -> Option<u8> {
-    if code & 16 == 0 {
-        return None;
-    }
-    match kind {
-        Creature::CopperGolem => Some(0),
-        Creature::SulfurCube => kind.swallowed(code).map(|s| s as u8),
-        _ => None,
-    }
-}
-
 pub(super) fn parse<'a>(
     k: Creature,
     young: bool,
     mut words: impl Iterator<Item = &'a str>,
-) -> Result<u8> {
+) -> Result<Appearance> {
     let mut skin = None;
     let mut voice = None;
     let mut held = None;
@@ -95,29 +181,32 @@ pub(super) fn parse<'a>(
                 })? as u8,
         );
     }
-    Ok(skin.unwrap_or(0)
-        | (u8::from(bonded) << 4)
-        | (voice.unwrap_or(0) << 5)
-        | held.map_or(0, |i| 16 | i))
+    Ok(Appearance::choose(
+        k,
+        young,
+        skin.unwrap_or(0),
+        voice.unwrap_or(0),
+        held,
+        bonded,
+    ))
 }
 
-pub(super) fn write(line: &mut String, kind: Creature, young: bool, code: u8) {
-    if let Some(name) = kind.coats_at(young).get(usize::from(code & 15))
-        && code & 15 != 0
+pub(super) fn write(line: &mut String, kind: Creature, young: bool, look: Appearance) {
+    let variant = look.variant(kind);
+    if variant != 0
+        && let Some(name) = kind.coats_at(young).get(usize::from(variant))
     {
         line.push_str(&format!(" variant {name}"));
     }
-    if kind.bondable_at(young) && code & 16 != 0 {
+    if kind.bondable_at(young) && look.bonded() {
         line.push_str(" bonded");
     }
-    if !young && let Some(index) = carried_index(kind, code) {
+    if !young && let Some(index) = look.held() {
         line.push_str(&format!(" carrying {}", carrying(kind)[usize::from(index)]));
     }
-    if kind.voice(code) != 0 {
-        line.push_str(&format!(
-            " voice {}",
-            kind.voices()[usize::from(kind.voice(code))]
-        ));
+    let voice = look.form.voice();
+    if voice != 0 {
+        line.push_str(&format!(" voice {}", kind.voices()[usize::from(voice)]));
     }
 }
 
@@ -149,49 +238,49 @@ pub(super) fn describe(row: &mut Value, kind: Creature) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn controls(ui: &mut egui::Ui, kind: Creature, young: bool, code: &mut u8) {
-    let mut value = kind.appearance(*code, young) | kind.voice(*code) << 5;
-    for (title, list, shift, mask) in [
-        ("Variant", kind.coats_at(young), 0, 15),
-        ("Voice", kind.voices(), 5, 7),
+pub(super) fn controls(ui: &mut egui::Ui, kind: Creature, young: bool, look: &mut Appearance) {
+    let mut coat = look.variant(kind);
+    let mut voice = look.form.voice();
+    let mut bonded = kind.bondable_at(young) && look.bonded();
+    for (title, list, current) in [
+        ("Variant", kind.coats_at(young), &mut coat),
+        ("Voice", kind.voices(), &mut voice),
     ] {
+        if usize::from(*current) >= list.len() {
+            *current = 0;
+        }
         if list.is_empty() {
             continue;
         }
-        let mut current = (value >> shift) & mask;
         egui::ComboBox::from_label(title)
-            .selected_text(list[usize::from(current)])
+            .selected_text(list[usize::from(*current)])
             .show_ui(ui, |ui| {
                 for (i, &name) in list.iter().enumerate() {
-                    ui.selectable_value(&mut current, i as u8, name);
+                    ui.selectable_value(current, i as u8, name);
                 }
             });
-        value = (value & !(mask << shift)) | current << shift;
     }
     if kind.bondable_at(young) {
-        let mut bonded = value & 16 != 0;
         ui.checkbox(&mut bonded, "Bonded");
-        value = (value & !16) | u8::from(bonded) << 4;
     }
+    let mut held = None;
     if !young && !carrying(kind).is_empty() {
         let items = carrying(kind);
-        let mut choice = carried_index(kind, value);
+        held = look.held();
         egui::ComboBox::from_label("Carrying")
-            .selected_text(choice.map_or("None", |i| items[usize::from(i)]))
+            .selected_text(held.map_or("None", |i| items[usize::from(i)]))
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut choice, None, "None");
+                ui.selectable_value(&mut held, None, "None");
                 for (i, &name) in items.iter().enumerate() {
-                    ui.selectable_value(&mut choice, Some(i as u8), name);
+                    ui.selectable_value(&mut held, Some(i as u8), name);
                 }
             });
-        let coat = if kind == Creature::CopperGolem {
-            value & 15
-        } else {
-            0
-        };
-        value = coat | choice.map_or(0, |i| 16 | i);
     }
-    *code = value;
+    let mut chosen = Appearance::choose(kind, young, coat, voice, held, bonded);
+    if look.adult_only() {
+        chosen.preset = look.preset;
+    }
+    *look = chosen;
 }
 
 #[test]
@@ -204,15 +293,32 @@ fn options_are_species_bound_and_round_trip() -> Result<()> {
             if young && !young_form(k) {
                 continue;
             }
-            for byte in 0..=255 {
-                let code = k.appearance(byte, young) | k.voice(byte) << 5;
-                let mut line = String::new();
-                write(&mut line, k, young, code);
-                assert_eq!(
-                    parse(k, young, line.split_whitespace())?,
-                    code,
-                    "{k:?} {line}"
-                );
+            for coat in 0..k.coats_at(young).len().max(1) as u8 {
+                for voice in 0..k.voices().len().max(1) as u8 {
+                    let worn = if young { 0 } else { carrying(k).len() };
+                    for item in 0..=worn as u8 {
+                        for bonded in [false, true]
+                            .into_iter()
+                            .filter(|&b| !b || k.bondable_at(young))
+                        {
+                            let look = Appearance::choose(
+                                k,
+                                young,
+                                coat,
+                                voice,
+                                item.checked_sub(1),
+                                bonded,
+                            );
+                            let mut line = String::new();
+                            write(&mut line, k, young, look);
+                            assert_eq!(
+                                parse(k, young, line.split_whitespace())?,
+                                look,
+                                "{k:?} {line}"
+                            );
+                        }
+                    }
+                }
             }
         }
     }

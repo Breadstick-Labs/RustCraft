@@ -136,7 +136,7 @@ fn expected(kind: Creature) -> (Option<u16>, u16, &'static [DropRange]) {
         // Pack animals use the cap on the inherited health trait.
         Creaking => return (None, 1, &[]),
         Rabbit => return (None, 3, &[(411, 1, 1), (415, 0, 1)]),
-        Bat => return (None, 6, &[]),
+        Bat | LanternMoth => return (None, 6, &[]),
         Parrot => return (None, 6, &[(288, 1, 2)]),
         Endermite | SulfurCube => return (None, 8, &[]),
         Dolphin => return (None, 10, &[(349, 0, 1)]),
@@ -722,10 +722,14 @@ fn farm_families_keep_health_color_and_cooldowns_through_a_save() {
         assert!(matches!(child.body,Body::Young(k) if k==kind));
         assert_eq!(child.health, expected(kind).1, "{kind:?}");
         if kind == Pig {
-            assert_eq!(child.fleece & 31, 0);
-            assert!(child.fleece >> 5 < 3);
+            assert_eq!(child.form.coat(), 0);
+            assert!(child.form.voice() < 3);
         } else {
-            assert_eq!(child.fleece, if kind == Sheep { 14 } else { 0 }, "{kind:?}");
+            assert_eq!(
+                child.form.coat(),
+                if kind == Sheep { 14 } else { 0 },
+                "{kind:?}"
+            );
         }
         let mut preview = Life::default();
         preview.creature_loot(&child, 0);
@@ -737,7 +741,7 @@ fn farm_families_keep_health_color_and_cooldowns_through_a_save() {
             "family",
             format!("{kind:?}/{food}"),
             json!({"entity":expected(kind).0,"food":food,
-            "health":child.health,"fleece":child.fleece,"servings":farmer.journal.used[&food],
+            "health":child.health,"fleece":child.form.coat() | (child.form.voice()<<5),"servings":farmer.journal.used[&food],
             "love_ticks":love_ticks,"birth_ticks":birth_ticks,"cooldown_ticks":cooldown,
             "adult_at":mob(&life,child.id).age,"xp_min":rewards.first(),"xp_max":rewards.last()}),
         );
@@ -759,16 +763,33 @@ fn shorn_sheep_need_a_complete_graze_and_keep_their_dye() {
         farmer.pack.items.belt[0] = Some(Stack::one(359));
         life.act(&mut w, &mut farmer, near(0), false, Some(Command::Use));
         ticks(&mut life, &mut w, point(9, 0), 12);
-        assert_eq!(mob(&life, id).fleece, 30);
+        assert_eq!(
+            mob(&life, id).form,
+            Form::Wool {
+                dye: 14,
+                shorn: true
+            }
+        );
         life = reload(&life);
         ticks(&mut life, &mut w, point(9, 0), 55);
         let regrown = floor == Block::Grass;
         assert_eq!(
-            mob(&life, id).fleece,
-            if regrown { 14 } else { 30 },
+            mob(&life, id).form,
+            Form::Wool {
+                dye: 14,
+                shorn: !regrown
+            },
             "{floor:?}"
         );
-        assert_eq!(life.environment.shorn.contains(&id), !regrown);
+        assert_eq!(
+            life.entities
+                .iter()
+                .find(|e| e.id == id)
+                .unwrap()
+                .form
+                .shorn(),
+            !regrown
+        );
         assert_eq!(w.get(0, Y - 1, 0), floor);
         if regrown {
             life.act(&mut w, &mut farmer, near(0), false, Some(Command::Use));

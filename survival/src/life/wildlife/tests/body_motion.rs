@@ -292,7 +292,7 @@ fn rabbit_clearance_steps_and_targeting_follow_the_live_body_at_each_age() {
         for coat in 0..=7 {
             let mut life = base.clone();
             life.entity([x, y, z], body, 3);
-            life.entities[0].fleece = coat;
+            life.entities[0].paint(coat);
             let m = life.entities[0].collision_body().unwrap();
             assert_eq!((m.radius(), m.height()), (radius, height));
             for (offset, inside) in [(-0.002, true), (0.002, false)] {
@@ -361,11 +361,16 @@ fn defeated_motion_respects_loaded_ground_and_the_whole_sweep() {
         life.entity(from, Adult(Skeleton), 1);
         let mut e = life.entities.pop().unwrap();
         e.health = 0;
-        life.defeated.push((life.time + 20, e, Some([1.5, vy, 0.])));
+        life.defeated.push(Defeated {
+            until: life.time + 20,
+            resident: e,
+            recoil: Some([1.5, vy, 0.]),
+            powered: false,
+        });
         let before = w.loaded_count();
         life.advance_defeated(&mut w);
         assert_eq!(w.loaded_count(), before, "{home} {neighbor} {wall} {vy}");
-        let end = life.defeated[0].1.at;
+        let end = life.defeated[0].resident.at;
         let dx = if home && neighbor && !wall { 1.5 } else { 0. };
         assert_eq!(end[0], from[0] + dx);
         assert_eq!(end[1], if home { from[1] + vy } else { from[1] });

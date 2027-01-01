@@ -95,13 +95,13 @@ impl Brain {
             if let Some(h) = &mut self.herd {
                 h.outside = 0;
             }
-            e.fleece &= !1;
+            e.set_transforming(false);
             return false;
         }
         let herd = self.herd.get_or_insert_with(Default::default);
         herd.outside = herd.outside.saturating_add(1);
         if herd.outside <= 300 {
-            e.fleece |= 1;
+            e.set_transforming(true);
             return false;
         }
         let kind = if me.kind == Hoglin { Zoglin } else { Pigman };
@@ -112,10 +112,10 @@ impl Brain {
             Body::Creature(kind)
         };
         e.health = kind.max_hp();
-        e.fleece = 0;
+        e.form = Form::Natural;
         me.kind = kind;
         me.threat = kind == Zoglin;
-        me.appearance = 0;
+        me.form = Form::Natural;
         let kept = self.converted_gold(me.young);
         *self = Self::new(*me, now);
         self.barter = kept;

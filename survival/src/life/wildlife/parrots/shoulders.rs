@@ -89,19 +89,19 @@ impl Perch {
         !(damaged || unsafe_perch(w, p))
     }
 
-    fn view(&self, now: u64) -> Entity {
+    fn view(&self, now: u64) -> ActorView {
         let [x, y, z] = self.gaze;
         let yaw = x.atan2(-z);
         let pitch = y.atan2(x.hypot(z));
-        let mut e = self.bird.clone();
+        let mut e = self.bird.as_view();
         let shift = perch_offset(self.left, yaw);
         e.at = std::array::from_fn(|i| e.at[i] + shift[i]);
-        e.fleece |= 16;
         let call = self
             .echo
             .filter(|(_, until)| now < *until)
             .and_then(|(code, _)| ParrotCall::decode(code));
         e.with_mob_pose(MobSignal::Rest, yaw, pitch, false)
+            .with_companion_pose(true, false)
             .with_parrot_pose(false, Some(self.left), call)
     }
 }
@@ -111,7 +111,7 @@ fn perch_offset(left: bool, yaw: f32) -> Point {
     [yaw.cos() * side, 1.32, yaw.sin() * side]
 }
 
-impl Entity {
+impl ActorView {
     /// Estimate the wearer's feet from a visible bird and its quantized yaw.
     /// This is for camera occlusion only. It does not identify the player.
     pub fn parrot_carrier_position(&self) -> Option<Point> {
@@ -121,11 +121,18 @@ impl Entity {
 }
 
 impl Life {
-    pub(in crate::life) fn shoulder_ids(&self) -> impl Iterator<Item = u64> + '_ {
-        self.families.shoulders.iter().map(|p| p.bird.id)
+    pub(in crate::life) fn perched_birds(&self) -> impl Iterator<Item = &Entity> {
+        self.families.shoulders.iter().map(|p| &p.bird)
     }
 
-    pub(in crate::life) fn shoulder_views(&self, feet: Point) -> impl Iterator<Item = Entity> + '_ {
+    pub(in crate::life) fn shoulder_ids(&self) -> impl Iterator<Item = u64> + '_ {
+        self.perched_birds().map(|bird| bird.id)
+    }
+
+    pub(in crate::life) fn shoulder_views(
+        &self,
+        feet: Point,
+    ) -> impl Iterator<Item = ActorView> + '_ {
         self.families
             .shoulders
             .iter()
@@ -227,7 +234,10 @@ impl Life {
         }
         self.families.shoulders.push(Perch {
             bird: Entity {
-                at: wearer.feet,
+                actor: Actor {
+                    at: wearer.feet,
+                    ..bird.actor
+                },
                 ..bird
             },
             owner: wearer.owner,

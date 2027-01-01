@@ -1,6 +1,6 @@
 //! Puffs stay at their emission point when a cart turns, stops or despawns.
 //! Use the simulation tick, so peer refreshes can't emit extra particles.
-use super::{Body, Entity, Vertex};
+use super::{ActorView, Body, Vertex};
 use crate::avatars::cuboid;
 use rustcraft_voxel::vehicles::VehicleKind;
 
@@ -18,13 +18,12 @@ struct Puff {
 }
 
 impl Smoke {
-    pub(super) fn emit(&mut self, e: &Entity, tick: u64) {
+    pub(super) fn emit(&mut self, e: &ActorView, tick: u64) {
         let Body::Vehicle(kind, _) = e.body else {
             return;
         };
-        // Staged Studio actors reserve the high bit for explicit seating.
-        if e.fleece & 0x80 != 0
-            || e.fleece == 0
+        if e.scripted_ride()
+            || (!e.ride().powered() && e.ride().flashes() == 0)
             || !matches!(kind, VehicleKind::FurnaceCart | VehicleKind::TntCart)
         {
             return;
@@ -79,18 +78,25 @@ impl Smoke {
 
 #[test]
 fn cart_smoke_is_tick_based_and_stays_behind_a_moving_engine() {
-    use rustcraft_survival::life::Life;
-    let mut life = Life::default();
+    let mut life = crate::avatars::Cast::default();
     let mut trail = Smoke::default();
     let mut mesh = vec![];
     for kind in [VehicleKind::FurnaceCart, VehicleKind::TntCart] {
         life.entity([0.; 3], Body::Vehicle(kind, 0.), 1);
         let e = life.entities.last_mut().unwrap();
         trail.emit(e, 0);
-        e.fleece = 0xc0;
+        e.stage_ride(Default::default());
         trail.emit(e, 0);
         assert!(trail.puffs.is_empty());
-        e.fleece = 4;
+        use rustcraft_voxel::vehicles::{Drive, RideState};
+        e.set_ride(RideState {
+            drive: if kind == VehicleKind::FurnaceCart {
+                Drive::Powered
+            } else {
+                Drive::Fuse { flashes: 1 }
+            },
+            ..Default::default()
+        });
         trail.emit(e, 1);
         trail.emit(e, 1);
         assert_eq!(trail.puffs.len(), 1);
@@ -101,7 +107,7 @@ fn cart_smoke_is_tick_based_and_stays_behind_a_moving_engine() {
         assert!(mesh[..36].iter().all(|v| v.pos[0] < 0.3 && v.pos[1] > 0.72));
         assert!(mesh[36..].iter().all(|v| v.pos[0] > 2.7));
         mesh.clear();
-        e.fleece = 0;
+        e.set_ride(Default::default());
         trail.emit(e, 24);
         trail.append(&mut mesh, 24);
         assert!(mesh.is_empty() && trail.sources.is_empty());

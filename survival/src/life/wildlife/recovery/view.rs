@@ -4,9 +4,6 @@ use super::*;
 /// Visible samples include their appearance, never owner IDs or cargo.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VillageView {
-    pub cages: Vec<Cell>,
-    #[serde(default)]
-    pub assigned_cages: Vec<(Cell, u16)>,
     pub patients: Vec<Patient>,
     pub grateful: Vec<u64>,
     pub dizzy: Vec<u64>,
@@ -57,20 +54,6 @@ pub struct Patient {
 }
 
 impl VillageView {
-    pub fn dragon_cage(&self, p: Cell) -> bool {
-        self.assigned_cages
-            .binary_search(&(p, crate::eggs::DRAGON))
-            .is_ok()
-    }
-
-    pub fn assigned_egg(&self, at: Cell) -> Option<crate::eggs::Egg> {
-        let i = self
-            .assigned_cages
-            .binary_search_by_key(&at, |entry| entry.0)
-            .ok()?;
-        crate::eggs::from_meta(self.assigned_cages[i].1.into()).filter(|egg| egg.shared_cage())
-    }
-
     pub fn trims_for(&self, id: u64) -> [u16; 4] {
         self.armor_trims
             .binary_search_by_key(&id, |row| row.0)
@@ -110,7 +93,7 @@ impl VillageView {
 
     /// Zero-based hotbar slots 0–1 are purchases, 2–3 specialty sales and
     /// 4–8 common sales. A missing visitor row never implies fresh stock.
-    pub fn trader_offer(&self, e: &Entity, slot: usize) -> Option<TraderOffer> {
+    pub fn trader_offer(&self, e: &crate::life::Actor, slot: usize) -> Option<TraderOffer> {
         if e.health == 0 || !matches!(e.body, Body::Creature(Creature::WanderingTrader)) {
             return None;
         }
@@ -120,7 +103,7 @@ impl VillageView {
 
     pub fn market_offer(
         &self,
-        e: &Entity,
+        e: &crate::life::Actor,
         slot: usize,
         hand: Option<Stack>,
     ) -> Option<villagers::MarketOffer> {
@@ -131,14 +114,14 @@ impl VillageView {
     /// in the last physical slot. All other quotes stay put.
     pub fn market_offer_with_stance(
         &self,
-        e: &Entity,
+        e: &crate::life::Actor,
         slot: usize,
         hand: Option<Stack>,
         sneaking: bool,
     ) -> Option<villagers::MarketOffer> {
         let i = self.farmers.binary_search_by_key(&e.id, |t| t.id).ok()?;
         let stock = self.farmers[i];
-        if !stock.valid(std::slice::from_ref(e)) {
+        if !stock.matches_trader(e) {
             return None;
         }
         stock
@@ -156,8 +139,6 @@ impl VillageView {
 
     pub fn valid(&self) -> bool {
         [
-            self.cages.len(),
-            self.assigned_cages.len(),
             self.patients.len(),
             self.grateful.len(),
             self.dizzy.len(),
@@ -174,15 +155,6 @@ impl VillageView {
         .iter()
         .all(|&len| len <= Life::VIEW_LIMIT)
             && self.hero_level <= 5
-            && self
-                .assigned_cages
-                .windows(2)
-                .all(|pair| pair[0].0 < pair[1].0)
-            && self.assigned_cages.iter().all(|&(p, meta)| {
-                crate::life::saved_cell(p[1])
-                    && (meta == crate::eggs::DRAGON
-                        || crate::eggs::from_meta(meta.into()).is_some_and(|e| e.shared_cage()))
-            })
             && self.armor_trims.windows(2).all(|p| p[0].0 < p[1].0)
             && self.armor_trims.iter().all(|&(id, words)| {
                 id != 0
@@ -240,38 +212,16 @@ impl VillageView {
 }
 
 impl Life {
-    pub fn village_view(&self, feet: Point, owner: u64, entities: &[Entity]) -> VillageView {
+    pub fn village_view(
+        &self,
+        _feet: Point,
+        owner: u64,
+        entities: &[crate::life::ActorView],
+    ) -> VillageView {
         let mut view = VillageView {
             hero_level: self.relics.hero_level(owner),
             ..VillageView::default()
         };
-        let x = cell(feet)[0];
-        view.assigned_cages.extend(
-            self.spawner_ticks
-                .range(
-                    [x.saturating_sub(17), i32::MIN, i32::MIN]
-                        ..=[x.saturating_add(17), i32::MAX, i32::MAX],
-                )
-                .filter_map(|(&p, count)| match count {
-                    crate::life::wildlife::spawners::Countdown::Assigned { egg, .. } => {
-                        Some((p, *egg))
-                    }
-                    _ => None,
-                })
-                .filter(|&(p, _)| super::super::spawners::in_range(p, feet))
-                .take(Life::VIEW_LIMIT),
-        );
-        view.cages.extend(
-            self.recovery
-                .cages
-                .range(
-                    [x.saturating_sub(17), i32::MIN, i32::MIN]
-                        ..=[x.saturating_add(17), i32::MAX, i32::MAX],
-                )
-                .copied()
-                .filter(|&p| super::super::spawners::in_range(p, feet))
-                .take(Life::VIEW_LIMIT),
-        );
         for e in entities.iter().take(Life::VIEW_LIMIT) {
             if e.health > 0 && matches!(e.body, Body::Creature(_) | Body::Young(_)) {
                 let patient = e.zombie_villager().is_some();

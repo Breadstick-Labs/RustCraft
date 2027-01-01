@@ -20,6 +20,7 @@ const MILLION: u64 = 1_000_000;
 const CHARGE: u32 = 50_000;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(in crate::life) struct Horde {
     members: BTreeMap<u64, Member>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -53,23 +54,82 @@ struct Call {
     draw: u64,
 }
 
-fn family(e: &Entity) -> Option<Creature> {
+fn family(e: &crate::life::Actor) -> Option<Creature> {
     match e.body {
         Body::Creature(k) | Body::Young(k) if k.zombie_family() || k == Creature::Pigman => Some(k),
         _ => None,
     }
 }
 
+impl crate::life::Actor {
+    pub(in crate::life) fn leader_range(&self) -> Option<std::ops::RangeInclusive<u16>> {
+        family(self).map(|kind| kind.max_hp() * 2..=kind.max_hp() * 5)
+    }
+}
+
 impl Horde {
+    pub(in crate::life) fn check_records(
+        &self,
+        ids: crate::life::identity::Issued,
+    ) -> std::io::Result<()> {
+        ids.map(&self.members)?;
+        for call in &self.pending {
+            ids.actor(call.caller)?;
+            call.focus.check_record(ids)?;
+        }
+        Ok(())
+    }
+
     pub(in crate::life) fn empty(&self) -> bool {
         self.members.is_empty() && self.pending.is_empty() && self.siege.is_none()
     }
 
-    pub(in crate::life) fn cap(&self, e: &Entity, base: u16) -> u16 {
+    pub(super) fn cross(&mut self, id: u64, destination: &mut Self, new: u64) {
+        // Door progress and calls aimed at a position in this world cannot
+        // follow the traveler. Keep the roll, draw and accumulated charges.
+        if let Some(mut member) = self.members.remove(&id) {
+            member.breach = None;
+            self.pending.retain(|call| call.caller != id);
+            destination.members.insert(new, member);
+        }
+    }
+
+    pub(in crate::life) fn has_member(&self, id: u64) -> bool {
+        self.members.contains_key(&id)
+    }
+
+    fn leader_health(&self, e: &Entity) -> Option<u16> {
         family(e)
             .and_then(|kind| self.members.get(&e.id).filter(|m| m.kind == kind))
             .and_then(|m| m.leader_hp)
-            .unwrap_or(base)
+    }
+
+    pub(in crate::life) fn cap(&self, e: &Entity, base: u16) -> u16 {
+        self.leader_health(e).unwrap_or(base)
+    }
+
+    pub(in crate::life) fn fits_health(&self, e: &Entity, base: u16) -> bool {
+        if e.carried_hp.is_some() && self.has_member(e.id) {
+            return false;
+        }
+        // Zombie records can survive a cure until the next observation.
+        // A Pigman never changes back into another species.
+        if self
+            .members
+            .get(&e.id)
+            .is_some_and(|m| m.kind == Creature::Pigman)
+            && family(e) != Some(Creature::Pigman)
+        {
+            return false;
+        }
+        match self.leader_health(e) {
+            Some(rolled) => {
+                e.leader_range()
+                    .is_some_and(|range| range.contains(&rolled))
+                    && e.health <= rolled
+            }
+            None => e.health <= base,
+        }
     }
 
     fn arrival(&mut self, e: &mut Entity, seed: u64, difficulty: f32, converted: bool) {

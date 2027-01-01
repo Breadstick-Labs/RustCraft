@@ -48,7 +48,11 @@ fn enderman_shows_one_hand_to_both_players_through_restart() -> Result<()> {
                     .find(|e| e.id == id)
                     .unwrap();
                 actor.body = body;
-                actor.fleece = code;
+                actor.form = if code == 0 {
+                    rustcraft_survival::life::Form::Natural
+                } else {
+                    rustcraft_survival::life::Form::CarriedBlock { slot: code }
+                };
                 assert_eq!(Frame::from_scene(edited).is_some(), valid, "{code}");
             }
         }

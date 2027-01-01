@@ -146,9 +146,9 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     fn dimension_reset_and_disappearing_carts_leave_no_queued_motion() {
         use crate::audio::{Audio, Cue};
-        use rustcraft_survival::life::{Body, Life};
+        use rustcraft_survival::life::Body;
         use rustcraft_voxel::vehicles::VehicleKind;
-        let mut life = Life::default();
+        let mut life = crate::avatars::Cast::default();
         for kind in [
             VehicleKind::Cart,
             VehicleKind::ChestCart,
@@ -211,7 +211,7 @@ impl Riding {
     /// of blades when a whole fleet rows in unison.
     pub(super) fn stroke(
         &mut self,
-        entities: &[rustcraft_survival::life::Entity],
+        entities: &[rustcraft_survival::life::ActorView],
         now: u64,
         listener: Vec3,
     ) -> Option<(Vec3, f32)> {
@@ -222,17 +222,23 @@ impl Riding {
             let Body::Vehicle(kind, _) = e.body else {
                 continue;
             };
-            if !kind.boat() || !matches!(e.fleece & 3, 1 | 2) {
+            if !kind.boat() || !e.ride().seats.front {
                 continue;
             }
             let (tick, phase) = self.phases.entry(e.id).or_insert((now, Default::default()));
             let elapsed = now.saturating_sub(*tick);
             *tick = now;
-            if elapsed > 3 || e.fleece & 0x40 == 0 || e.fleece & 0x30 == 0 {
+            if elapsed > 3
+                || matches!(
+                    e.ride().paddles(),
+                    rustcraft_voxel::vehicles::Paddles::Idle
+                        | rustcraft_voxel::vehicles::Paddles::Reverse
+                )
+            {
                 *phase = Default::default();
                 continue;
             }
-            if phase.advance(e.fleece, elapsed) {
+            if phase.advance(e.ride().paddles(), elapsed) {
                 let at = Vec3::from(e.at);
                 let distance = listener.distance(at);
                 if distance < range {
@@ -309,9 +315,9 @@ fn synthesized_paddles_and_cabin_are_bounded_and_tapered() {
 #[cfg(not(target_arch = "wasm32"))]
 fn paddle_catch_once_per_stroke_and_inside_only_while_riding() {
     use super::{Audio, Cue};
-    use rustcraft_survival::life::{Body, Life};
+    use rustcraft_survival::life::Body;
     use rustcraft_voxel::{Block, World, vehicles::VehicleKind};
-    let mut life = Life::default();
+    let mut life = crate::avatars::Cast::default();
     life.entity(
         [0., 120., 0.],
         Body::Vehicle(VehicleKind::WoodBoat(641), 0.),
@@ -328,7 +334,12 @@ fn paddle_catch_once_per_stroke_and_inside_only_while_riding() {
         if tick == 14 {
             world.set(0, 119, 0, Block::BlueIce);
         }
-        life.entities[0].fleece = if tick < 20 { 0x71 } else { 0x41 };
+        use rustcraft_voxel::vehicles::{RideState, Seats, VehicleKind};
+        life.entities[0].set_ride(RideState::staged(
+            VehicleKind::Boat,
+            Seats::FRONT,
+            tick < 20,
+        ));
         for _ in 0..2 {
             audio.ride_sounds(&life.entities, tick, [0., 120., 0.], None, 1., &world);
         }

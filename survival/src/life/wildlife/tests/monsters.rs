@@ -292,12 +292,12 @@ fn creative_dead_and_absent_players_are_never_targets() {
         life.brains[&id].plan.focus,
         Some(Focus::Player(11))
     ));
-    assert!(!life.creeper_fuses.contains_key(&id));
+    assert!(life.charge(id).fuse_ticks == 0);
     for _ in 0..15 {
         life.tick_players(&mut w, [(&creative, &creative_p), (&fallen, &fallen_p)]);
     }
     assert!(life.brains[&id].plan.focus.is_none());
-    assert!(!life.creeper_fuses.contains_key(&id));
+    assert!(life.charge(id).fuse_ticks == 0);
 }
 
 #[test]
@@ -358,7 +358,7 @@ fn fuse_views_reverse_on_retreat_for_both_variants_without_changing_age() {
         let (mut life, mut w) = arena();
         let id = add(&mut life, Creeper, 1, 0);
         if charged {
-            life.charged_creepers.insert(id);
+            life.creepers.entry(id).or_default().powered = true;
         }
         let signal = |l: &Life| {
             let view = l
@@ -366,9 +366,10 @@ fn fuse_views_reverse_on_retreat_for_both_variants_without_changing_age() {
                 .into_iter()
                 .find(|e| e.id == id)
                 .unwrap();
-            assert_eq!(matches!(view.body, Body::ChargedCreeper), charged);
-            let peer: Entity = serde_json::from_slice(&serde_json::to_vec(&view).unwrap()).unwrap();
-            assert_eq!(mob(l, id).mob_signal(), MobSignal::Rest);
+            assert_eq!(view.powered(), charged);
+            let peer: ActorView =
+                serde_json::from_slice(&serde_json::to_vec(&view).unwrap()).unwrap();
+            assert_eq!(mob(l, id).as_view().mob_signal(), MobSignal::Rest);
             peer.mob_signal()
         };
         ticks(&mut life, &mut w, point(0, 0), 1);
@@ -448,7 +449,7 @@ fn detonations_start_at_the_actual_position_after_a_fuse_reload() {
         life.entity(at, Body::Creature(Creeper), 20);
         let id = life.entities.last().unwrap().id;
         if charged {
-            life.charged_creepers.insert(id);
+            life.creepers.entry(id).or_default().powered = true;
         }
         let player = point(1, 0);
         ticks(&mut life, &mut w, player, 12);
@@ -487,7 +488,7 @@ fn charged_blast_awards_one_head_only_for_a_newly_killed_eligible_target() {
             let (mut life, mut w) = arena();
             let id = add(&mut life, Creeper, 0, 0);
             if charged {
-                life.charged_creepers.insert(id);
+                life.creepers.entry(id).or_default().powered = true;
             }
             life.entity(point(-1, 0), Body::Creature(Skeleton), 0);
             let far = add(&mut life, Zombie, 20, 1);
@@ -585,10 +586,10 @@ fn lightning_charges_even_a_wounded_creeper_without_direct_damage() {
         );
         for (id, hp) in [(fresh, 20), (wounded, 1)] {
             assert_eq!(mob(&life, id).health, hp);
-            assert!(life.charged_creepers.contains(&id));
+            assert!(life.charge(id).powered);
             assert!(life.burning.contains_key(&id));
         }
-        assert!(!life.charged_creepers.contains(&outside));
+        assert!(!life.charge(outside).powered);
         assert!(!life.burning.contains_key(&outside));
         assert_eq!(mob(&life, zombie).health, 20 - 5 * strike);
     }
@@ -605,7 +606,7 @@ fn a_lightning_charged_creeper_pays_a_head_after_reloading_mid_fuse() {
             tick: life.time,
         },
     );
-    assert!(life.charged_creepers.contains(&id));
+    assert!(life.charge(id).powered);
     ticks(&mut life, &mut w, point(0, 0), 12);
     life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
     let victim = add(&mut life, Zombie, 2, 0);

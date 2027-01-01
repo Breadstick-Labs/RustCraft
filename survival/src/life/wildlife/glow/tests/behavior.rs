@@ -255,17 +255,28 @@ fn typed_squid_cage_keeps_its_timer_and_spawns_only_in_water() {
     let p = [7, 30, 7];
     let watch = [7.5, 30., 11.5];
     w.set(7, 30, 7, Block::SquidSpawner);
-    l.spawner_ticks.insert(p, Countdown::set(GlowSquid, 20));
+    l.cages.insert(
+        p,
+        cages::Cage::Timed {
+            occupant: SpawnSpec::Adult(GlowSquid),
+            ticks: 20,
+        },
+    );
     let seen = [Observer::at(watch); 2];
     for n in 0..20 {
         if n == 12 {
             l = reload(&l);
         }
-        assert!(matches!(l.spawner_ticks[&p],Countdown::Fish{fish:125,ticks} if ticks==20-n));
+        assert!(
+            matches!(l.cages[&p],cages::Cage::Timed { occupant: SpawnSpec::Adult(Creature::GlowSquid), ticks} if ticks==20-n)
+        );
         assert!(l.entities.is_empty());
-        let view = l.fish_view(watch, &l.entities);
-        assert!(view.valid(&l.entities));
-        assert_eq!(view.cage(p).unwrap().kind, GlowSquid);
+        let view = l.fish_view(watch, &l.resident_views());
+        assert!(view.valid(&l.resident_views()));
+        assert_eq!(
+            l.cage_views(&w, watch)[0].occupant.creature().unwrap(),
+            GlowSquid
+        );
         l.time += 1;
         l.tick_spawners(&mut w, &seen);
     }
@@ -281,19 +292,25 @@ fn typed_squid_cage_keeps_its_timer_and_spawns_only_in_water() {
         assert!(e.glow_squid() && terrain::water(at(&mut w, cell(e.at))));
     }
     assert!(matches!(
-        l.spawner_ticks[&p],
-        Countdown::Fish {
-            fish: 125,
+        l.cages[&p],
+        cages::Cage::Timed {
+            occupant: SpawnSpec::Adult(Creature::GlowSquid),
             ticks: 200..=799
         }
     ));
     let mut l = reload(&l);
-    l.spawner_ticks.insert(p, Countdown::set(Creature::Cod, 20));
+    l.cages.insert(
+        p,
+        cages::Cage::Timed {
+            occupant: SpawnSpec::Adult(Creature::Cod),
+            ticks: 20,
+        },
+    );
     assert_eq!(
-        l.fish_view(watch, &l.entities).cage(p).unwrap().kind,
+        l.cage_views(&w, watch)[0].occupant.creature().unwrap(),
         Creature::Cod
     );
-    assert!(from_value::<Countdown>(json!({"fish":94,"ticks":10})).is_err());
+    assert!(from_value::<cages::Countdown>(json!({"fish":94,"ticks":10})).is_err());
 }
 
 #[test]

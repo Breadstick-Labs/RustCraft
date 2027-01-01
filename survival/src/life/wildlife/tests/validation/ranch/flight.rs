@@ -80,16 +80,16 @@ fn real_hit_reflects_from_solid_wall_and_a_false_badge_does_not_protect() {
         assert!(mob(&l, id).at[2] >= -2.511);
         let view = l.visible(p.feet).into_iter().find(|e| e.id == id).unwrap();
         heard |= matches!(view.cube_pulse(), Some(crate::life::CubePulse::Land(0)));
-        assert_eq!(view.fleece & 31, 17);
-        assert!(mob(&l, id).cube_pulse().is_none());
+        assert_eq!(view.form, Form::Sulfur(crate::life::Swallowed::Wood));
+        assert!(mob(&l, id).as_view().cube_pulse().is_none());
     }
     assert!(heard);
     assert!(mob(&l, id).at[2] > -1.5);
     let fake = add(&mut l, SulfurCube, 6, -2);
-    l.entities.last_mut().unwrap().fleece = 26;
+    l.entities.last_mut().unwrap().form = Form::Sulfur(crate::life::Swallowed::Tnt);
     l.tick(&mut w, &[p.feet]);
     assert_eq!(mob(&l, fake).physical_damage(3), 3);
-    assert_eq!(mob(&l, fake).fleece & 31, 0);
+    assert_eq!(mob(&l, fake).form, Form::Natural);
 }
 
 #[test]
@@ -115,8 +115,8 @@ fn armed_tnt_blocks_all_transfers_then_detonates_once_after_active_ticks() {
     ticks(&mut l, &mut w, point(500, 0), 120);
     assert_eq!(l.families.primer[&id], 80);
     ticks(&mut l, &mut w, point(0, 5), 79);
-    let mut view = mob(&l, id).clone();
-    l.signal_view(&mut view, None);
+    let mut view = mob(&l, id).as_view();
+    l.signal_view(&mut view, mob(&l, id).age, None);
     assert_eq!(view.mob_signal(), MobSignal::Fuse(29));
     assert_eq!(l.families.primer[&id], 1);
     l = reload(&l);
@@ -147,7 +147,11 @@ fn death_splits_twice_only_at_full_size_and_returns_the_single_swallowed_item() 
     let children = |l: &Life| {
         l.entities
             .iter()
-            .filter(|e| matches!(e.body, Body::Young(SulfurCube)) && e.health == 4 && e.fleece == 0)
+            .filter(|e| {
+                matches!(e.body, Body::Young(SulfurCube))
+                    && e.health == 4
+                    && e.form == Form::Natural
+            })
             .count()
     };
     assert_eq!(children(&l), 2);

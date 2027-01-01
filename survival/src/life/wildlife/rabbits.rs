@@ -7,18 +7,18 @@ use rustcraft_voxel::machines::PressureBody;
 pub(super) const KILLER: u8 = 7;
 pub(super) const DAMAGE: u8 = 8;
 
-impl Entity {
+impl crate::life::Actor {
     pub(super) fn killer_rabbit(&self) -> bool {
         matches!(
             self.body,
             Body::Creature(Creature::Rabbit) | Body::Young(Creature::Rabbit)
-        ) && self.fleece & 15 == KILLER
+        ) && self.form.coat() == KILLER
     }
 }
 
 impl Mob {
     pub(super) fn killer_rabbit(self) -> bool {
-        self.kind == Creature::Rabbit && self.appearance & 15 == KILLER
+        self.kind == Creature::Rabbit && self.form.coat() == KILLER
     }
 }
 
@@ -34,7 +34,7 @@ impl Life {
             },
             kind.max_hp(),
         );
-        self.entities.last_mut().unwrap().fleece = KILLER;
+        self.entities.last_mut().unwrap().paint(KILLER);
         self.names.insert(self.next_id, "The Killer Bunny".into());
     }
 

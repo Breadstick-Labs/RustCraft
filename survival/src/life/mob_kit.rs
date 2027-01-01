@@ -1,6 +1,6 @@
 //! A resident's equipment is authoritative, even while the actor is
 //! outside every observer's view. The common inherited kit encodes as zero.
-use super::{Body, Creature, Entity};
+use super::{Body, Creature};
 use serde::{Deserialize, Serialize};
 
 macro_rules! weapons {
@@ -172,7 +172,59 @@ impl MobKit {
     }
 }
 
-impl Entity {
+impl crate::life::Actor {
+    /// The same equipment rules apply to a resident and its public copy.
+    /// A fitted saddle, horse tack and animal armor have their own records.
+    pub(super) fn fits_body(&self) -> bool {
+        use Creature::*;
+        let kind = match self.body {
+            Body::Creature(k) => k,
+            // Older worlds can contain juvenile Endermen. They have the
+            // adult bounds but cannot carry a block until they grow up.
+            Body::Young(k) if k.species().young.is_some() || k == Enderman => k,
+            Body::Young(_) => return false,
+            _ => return self.kit == MobKit::default(),
+        };
+        if self.kit.has_shell() && !self.carries_shell() {
+            return false;
+        }
+        // A scavenger may have replaced its natural weapon and armor. A
+        // conversion keeps that kit, including both hands and their wear.
+        if self.kit == MobKit::default() {
+            return true;
+        }
+        if kind.can_scavenge() {
+            return match self.weapon() {
+                Weapon::IceBall => matches!(kind, Frostbite | Zombie | Drowned),
+                Weapon::Potion | Weapon::Totem => false,
+                _ => true,
+            };
+        }
+        let bare = self.kit.with_left_handed(false);
+        match kind {
+            PiglinBrute => {
+                self.weapon() == Weapon::GoldenAxe
+                    && (0..4).all(|i| self.kit.armor(i) == ArmorMaterial::None)
+            }
+            Piglin => {
+                matches!(
+                    self.weapon(),
+                    Weapon::Bare | Weapon::Crossbow | Weapon::GoldenSword | Weapon::GoldenSpear
+                ) && (0..4)
+                    .all(|i| matches!(self.kit.armor(i), ArmorMaterial::None | ArmorMaterial::Gold))
+            }
+            // A worn out crossbow leaves a pillager empty-handed. A
+            // converted hoglin keeps its handedness through the gate and
+            // records the bare hand explicitly on its new body.
+            Pillager => self.kit == MobKit::default().with_weapon(Weapon::Bare),
+            Hoglin => bare == MobKit::default(),
+            Zoglin => {
+                bare == MobKit::default() || bare == MobKit::default().with_weapon(Weapon::Bare)
+            }
+            _ => false,
+        }
+    }
+
     pub fn valid_gold_pose(&self) -> bool {
         if !self.kit.shows_gold() {
             return true;
@@ -265,7 +317,7 @@ mod tests {
         life.entity([0.; 3], Body::Creature(Creature::Skeleton), 13);
         let mut value = serde_json::to_value(&life.entities[0]).unwrap();
         value.as_object_mut().unwrap().remove("kit");
-        let actor: Entity = serde_json::from_value(value).unwrap();
+        let actor: crate::life::Entity = serde_json::from_value(value).unwrap();
         assert_eq!(actor.health, 13);
         assert_eq!(actor.weapon(), Weapon::Bow);
     }

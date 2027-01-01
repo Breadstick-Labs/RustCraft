@@ -527,14 +527,14 @@ fn hosted_cart_keeps_a_mob_pushed_in_by_player_input() -> Result<()> {
         slot.advance(&mut host);
         let (_, count) = slot.life.fleet.occupied_views().next().unwrap();
         if t == 0 {
-            assert_eq!(count, 0);
+            assert_eq!(count.seats.count(), 0);
         }
-        if count == 1 {
+        if count.seats.count() == 1 {
             break;
         }
     }
     let (cart, count) = slot.life.fleet.occupied_views().next().unwrap();
-    assert_eq!(count, 1);
+    assert_eq!(count.seats.count(), 1);
     assert_eq!(cart.at[2], 0.5);
     assert_eq!(Some(slot.life.entities[0].at), cart.seat(0));
     drop(host);
@@ -542,7 +542,7 @@ fn hosted_cart_keeps_a_mob_pushed_in_by_player_input() -> Result<()> {
     for _ in 0..16 {
         slot.advance(&mut host);
         let (cart, count) = slot.life.fleet.occupied_views().next().unwrap();
-        assert_eq!(count, 1);
+        assert_eq!(count.seats.count(), 1);
         assert_eq!(Some(slot.life.entities[0].at), cart.seat(0));
     }
     Ok(())

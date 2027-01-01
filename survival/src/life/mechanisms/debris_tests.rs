@@ -50,7 +50,7 @@ fn tnt_and_both_creepers_leave_collectible_terrain_after_reload() {
             } else {
                 life.entity([8.5, 180., 8.5], Body::Creature(Creature::Creeper), 20);
                 if power == 6 {
-                    life.charged_creepers.insert(life.next_id);
+                    life.creepers.entry(life.next_id).or_default().powered = true;
                 }
                 assert!(life.light_creeper(0));
             }
@@ -62,7 +62,7 @@ fn tnt_and_both_creepers_leave_collectible_terrain_after_reload() {
             for _ in 0..70 {
                 // Keep coverage of larger midair craters alongside the much
                 // smaller ones made with the fuse at the surface.
-                if airborne && life.creeper_fuses.values().any(|&ticks| ticks == 29) {
+                if airborne && life.creepers.values().any(|charge| charge.fuse_ticks == 29) {
                     life.entities[0].at[1] += 0.5;
                 }
                 life.tick(&mut w, &[OBSERVER]);

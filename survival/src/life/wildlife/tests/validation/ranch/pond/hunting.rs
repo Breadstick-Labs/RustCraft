@@ -4,11 +4,11 @@ fn pond() -> (Life, World) {
     let (mut l, mut w) = arena();
     pond_lane(&mut w);
     l.entity(point(0, 0), Body::Creature(Axolotl), 14);
-    l.entities[0].fleece = 3;
+    l.entities[0].paint(3);
     (l, w)
 }
 
-fn view(l: &Life, id: u64) -> Entity {
+fn view(l: &Life, id: u64) -> ActorView {
     l.visible(point(0, 5))
         .into_iter()
         .find(|e| e.id == id)
@@ -136,8 +136,9 @@ fn damage_by_a_player_can_stop_a_guardian_beam_and_regenerate_without_changing_t
         let mut l = triggered.expect("injury in water");
         let hurt = mob(&l, id).health;
         assert!((1..14).contains(&hurt));
-        assert_eq!(mob(&l, id).fleece, 3);
-        assert_eq!(view(&l, id).fleece, 19);
+        assert_eq!(mob(&l, id).form.coat(), 3);
+        assert_eq!(view(&l, id).form.coat(), 3);
+        assert!(view(&l, id).playing_dead());
         assert_eq!(view(&l, id).mob_signal(), MobSignal::Rest);
         l.entities[0].at[1] += 1.;
         ticks(&mut l, &mut w, viewer, 1);
@@ -148,11 +149,11 @@ fn damage_by_a_player_can_stop_a_guardian_beam_and_regenerate_without_changing_t
         ticks(&mut l, &mut w, viewer, 198);
         assert!(view(&l, id).playing_dead());
         assert_eq!(mob(&l, id).health, hurt + 4);
-        assert_eq!(mob(&l, id).fleece, 3);
+        assert_eq!(mob(&l, id).form.coat(), 3);
         l.entities.iter_mut().find(|e| e.id == guardian).unwrap().at = point(6, -2);
         ticks(&mut l, &mut w, viewer, 1);
         assert!(!view(&l, id).playing_dead());
-        assert_eq!(view(&l, id).fleece, 3);
+        assert_eq!(view(&l, id).form.coat(), 3);
         assert_eq!(l.brains[&id].plan.focus, Some(Focus::Creature(guardian)));
     }
 }
@@ -176,8 +177,9 @@ fn dry_lethal_and_unearned_recovery_never_trigger_the_visible_pose() {
     for t in 0..64 {
         assert!(!Brain::axolotl_impact(&mut Default::default(), &w, e, t, 5));
     }
-    let mut dead = e.clone();
-    dead.fleece |= 16;
+    let mut dead = e.as_view();
+    dead.set_playing_dead(true);
+    assert!(dead.playing_dead());
     dead.health = 0;
     assert!(!dead.playing_dead());
     dead.body = Body::Creature(Wolf);

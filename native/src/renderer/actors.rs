@@ -37,7 +37,7 @@ use crate::{
 };
 use rustcraft_net::MAX_PEERS;
 use rustcraft_survival::life::{
-    Body, Collection, Creature, DEATH_TICKS, Entity, MobSignal, horses::HorseView,
+    ActorView, Body, Collection, Creature, DEATH_TICKS, MobSignal, horses::HorseView,
 };
 use std::{
     collections::{HashMap, VecDeque},
@@ -53,10 +53,10 @@ pub(super) const MAX_OFFSETS: usize = MAX_ACTORS + MAX_PEERS + 1;
 // A nursery stack keeps its existing seats when the calf converts, even
 // when the rider and mount change species on different ticks.
 pub(super) fn jockey_mount<'a>(
-    rider: &Entity,
+    rider: &ActorView,
     horses: Option<&HorseView>,
-    entities: &'a [Entity],
-) -> Option<&'a Entity> {
+    entities: &'a [ActorView],
+) -> Option<&'a ActorView> {
     if rider.health == 0 {
         return None;
     }
@@ -225,7 +225,7 @@ impl DeathCloud {
 
 // Face the camera and alternate the atlas orientation on successive
 // layers. The same animated cutout as world fire keeps the body visible.
-fn flames(v: &mut Vec<Vertex>, e: &Entity, yaw: f32) {
+fn flames(v: &mut Vec<Vertex>, e: &ActorView, yaw: f32) {
     let Some((radius, height)) = e.flame_bounds() else {
         return;
     };
@@ -268,21 +268,26 @@ fn flames(v: &mut Vec<Vertex>, e: &Entity, yaw: f32) {
 
 #[test]
 fn fleeing_adds_no_marker_and_flames_follow_only_the_burning_view() {
-    let mut life = rustcraft_survival::life::Life::default();
-    life.entity([0.; 3], Body::Creature(Creature::Sheep), 8);
-    let mut view = serde_json::to_value(life.entities.pop().unwrap()).unwrap();
-    // Wire layout for a fleeing mob, followed by a burning archer.
-    view["age"] = 0xc700_0500_u32.into();
-    let mob: Entity = serde_json::from_value(view.clone()).unwrap();
+    let mob = ActorView::staged(
+        1,
+        [0.; 3],
+        Body::Creature(Creature::Sheep),
+        rustcraft_survival::life::Form::Natural,
+    )
+    .with_mob_pose(MobSignal::Flee, 0., 0., false);
     assert_eq!(mob.mob_signal(), MobSignal::Flee);
     let mut vertices = Vec::new();
     reaction_details(&mut vertices, &mob);
     flames(&mut vertices, &mob, 0.);
     assert!(vertices.is_empty());
 
-    view["age"] = 0xc700_8304_u32.into();
-    let mut mob: Entity = serde_json::from_value(view).unwrap();
-    mob.body = Body::Creature(Creature::Skeleton);
+    let mut mob = ActorView::staged(
+        2,
+        [0.; 3],
+        Body::Creature(Creature::Skeleton),
+        rustcraft_survival::life::Form::Natural,
+    )
+    .with_mob_pose(MobSignal::Draw(4), 0., 0., true);
     assert_eq!(mob.mob_signal(), MobSignal::Draw(4));
     assert!(mob.aim_yaw().is_some());
     let height = mob.flame_bounds().unwrap().1;
@@ -300,7 +305,7 @@ fn fleeing_adds_no_marker_and_flames_follow_only_the_burning_view() {
     assert!(vertices.is_empty());
 }
 
-fn reaction_details(v: &mut Vec<Vertex>, e: &Entity) {
+fn reaction_details(v: &mut Vec<Vertex>, e: &ActorView) {
     use rustcraft_survival::life::MobSignal::*;
     match e.mob_signal() {
         Draw(n) if matches!(e.body, Body::Creature(Creature::Blaze | Creature::Ghast)) => {
@@ -331,7 +336,7 @@ fn reaction_details(v: &mut Vec<Vertex>, e: &Entity) {
 /// A small, solid enamel heart tracks the same motion as the animal. It
 /// turns with the camera, bobs on the simulation clock and stays occluded
 /// by terrain. No extra instances are needed while a pen is idle.
-fn courtship_marker(vertices: &mut Vec<Vertex>, entity: &Entity, tick: u64, yaw: f32) {
+fn courtship_marker(vertices: &mut Vec<Vertex>, entity: &ActorView, tick: u64, yaw: f32) {
     let phase = ((tick % 32 + entity.id % 32) % 32) as f32 * std::f32::consts::TAU / 32.;
     let height = match entity.body {
         Body::Creature(Creature::Chicken) => 1.13,
@@ -362,7 +367,7 @@ fn courtship_marker(vertices: &mut Vec<Vertex>, entity: &Entity, tick: u64, yaw:
 
 #[test]
 fn heart_faces_the_camera_and_floats_clear_of_the_head() {
-    let mut life = rustcraft_survival::life::Life::default();
+    let mut life = crate::avatars::Cast::default();
     for kind in [
         Creature::Chicken,
         Creature::Wolf,
@@ -1005,7 +1010,7 @@ impl Actors {
         device: &wgpu::Device,
         columns: &Columns,
         frame: &ActorFrame<'_>,
-        entity: &Entity,
+        entity: &ActorView,
         blend: bool,
     ) {
         if let Some(key) = CreatureModel::of(entity) {
@@ -1018,7 +1023,7 @@ impl Actors {
                 .is_some_and(|v| v.creature(entity.id).invisible)
             {
                 let held = frame.village.and_then(|view| match entity.body {
-                    Body::Creature(Creature::Allay) if entity.fleece & 1 != 0 => {
+                    Body::Creature(Creature::Allay) if entity.allay().holding => {
                         view.allay_item(entity.id)
                     }
                     // Natural adult finds already have a model on the head joint.
@@ -1159,8 +1164,7 @@ impl Actors {
                 );
                 self.cart_smoke.emit(entity, frame.tick);
                 if matches!(kind, rustcraft_voxel::vehicles::VehicleKind::TntCart)
-                    && entity.fleece != 0
-                    && entity.fleece & 4 != 0
+                    && entity.ride().flashes() % 2 == 1
                 {
                     crate::avatars::cuboid(
                         vertices,
@@ -1246,7 +1250,7 @@ impl Actors {
         device: &wgpu::Device,
         columns: &Columns,
         frame: &ActorFrame<'_>,
-        entity: &Entity,
+        entity: &ActorView,
         mut key: CreatureModel,
     ) -> [f32; 3] {
         let light = columns.light_at(entity.at).map_or(511, u32::from);

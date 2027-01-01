@@ -9,20 +9,20 @@ fn reload(life: &Life) -> Life {
 fn shape_armor_and_age_are_independent_of_the_old_juvenile_flag() {
     let (base, mut w) = arena();
     for kind in [Slime, MagmaCube] {
-        for (n, marker) in [(1, 1), (2, 2), (3, 6), (4, 3)] {
+        for n in 1..=4 {
             let mut life = base.clone();
             add(&mut life, kind, 0, 0);
             let e = &mut life.entities[0];
-            e.fleece = 0xa0;
+            let before = e.form;
             if n == 3 && kind == MagmaCube {
                 assert!(!e.set_cube_size(n));
-                assert_eq!((e.fleece, e.health), (0xa0, 20));
+                assert_eq!((e.form, e.health), (before, 20));
                 continue;
             }
             assert!(e.set_cube_size(n));
             assert!(!e.set_cube_size(0) && !e.set_cube_size(5));
             assert_eq!(e.health, u16::from(n).pow(2));
-            assert_eq!(e.fleece, 0xa0 | marker);
+            assert_eq!(e.form, Form::Cube { units: n });
             let m = e.collision_body().unwrap();
             assert_eq!(m.radius(), 0.26 * f32::from(n));
             assert_eq!(m.height(), 0.52 * f32::from(n));
@@ -50,7 +50,7 @@ fn shape_armor_and_age_are_independent_of_the_old_juvenile_flag() {
 fn collect_sizes(l: &Life, sizes: &mut BTreeSet<u8>) {
     for e in &l.entities {
         let n = e.cube_size().unwrap();
-        assert_ne!(e.fleece & 3, 0);
+        assert_eq!(e.form, Form::Cube { units: n });
         assert_eq!(e.health, u16::from(n).pow(2));
         sizes.insert(n);
     }

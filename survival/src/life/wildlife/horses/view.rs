@@ -1,16 +1,14 @@
 //! Visible state for solo and multiplayer. Riders are indexes
 //! in this frame only. Owners, temper, genetics and future rolls stay private.
-use super::{Coat, Tack};
+use super::Tack;
 use crate::life::{
-    Body, Cell, Creature, Entity, Explorer, Jockey, Life, Point, Ride, cell,
-    wildlife::{Countdown, Goal},
+    Body, Cell, Creature, Entity, Explorer, Jockey, Life, Point, Ride, wildlife::Goal,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HorseView {
-    pub cages: Vec<Cell>,
     pub animals: Vec<Appearance>,
     /// Non-horse pairs with both IDs visible in this frame.
     pub jockeys: Vec<Jockey>,
@@ -36,10 +34,10 @@ pub struct Appearance {
     pub jockey: Option<u64>,
 }
 
-fn visible_mount(e: &Entity) -> Option<Creature> {
+fn visible_mount(e: &crate::life::Actor, bonded: bool) -> Option<Creature> {
     match e.body {
         Body::Creature(k) | Body::Young(k) if k.horse_mount() => Some(k),
-        Body::Creature(k) if k.tack_mount() && (!k.nautilus() || e.bonded()) => Some(k),
+        Body::Creature(k) if k.tack_mount() && (!k.nautilus() || bonded) => Some(k),
         _ => None,
     }
 }
@@ -64,14 +62,16 @@ impl HorseView {
             .map(|&(_, peer)| peer)
     }
 
-    pub fn valid(&self, entities: &[Entity], viewer: &Explorer, peers: usize) -> bool {
-        if self.cages.len() > Life::VIEW_LIMIT
-            || self.animals.len() > Life::VIEW_LIMIT
+    pub fn valid(
+        &self,
+        entities: &[crate::life::ActorView],
+        viewer: &Explorer,
+        peers: usize,
+    ) -> bool {
+        if self.animals.len() > Life::VIEW_LIMIT
             || self.rear.len() > 3 * self.animals.len()
             || self.rear.windows(2).any(|w| w[0].0 > w[1].0)
             || entities.len() > Life::VIEW_LIMIT
-            || self.cages.windows(2).any(|p| p[0] >= p[1])
-            || self.cages.iter().any(|p| !crate::life::saved_cell(p[1]))
             || self.animals.windows(2).any(|p| p[0].id >= p[1].id)
         {
             return false;
@@ -82,10 +82,10 @@ impl HorseView {
         let mut aboard = None;
         let mut passengers = 0;
         for e in entities {
-            let Some(kind) = visible_mount(e) else {
+            let Some(kind) = visible_mount(e, e.bonded()) else {
                 continue;
             };
-            if kind == Creature::Horse && Coat::from_code(e.fleece).is_none() {
+            if kind == Creature::Horse && e.form.horse().is_none() {
                 return false;
             }
             if e.health == 0 {
@@ -110,7 +110,7 @@ impl HorseView {
                         || !super::storm::linked(e, id, entities)
                 })
                 || (kind.camel() && (!m.tame || m.jockey.is_some() || m.grazing))
-                || (!kind.camel() && !(15..=30).contains(&m.max_health))
+                || (!kind.camel() && !(15..=super::Traits::MAX_HEALTH).contains(&m.max_health))
                 || (!kind.inherits_horse_traits() && m.max_health != kind.max_hp())
                 || !m.tack.fits(kind)
                 || (m.cargo_slots != 0 && (!m.tame || !kind.supports_pack(m.cargo_slots)))
@@ -175,6 +175,12 @@ impl HorseView {
     }
 }
 
+impl crate::life::ActorView {
+    pub fn mount_kind(&self) -> Option<Creature> {
+        visible_mount(self, self.bonded())
+    }
+}
+
 impl Life {
     pub fn horse_target(
         &self,
@@ -195,13 +201,8 @@ impl Life {
 
     // Local single-body picks see the authoritative entity, whereas a
     // remote pick has just the bond marker from the visible copy.
-    fn mount_kind(&self, e: &Entity) -> Option<Creature> {
-        visible_mount(e).or_else(|| match e.body {
-            Body::Creature(k) if k.nautilus() && self.environment.owner.contains_key(&e.id) => {
-                Some(k)
-            }
-            _ => None,
-        })
+    fn mount_kind(&self, e: &crate::life::Actor) -> Option<Creature> {
+        visible_mount(e, self.environment.owner.contains_key(&e.id))
     }
 
     pub fn horse_tack(&self, id: u64) -> Option<Tack> {
@@ -210,23 +211,12 @@ impl Life {
 
     pub fn horse_view<'a>(
         &self,
-        feet: Point,
-        entities: &[Entity],
+        _feet: Point,
+        entities: &[crate::life::ActorView],
         viewer: &'a Explorer,
         peers: impl IntoIterator<Item = &'a Explorer>,
     ) -> HorseView {
         let mut view = HorseView::default();
-        let x = cell(feet)[0];
-        view.cages.extend(
-            self.spawner_ticks
-                .range(
-                    [x.saturating_sub(17), i32::MIN, i32::MIN]
-                        ..=[x.saturating_add(17), i32::MAX, i32::MAX],
-                )
-                .filter_map(|(&p, count)| matches!(count, Countdown::Horse { .. }).then_some(p))
-                .filter(|&p| super::super::spawners::in_range(p, feet))
-                .take(Self::VIEW_LIMIT),
-        );
         let riders = std::iter::once(viewer)
             .chain(peers)
             .enumerate()

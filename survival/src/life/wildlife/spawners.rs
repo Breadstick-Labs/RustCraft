@@ -1,102 +1,8 @@
 //! Player and structure cages use the same clock. Legacy unconfigured
-//! cages continue to use the historical proximity scan.
+//! cages keep the historical schedule and site selection.
 use super::*;
+use crate::life::cages::{Cage, Choice};
 use std::collections::BTreeMap;
-
-// Ordinary cages keep their integer timer. A horse cage uses the existing
-// cattle cage voxel and a typed timer so older readers reject, rather than
-// silently re-saving, a horse assignment as ordinary cattle.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-#[serde(untagged, deny_unknown_fields)]
-pub(in crate::life) enum Countdown {
-    Assigned {
-        #[serde(deserialize_with = "assigned_egg")]
-        egg: u16,
-        ticks: u16,
-    },
-    Ordinary(u16),
-    Horse {
-        horse: u16,
-    },
-    // Aquatic variants share the squid cage voxel. Only accept a registered aquatic
-    // egg so a corrupt save cannot turn it into a different species.
-    Fish {
-        #[serde(deserialize_with = "fish_egg")]
-        fish: u16,
-        ticks: u16,
-    },
-}
-
-fn assigned_egg<'de, D: serde::Deserializer<'de>>(de: D) -> Result<u16, D::Error> {
-    let meta = u16::deserialize(de)?;
-    if meta == crate::eggs::DRAGON {
-        return Ok(meta);
-    }
-    crate::eggs::from_meta(meta.into())
-        .filter(|egg| egg.shared_cage())
-        .map(|egg| egg.meta)
-        .ok_or_else(|| serde::de::Error::custom("invalid cage egg"))
-}
-
-fn fish_egg<'de, D: serde::Deserializer<'de>>(de: D) -> Result<u16, D::Error> {
-    let meta = u16::deserialize(de)?;
-    crate::eggs::from_meta(meta.into())
-        .filter(|egg| egg.kind.aquatic_cage())
-        .map(|egg| egg.meta)
-        .ok_or_else(|| serde::de::Error::custom("invalid fish spawner"))
-}
-
-impl Countdown {
-    pub(super) fn assigned(self) -> Option<crate::eggs::Egg> {
-        let Self::Assigned { egg, .. } = self else {
-            return None;
-        };
-        crate::eggs::from_meta(egg.into()).filter(|egg| egg.shared_cage())
-    }
-
-    pub(super) fn for_egg(egg: crate::eggs::Egg, ticks: u16) -> Self {
-        if egg.shared_cage() {
-            Self::Assigned {
-                egg: egg.meta,
-                ticks,
-            }
-        } else {
-            Self::set(egg.kind, ticks)
-        }
-    }
-
-    pub(super) fn fish(self) -> Option<crate::eggs::Egg> {
-        let Self::Fish { fish, .. } = self else {
-            return None;
-        };
-        crate::eggs::from_meta(fish.into())
-    }
-
-    pub(super) fn set(kind: Creature, delay: u16) -> Self {
-        if kind == Creature::Horse {
-            Self::Horse { horse: delay }
-        } else if kind.aquatic_cage() {
-            let egg = crate::eggs::EGGS
-                .iter()
-                .find(|egg| egg.kind == kind)
-                .expect("fish egg");
-            Self::Fish {
-                fish: egg.meta,
-                ticks: delay,
-            }
-        } else {
-            Self::Ordinary(delay)
-        }
-    }
-    fn ticks(self) -> u16 {
-        match self {
-            Self::Ordinary(t)
-            | Self::Horse { horse: t }
-            | Self::Fish { ticks: t, .. }
-            | Self::Assigned { ticks: t, .. } => t,
-        }
-    }
-}
 
 // Match the center used for the spinning preview on every axis.
 pub(super) fn in_range(p: Cell, feet: Point) -> bool {
@@ -104,44 +10,6 @@ pub(super) fn in_range(p: Cell, feet: Point) -> bool {
 }
 
 impl Life {
-    pub fn dragon_cage(&self, p: Cell, block: Block) -> bool {
-        block == Block::PigSpawner
-            && matches!(
-                self.spawner_ticks.get(&p),
-                Some(Countdown::Assigned {
-                    egg: crate::eggs::DRAGON,
-                    ..
-                })
-            )
-    }
-
-    pub fn configured_egg(&self, p: Cell, block: Block) -> Option<crate::eggs::Egg> {
-        if self.dragon_cage(p, block) {
-            return None;
-        }
-        if let Some((Block::EmptySpawner, _, _)) = block.trial_state() {
-            return self.relics.custom_egg(p);
-        }
-        if block == Block::PigSpawner
-            && let Some(egg) = self.spawner_ticks.get(&p).and_then(|c| c.assigned())
-        {
-            return Some(egg);
-        }
-        if block == Block::SquidSpawner
-            && let Some(egg) = self.spawner_ticks.get(&p).and_then(|c| c.fish())
-        {
-            Some(egg)
-        } else if block == Block::CowSpawner
-            && matches!(self.spawner_ticks.get(&p), Some(Countdown::Horse { .. }))
-        {
-            crate::eggs::from_meta(100)
-        } else if block == Block::ZombieSpawner && self.recovery.cages.contains(&p) {
-            crate::eggs::from_meta(27)
-        } else {
-            crate::eggs::configured(block)
-        }
-    }
-
     pub(in crate::life) fn tick_spawners(&mut self, w: &mut World, observers: &[Observer]) {
         // Already admitted events advance before new omens expire this tick.
         self.tick_raids(w, observers);
@@ -157,22 +25,34 @@ impl Life {
         self.tick_relics(w, observers, &mut active);
         self.recruit_raiders(w, observers);
         for (p, block) in active {
-            if self.dragon_cage(p, block) {
-                self.tick_dragon_cage(w, p);
+            if block == Block::Spawner {
                 continue;
             }
-            let Some(egg) = self.configured_egg(p, block) else {
+            let Some(choice) = self.cage_choice(w, p, block, 0) else {
                 continue;
             };
-            if !self.may_spawn(egg.kind) {
-                continue;
+            match choice {
+                Choice::Dragon if self.rules.spawn_monsters => (),
+                Choice::Egg(egg) if self.may_spawn(egg.kind) => (),
+                _ => continue,
             }
-            let left = self
-                .spawner_ticks
-                .entry(p)
-                .or_insert(Countdown::Ordinary(20));
-            *left = Countdown::for_egg(egg, left.ticks().saturating_sub(1));
-            if left.ticks() != 0 {
+            let occupant = choice.occupant();
+            let left = match self.cages.get(&p) {
+                Some(Cage::Timed {
+                    occupant: current,
+                    ticks,
+                }) if *current == occupant => *ticks,
+                _ => 20,
+            }
+            .saturating_sub(1);
+            self.cages.insert(
+                p,
+                Cage::Timed {
+                    occupant,
+                    ticks: left,
+                },
+            );
+            if left != 0 {
                 continue;
             }
             let roll = p
@@ -180,30 +60,25 @@ impl Life {
                 .fold(w.seed() ^ self.time.rotate_left(29), |seed, n| {
                     mix(seed ^ (n as u64))
                 });
-            if self.spawn_batch(w, p, egg, roll) {
-                self.spawner_ticks
-                    .insert(p, Countdown::for_egg(egg, 200 + (roll % 600) as u16));
+            let placed = match choice {
+                Choice::Egg(egg) => self.spawn_batch(w, p, egg, roll),
+                Choice::Dragon => self.dragon_batch(w, p, roll),
+                Choice::Site(_) => unreachable!("sites use their own schedule"),
+            };
+            if placed {
+                self.cages.insert(
+                    p,
+                    Cage::Timed {
+                        occupant,
+                        ticks: 200 + (roll % 600) as u16,
+                    },
+                );
             }
         }
     }
 
-    fn tick_dragon_cage(&mut self, w: &mut World, p: Cell) {
-        if !self.rules.spawn_monsters {
-            return;
-        }
-        let Some(Countdown::Assigned { ticks, .. }) = self.spawner_ticks.get_mut(&p) else {
-            return;
-        };
-        *ticks = ticks.saturating_sub(1);
-        if *ticks > 0 {
-            return;
-        }
+    fn dragon_batch(&mut self, w: &mut World, p: Cell, seed: u64) -> bool {
         let [x, y, z] = p;
-        let seed = p
-            .into_iter()
-            .fold(w.seed() ^ self.time.rotate_left(29), |s, n| {
-                mix(s ^ n as u64)
-            });
         // The 16-by-8 body overlaps the cage at either lower spawn height.
         // Check the entire candidate volume and the nearby group cap.
         let full = self
@@ -215,7 +90,7 @@ impl Life {
             >= 6;
         if !full {
             if y + 8 > w.max_y() {
-                return;
+                return false;
             }
             let mut placed = false;
             for i in 0..4 {
@@ -234,16 +109,10 @@ impl Life {
                 break;
             }
             if !placed {
-                return;
+                return false;
             }
         }
-        self.spawner_ticks.insert(
-            p,
-            Countdown::Assigned {
-                egg: crate::eggs::DRAGON,
-                ticks: 200 + (seed % 600) as u16,
-            },
-        );
+        true
     }
 
     /// A full room resets the clock. A failed search retries next tick,
@@ -298,9 +167,9 @@ impl Life {
                     young: false,
                     ..mob
                 },
-            ) && (egg.spawner.trial_spawner() && !at(w, pos).is_fluid()
+            ) && (egg.chamber() && !at(w, pos).is_fluid()
                 || egg.tadpole()
-                || !egg.spawner.trial_spawner() && self.cage_conditions(w, pos, kind, roll))
+                || !egg.chamber() && self.cage_conditions(w, pos, kind, roll))
             {
                 self.machines.vibrate(w, pos, self.time, 14, false);
                 self.spawn_from_egg(w, mob, roll);
@@ -435,8 +304,13 @@ mod tests {
         let p = [7, 30, 7];
         let near = [Observer::at([7.5, 30., 11.5]); 2];
         w.set(7, 30, 7, Block::SquidSpawner);
-        l.spawner_ticks
-            .insert(p, Countdown::set(Creature::GlowSquid, 20));
+        l.cages.insert(
+            p,
+            cages::Cage::Timed {
+                occupant: SpawnSpec::Adult(Creature::GlowSquid),
+                ticks: 20,
+            },
+        );
         for (y, expected) in [(29, true), (30, true), (31, false)] {
             w.set(4, y, 4, Block::Water);
             assert_eq!(w.light_at([4, y, 4], 15), 0);
@@ -477,9 +351,9 @@ mod tests {
         advance(&mut l, &mut w, &near, 40);
         assert!(l.entities.is_empty());
         assert!(matches!(
-            l.spawner_ticks[&p],
-            Countdown::Fish {
-                fish: 125,
+            l.cages[&p],
+            cages::Cage::Timed {
+                occupant: SpawnSpec::Adult(Creature::GlowSquid),
                 ticks: 0
             }
         ));
@@ -574,56 +448,18 @@ mod tests {
     #[test]
     fn all_cage_previews_use_the_same_vertical_center_as_activation() {
         let mut l = Life::default();
-        let viewer = Explorer::default();
-        let egg = crate::eggs::from_meta(132).unwrap();
-        l.recovery.cages.insert(P);
+        let mut world = World::new(64);
+        l.change(&mut world, P, Block::EmptySpawner);
         for (y, visible) in [(132.4, true), (132.5, false), (100.4, false), (100.6, true)] {
             let feet = [-0.5, y, 16.5];
             assert_eq!(in_range(P, feet), visible);
-            l.spawner_ticks.insert(P, Countdown::for_egg(egg, 20));
-            let v = l.village_view(feet, 1, &[]);
-            assert_eq!(v.assigned_egg(P).is_some(), visible);
-            assert_eq!(v.cages.contains(&P), visible);
-            l.spawner_ticks
-                .insert(P, Countdown::set(Creature::Horse, 20));
-            assert_eq!(
-                l.horse_view(feet, &[], &viewer, []).cages.contains(&P),
-                visible
-            );
-            l.spawner_ticks.insert(P, Countdown::set(Creature::Cod, 20));
-            assert_eq!(l.fish_view(feet, &[]).cage(P).is_some(), visible);
-        }
-    }
-
-    #[test]
-    fn assigned_cages_validate_the_species_and_reject_ambiguous_saves() {
-        for meta in [0, 90, 100, 121, 127, 128, 129, 130, 131, u16::MAX] {
-            let value = serde_json::json!({"egg":meta,"ticks":1});
-            assert!(
-                serde_json::from_value::<Countdown>(value).is_err(),
-                "{meta}"
-            );
-        }
-        for value in [
-            serde_json::json!({"egg":132,"ticks":1,"fish":121}),
-            serde_json::json!({"egg":132,"ticks":-1}),
-            serde_json::json!({"egg":132}),
-        ] {
-            assert!(serde_json::from_value::<Countdown>(value).is_err());
-        }
-        assert!(matches!(
-            serde_json::from_str::<Countdown>("20").unwrap(),
-            Countdown::Ordinary(20)
-        ));
-        for cage in [
-            Block::TrialHuskSpawner,
-            Block::TrialStraySpawner,
-            Block::TrialBoggedSpawner,
-            Block::TrialBreezeSpawner,
-        ] {
-            let profile = crate::eggs::configured(cage).unwrap();
-            if let Some(entry) = crate::eggs::from_meta(profile.meta.into()) {
-                assert_eq!(entry.kind, profile.kind);
+            for egg in crate::eggs::all() {
+                l.cages.insert(P, Cage::timed(*egg, 20));
+                let views = l.cage_views(&world, feet);
+                assert_eq!(
+                    views.first().map(|v| v.occupant),
+                    visible.then_some(SpawnSpec::from_egg(*egg))
+                );
             }
         }
     }
@@ -691,7 +527,7 @@ mod tests {
     #[test]
     fn assigned_cages_keep_one_clock_and_a_bounded_preview_until_replaced() {
         let mut w = World::new(1);
-        for &egg in crate::eggs::all().filter(|e| e.shared_cage()) {
+        for &egg in crate::eggs::all().filter(|e| e.meta >= 132) {
             let mut l = Life::default();
             let (site, observer) = shore(&mut w, egg.kind).unwrap_or((P, NEAR));
             let peers = [Observer::at(observer), Observer::at(observer)];
@@ -716,27 +552,34 @@ mod tests {
                     }
                 }
             }
-            assert!(l.change(&mut w, site, egg.spawner));
-            l.spawner_ticks.insert(site, Countdown::for_egg(egg, 20));
+            assert!(l.change(&mut w, site, Block::EmptySpawner));
+            l.cages.insert(site, cages::Cage::timed(egg, 20));
             advance(&mut l, &mut w, &peers, 19);
             let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
-            assert_eq!(l.spawner_ticks[&site].ticks(), 1);
+            assert_eq!(l.cages[&site].ticks(), 1);
             assert!(l.entities.is_empty());
-            let mut v = l.village_view(observer, 1, &[]);
-            assert!(v.valid());
-            assert_eq!(v.assigned_egg(site).unwrap().meta, egg.meta);
-            assert_eq!(v, l.village_view(observer, 2, &[]));
-            assert!(
-                l.village_view([-0.5, observer[1], 32.5], 1, &[])
-                    .assigned_cages
-                    .is_empty()
+            let mut v = l.cage_views(&w, observer);
+            assert!(CageView::valid(&v));
+            assert_eq!(
+                v[0],
+                CageView {
+                    cell: site,
+                    occupant: SpawnSpec::from_egg(egg)
+                }
             );
-            v.assigned_cages.push((site, egg.meta));
-            assert!(!v.valid());
-            v.assigned_cages = vec![(site, 90)];
-            assert!(!v.valid());
-            v.assigned_cages = vec![([0, i32::MAX, 0], egg.meta)];
-            assert!(!v.valid());
+            assert_eq!(v, l.cage_views(&w, observer));
+            assert!(
+                l.cage_views(&w, [observer[0] + 32., observer[1], observer[2]])
+                    .iter()
+                    .all(|v| v.cell != site)
+            );
+            v.push(v[0]);
+            assert!(!CageView::valid(&v));
+            v[0].cell[1] = i32::MAX;
+            assert!(!CageView::valid(&v));
+            v.remove(0);
+            v[0].occupant = SpawnSpec::Young(Creature::Warden);
+            assert!(!CageView::valid(&v));
             advance(&mut l, &mut w, &peers, 20);
             assert!(!l.entities.is_empty(), "{}", egg.name);
             assert!(
@@ -744,9 +587,12 @@ mod tests {
                     .iter()
                     .all(|e| matches!(e.body,Body::Creature(k)|Body::Young(k) if k==egg.kind))
             );
-            assert_eq!(l.configured_egg(site, egg.spawner).unwrap().kind, egg.kind);
+            assert_eq!(
+                l.configured_egg(site, Block::EmptySpawner).unwrap().kind,
+                egg.kind
+            );
             assert!(l.change(&mut w, site, Block::Air));
-            assert!(l.village_view(observer, 1, &[]).assigned_cages.is_empty());
+            assert!(l.cage_views(&w, observer).iter().all(|v| v.cell != site));
             assert_eq!(
                 l.configured_egg(site, Block::PigSpawner).unwrap().kind,
                 Creature::Pig
@@ -816,15 +662,15 @@ mod tests {
                 assert!(matches!(e.body,Body::Creature(k) if k==kind));
                 assert!((15..=30).contains(&e.health));
                 assert!(l.horses.contains_key(&e.id));
-                coats |= 1 << (e.fleece & 15);
+                coats |= 1 << (e.form.coat());
             }
             assert_eq!(coats, 15);
             let saved: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
             assert_eq!(saved.horses.len(), 64);
             for (before, after) in l.entities.iter().zip(&saved.entities) {
                 assert_eq!(
-                    (before.id, before.health, before.fleece),
-                    (after.id, after.health, after.fleece)
+                    (before.id, before.health, before.form),
+                    (after.id, after.health, after.form)
                 );
                 assert!(saved.horses.contains_key(&after.id));
             }
@@ -876,13 +722,8 @@ mod tests {
                 }
                 &mut light
             };
-            w.set(site[0], site[1], site[2], egg.spawner);
-            if egg.shared_cage() || egg.kind == Creature::Horse || egg.kind.aquatic_cage() {
-                l.spawner_ticks.insert(site, Countdown::for_egg(*egg, 20));
-            }
-            if egg.infected() {
-                l.recovery.cages.insert(site);
-            }
+            w.set(site[0], site[1], site[2], Block::EmptySpawner);
+            l.cages.insert(site, Cage::timed(*egg, 20));
             advance(&mut l, w, &[Observer::at(observer)], 48);
             assert!((1..=4).contains(&l.entities.len()), "{}", egg.name);
             for e in &l.entities {
@@ -909,10 +750,10 @@ mod tests {
         let both = [Observer::at(NEAR); 2];
         l.change(&mut w, P, Block::EmptySpawner);
         advance(&mut l, &mut w, &both, 30);
-        assert!(l.entities.is_empty() && l.spawner_ticks.is_empty());
+        assert!(l.entities.is_empty() && l.cages.is_empty());
         l.change(&mut w, P, Block::PigSpawner);
         advance(&mut l, &mut w, &both, 19);
-        assert_eq!(l.spawner_ticks[&P].ticks(), 1);
+        assert_eq!(l.cages[&P].ticks(), 1);
         advance(
             &mut l,
             &mut w,
@@ -923,7 +764,7 @@ mod tests {
             ],
             40,
         );
-        assert_eq!(l.spawner_ticks[&P].ticks(), 1);
+        assert_eq!(l.cages[&P].ticks(), 1);
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("cages.rcvox");
         w.save(&path).unwrap();
@@ -935,7 +776,7 @@ mod tests {
         );
         advance(&mut l, &mut w, &both, 30);
         assert!(l.entities.is_empty());
-        assert_eq!(l.spawner_ticks[&P].ticks(), 0);
+        assert_eq!(l.cages[&P].ticks(), 0);
         room(&mut w, Block::Grass);
         w.set(P[0], P[1], P[2], Block::PigSpawner);
         for _ in 0..40 {
@@ -944,19 +785,19 @@ mod tests {
                 break;
             }
         }
-        let delay = l.spawner_ticks[&P].ticks();
+        let delay = l.cages[&P].ticks();
         assert!((200..800).contains(&delay));
         let n = l.entities.len();
         assert!((1..=4).contains(&n));
         advance(&mut l, &mut w, &both, delay - 1);
         assert_eq!(l.entities.len(), n);
-        assert_eq!(l.spawner_ticks[&P].ticks(), 1);
+        assert_eq!(l.cages[&P].ticks(), 1);
         l.change(&mut w, P, Block::ZombieSpawner);
-        assert!(l.spawner_ticks.is_empty());
+        assert!(l.cages.is_empty());
         advance(&mut l, &mut w, &both, 35);
         assert_eq!(l.entities.len(), n, "daylight inhibits zombies");
         l.change(&mut w, P, Block::Air);
-        assert!(l.spawner_ticks.is_empty());
+        assert!(l.cages.is_empty());
         only_deep_room(&mut w);
     }
 
@@ -968,16 +809,16 @@ mod tests {
         let players = [Observer::at(NEAR)];
         l.change(&mut w, P, Block::SheepSpawner);
         advance(&mut l, &mut w, &players, 19);
-        assert_eq!(l.spawner_ticks[&P].ticks(), 1);
+        assert_eq!(l.cages[&P].ticks(), 1);
         let blast = l.machines.detonate(&mut w, P, 4, l.time);
         assert_eq!(blast.broken.get(&P), Some(&Block::SheepSpawner));
         l.apply_blast(&mut w, blast);
         only_deep_room(&mut w);
-        assert!(l.spawner_ticks.is_empty());
+        assert!(l.cages.is_empty());
         l.change(&mut w, P, Block::EmptySpawner);
         l.change(&mut w, P, Block::CowSpawner);
         advance(&mut l, &mut w, &players, 1);
-        assert_eq!(l.spawner_ticks[&P].ticks(), 19);
+        assert_eq!(l.cages[&P].ticks(), 19);
     }
 
     #[test]
@@ -996,7 +837,7 @@ mod tests {
         }
         advance(&mut l, &mut w, &players, 20);
         assert_eq!(l.entities.len(), 6);
-        assert!((200..800).contains(&l.spawner_ticks[&P].ticks()));
+        assert!((200..800).contains(&l.cages[&P].ticks()));
         l.entities.clear();
         l.change(&mut w, P, Block::MagmaCubeSpawner);
         l.rules.difficulty = crate::Difficulty::Peaceful;
@@ -1150,8 +991,8 @@ mod hatch_traits {
                 life.hatch_adult(&world, [0.; 3], kind, draw, habitat);
                 let e = life.entities.pop().unwrap();
                 assert!(matches!(e.body,Body::Creature(k) if k == kind));
-                seen.insert(e.fleece & 15);
-                screaming |= kind == Goat && e.fleece & 32 != 0;
+                seen.insert(e.form.coat());
+                screaming |= kind == Goat && e.form.voice() != 0;
             }
             assert_eq!(seen.into_iter().collect::<Vec<_>>(), expected, "{kind:?}");
             assert_eq!(screaming, kind == Goat);
@@ -1159,7 +1000,7 @@ mod hatch_traits {
         life.set_world_time(DAY + 6000);
         for draw in 0..256 {
             life.hatch_adult(&world, [0.; 3], Cat, draw, Plains);
-            assert_ne!(life.entities.pop().unwrap().fleece & 15, 1);
+            assert_ne!(life.entities.pop().unwrap().form.coat(), 1);
         }
     }
 }

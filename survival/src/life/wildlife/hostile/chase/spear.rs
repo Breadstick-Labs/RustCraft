@@ -1,6 +1,7 @@
 //! Spear motion is sampled between complete world steps. Using the
 //! passenger's commanded speed would let a blocked mount deal damage.
 use super::*;
+mod history;
 use crate::life::combat::spear::{Impact, Tier, mob_reaches, profile};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -28,6 +29,24 @@ pub(super) struct Charge {
 }
 
 impl Charge {
+    fn new(weapon: Weapon, root: u64, at: Point, started: u64) -> Self {
+        Self {
+            tier: Self::tier(weapon),
+            root,
+            at,
+            since: None,
+            started,
+            away: None,
+            contacts: Vec::new(),
+            coasting: None,
+        }
+    }
+
+    fn tier(weapon: Weapon) -> u16 {
+        // Weapon's contiguous spear variants are in item tier order.
+        533 + (weapon as u16 - Weapon::WoodenSpear as u16)
+    }
+
     pub(super) fn held(&self, now: u64) -> Option<u16> {
         Some(now.checked_sub(self.since?)?.min(u64::from(u16::MAX)) as u16)
     }
@@ -140,6 +159,15 @@ fn retreat(w: &mut World, root: Mob, from: Point, distance: f32, left: bool) -> 
 }
 
 impl Pursuit {
+    // A charge can still remember the mount and earlier victims after
+    // the original quarry leaves the scene.
+    pub(in crate::life::wildlife) fn targets(&self) -> impl Iterator<Item = Focus> + '_ {
+        std::iter::once(self.focus).chain(self.spear.iter().flat_map(|charge| {
+            std::iter::once(Focus::Creature(charge.root))
+                .chain(charge.contacts.iter().map(|hit| hit.victim))
+        }))
+    }
+
     pub(super) fn charge(
         &mut self,
         w: &mut World,
@@ -149,23 +177,13 @@ impl Pursuit {
     ) -> Plan {
         let now = s.now;
         let root = ride.unwrap_or(s.me);
-        // Weapon's contiguous spear variants are in the item tier order.
-        let id = 533 + (weapon as u16 - Weapon::WoodenSpear as u16);
+        let id = Charge::tier(weapon);
         let tier = profile(id).expect("spear tier");
         let mut c = self
             .spear
             .take()
             .filter(|c| c.tier == id && c.root == root.id)
-            .unwrap_or(Charge {
-                tier: id,
-                root: root.id,
-                at: root.at,
-                since: None,
-                started: now,
-                away: None,
-                contacts: Vec::new(),
-                coasting: None,
-            });
+            .unwrap_or_else(|| Charge::new(weapon, root.id, root.at, now));
         let mounted = ride.is_some();
         let top = match root.kind {
             Creature::ZombieHorse => 0.21855,

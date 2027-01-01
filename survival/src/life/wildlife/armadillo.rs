@@ -9,14 +9,7 @@ use rustcraft_voxel::player::body_contact;
 mod tests;
 
 const SCUTE: u16 = 702;
-// Low two bits are the posture. Higher flags last through short frame gaps.
-const ROLLING: u8 = 1;
-const CLOSED: u8 = 2;
-const OPENING: u8 = 3;
-const PEEK: u8 = 4;
-const BRUSH: u8 = 8;
-const SHED: u8 = 16;
-const REDUCED: u8 = 64;
+use crate::life::form::Roll;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -34,6 +27,16 @@ pub(in crate::life) struct Shell {
 }
 
 impl Shell {
+    pub(in crate::life) fn check_records(
+        &self,
+        ids: crate::life::identity::Issued,
+    ) -> std::io::Result<()> {
+        if let Some((focus, _)) = self.attacker {
+            focus.check_record(ids)?;
+        }
+        Ok(())
+    }
+
     // Keep half points across hits, even if the animal opens between them.
     pub(in crate::life) fn absorb(&mut self, amount: u8) -> u8 {
         let halves = amount.saturating_sub(1) + u8::from(self.half);
@@ -49,19 +52,19 @@ impl Shell {
         self.peeking = 0;
     }
 
-    fn roll(&mut self, prior: u8) {
-        if prior == 0 {
+    fn roll(&mut self, prior: Roll) {
+        if prior == Roll::Open {
             self.closing = 11;
         }
         self.danger = 80;
     }
 
-    fn posture(&self) -> u8 {
+    fn posture(&self) -> Roll {
         match self.danger {
-            0 => 0,
-            1..=30 => OPENING,
-            _ if self.closing > 0 => ROLLING,
-            _ => CLOSED,
+            0 => Roll::Open,
+            1..=30 => Roll::Opening,
+            _ if self.closing > 0 => Roll::Closing,
+            _ => Roll::Closed,
         }
     }
 
@@ -75,7 +78,7 @@ impl Shell {
         self.brushed = self.brushed.saturating_sub(1);
         self.shed = self.shed.saturating_sub(1);
         self.reduced = self.reduced.saturating_sub(1);
-        if self.posture() == CLOSED {
+        if self.posture() == Roll::Closed {
             if self.peek_in == 0 {
                 self.peek_in = 150 + (mix(seed ^ 17) % 301) as u16;
             }
@@ -97,12 +100,15 @@ impl Shell {
         true
     }
 
-    fn flags(&self) -> u8 {
-        self.posture()
-            | (u8::from(self.peeking != 0) * PEEK)
-            | (u8::from(self.brushed != 0) * BRUSH)
-            | (u8::from(self.shed != 0) * SHED)
-            | (u8::from(self.reduced != 0) * REDUCED)
+    fn posture_view(&self, fed: bool) -> Form {
+        Form::Armadillo(form::Armadillo {
+            roll: self.posture(),
+            peeking: self.peeking != 0,
+            brushed: self.brushed != 0,
+            shed: self.shed != 0,
+            deflected: self.reduced != 0,
+            fed,
+        })
     }
 }
 
@@ -110,7 +116,7 @@ fn interval(seed: u64) -> u16 {
     6000 + (mix(seed) % 6000) as u16
 }
 
-impl Entity {
+impl crate::life::Actor {
     pub(in crate::life) fn armadillo(&self) -> bool {
         matches!(
             self.body,
@@ -118,7 +124,7 @@ impl Entity {
         )
     }
     pub(in crate::life) fn rolled_up(&self) -> bool {
-        self.armadillo() && self.fleece & 3 != 0
+        self.armadillo() && self.form.armor().roll != Roll::Open
     }
 }
 
@@ -153,7 +159,11 @@ impl Life {
     pub(in crate::life) fn open_shell(&mut self, index: usize) {
         let e = &mut self.entities[index];
         if e.armadillo() {
-            e.fleece &= !7;
+            e.form = Form::Armadillo(form::Armadillo {
+                roll: Roll::Open,
+                peeking: false,
+                ..e.form.armor()
+            });
             if let Some(s) = self.alchemy.shells.get_mut(&e.id) {
                 s.open();
             }
@@ -176,8 +186,8 @@ impl Life {
         {
             return;
         }
-        s.roll(e.fleece & 3);
-        e.fleece = (e.fleece & !3) | s.flags();
+        s.roll(e.form.armor().roll);
+        e.form = s.posture_view(e.form.armor().fed);
         self.environment.love.remove(&id);
     }
 
@@ -240,14 +250,14 @@ impl Life {
                     .is_some_and(|b| b.alarm.is_some_and(|a| a.until > self.time))
                 && frightened(me, mobs, players, s.attacker.map(|(who, _)| who))
             {
-                s.roll(me.appearance & 3);
+                s.roll(me.form.armor().roll);
             }
             if s.danger != 0 {
                 self.environment.love.remove(&me.id);
             }
-            let flags = s.flags() | meal;
-            self.entities[index].fleece = flags;
-            mobs[j].1.appearance = flags;
+            let posture = s.posture_view(meal);
+            self.entities[index].form = posture;
+            mobs[j].1.form = posture;
             if shed {
                 self.drop_stack(me.at, Stack::one(SCUTE));
             }
@@ -260,7 +270,10 @@ impl Life {
             return false;
         }
         self.alchemy.shells.entry(e.id).or_default().brushed = 8;
-        e.fleece |= BRUSH;
+        e.form = Form::Armadillo(form::Armadillo {
+            brushed: true,
+            ..e.form.armor()
+        });
         let feet = e.at;
         self.drop_stack(feet, Stack::one(SCUTE));
         true

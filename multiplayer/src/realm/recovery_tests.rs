@@ -9,7 +9,7 @@ use crate::{
 use rustcraft_survival::{
     Stack,
     life::{
-        Body, Creature,
+        Body, CageView, Creature, SpawnSpec,
         villagers::{Origin, Outfit, Profession},
     },
 };
@@ -95,7 +95,7 @@ async fn village_recovery_crosses_transports_and_restarts_without_sharing_the_di
             l.set_world_time(14500);
             l.entity([0.5, 116., -1.5], Body::Creature(Creature::Zombie), 20);
             let patient = l.entities.last_mut().unwrap();
-            patient.fleece = outfit.code();
+            patient.form = rustcraft_survival::life::Form::Infected(outfit);
             patient.id
         })
         .await;
@@ -306,14 +306,28 @@ async fn both_transports_follow_same_block_cage_changes_and_a_host_restart() -> 
         (188, Creature::ZombieHorse),
         (189, Creature::HappyGhast),
         (190, Creature::Wither),
+        (192, Creature::LanternMoth),
     ];
     for batch in eggs.chunks(9) {
-        assigned_cage_batch(batch).await?;
+        assigned_cage_batch(batch, false).await?;
     }
     Ok(())
 }
 
-async fn assigned_cage_batch(eggs: &[(u64, Creature)]) -> Result<()> {
+#[tokio::test]
+async fn both_transports_follow_a_retargeted_ominous_trial_and_late_join() -> Result<()> {
+    assigned_cage_batch(
+        &[
+            (51, Creature::Skeleton),
+            (168, Creature::Warden),
+            (51, Creature::Skeleton),
+        ],
+        true,
+    )
+    .await
+}
+
+async fn assigned_cage_batch(eggs: &[(u64, Creature)], trial: bool) -> Result<()> {
     let dir = tempfile::tempdir()?;
     let course = dir.path().join("field.rcvox");
     World::with_generator(64, rustcraft_voxel::Generator::Uplands).save(&course)?;
@@ -356,9 +370,16 @@ async fn assigned_cage_batch(eggs: &[(u64, Creature)]) -> Result<()> {
                 }
             }
         }
-        layer
-            .world
-            .set(cage[0], cage[1], cage[2], Block::EmptySpawner);
+        layer.world.set(
+            cage[0],
+            cage[1],
+            cage[2],
+            if trial {
+                Block::TrialSpawner.trial_pose(true, 0)
+            } else {
+                Block::EmptySpawner
+            },
+        );
     })
     .await;
     for (slot, (meta, species)) in eggs.iter().copied().enumerate() {
@@ -371,25 +392,90 @@ async fn assigned_cage_batch(eggs: &[(u64, Creature)]) -> Result<()> {
         let first = native.exchange(action).await?;
         assert!(first.explorer.pack.items.belt[slot].is_none());
         let peer = exchange(&mut web, Input::default()).await?;
+        let occupant = if meta == 172 {
+            SpawnSpec::Young(species)
+        } else {
+            SpawnSpec::Adult(species)
+        };
+        let expected = CageView {
+            cell: cage,
+            occupant,
+        };
+        host.with_realm(|r| {
+            let w = &r.layers[&Dimension::Overworld].world;
+            let expected = if trial {
+                Block::EmptySpawner.trial_pose(true, 1)
+            } else {
+                Block::EmptySpawner
+            };
+            assert_eq!(w.edited_block(cage), Some(expected));
+        })
+        .await;
         for f in [&first, &peer] {
-            let assigned = f.village.assigned_egg(cage).unwrap();
-            assert_eq!((u64::from(assigned.meta), assigned.kind), (meta, species));
-            assert_eq!(f.village.assigned_cages.len(), 1);
-            assert_eq!(
-                Frame::from_scene(f.decode_scene()?).unwrap().village,
-                f.village
-            );
+            assert_eq!(f.cages, [expected], "egg {meta}");
+            assert_eq!(Frame::from_scene(f.decode_scene()?).unwrap().cages, f.cages);
         }
         for rows in [
-            vec![(cage, 90)],
-            vec![(cage, 132), (cage, 133)],
-            vec![(cage, u16::MAX)],
+            vec![CageView {
+                cell: [0, i32::MAX, 0],
+                occupant,
+            }],
+            vec![expected, expected],
+            vec![CageView {
+                cell: cage,
+                occupant: SpawnSpec::Young(Creature::Cow),
+            }],
+            vec![expected; CageView::LIMIT + 1],
         ] {
             let mut forged = peer.decode_scene()?;
-            forged.frame.village.assigned_cages = rows;
+            forged.frame.cages = rows;
             assert!(Frame::from_scene(forged).is_none());
         }
     }
+    let moth = if eggs.last().unwrap().1 == Creature::LanternMoth {
+        host.with_realm(|r| {
+            r.layers
+                .get_mut(&Dimension::Overworld)
+                .unwrap()
+                .life
+                .rules
+                .spawn_animals = true;
+        })
+        .await;
+        assert_eq!(
+            host.console("give Healer 383:192").await?,
+            "Gave 1 of item 383:192"
+        );
+        let granted = native.exchange(Input::default()).await?;
+        assert_eq!(
+            granted.explorer.pack.items.belt[0],
+            Stack::checked(383, 192, 1)
+        );
+        let born = native
+            .exchange(Input {
+                yaw: -std::f32::consts::FRAC_PI_2,
+                pitch: -0.6,
+                command: Some(Command::Use),
+                ..Default::default()
+            })
+            .await?;
+        let moth = |e: &rustcraft_survival::life::ActorView| {
+            matches!(e.body, Body::Creature(Creature::LanternMoth))
+        };
+        assert!(born.explorer.pack.items.belt[0].is_none());
+        let id = born
+            .entities
+            .iter()
+            .find(|e| moth(e))
+            .expect("moth hatched")
+            .id;
+        let remote = exchange(&mut web, Input::default()).await?;
+        assert!(remote.entities.iter().any(|e| e.id == id && moth(e)));
+        assert_eq!(remote.cages, born.cages);
+        Some(id)
+    } else {
+        None
+    };
     drop((native, web));
     host.shutdown().await?;
     let (host, mut native, mut web) = clients(config, dir.path()).await?;
@@ -397,10 +483,27 @@ async fn assigned_cage_batch(eggs: &[(u64, Creature)]) -> Result<()> {
         native.exchange(Input::default()).await?,
         exchange(&mut web, Input::default()).await?,
     ] {
+        let last = eggs.last().unwrap();
+        let occupant = if last.0 == 172 {
+            SpawnSpec::Young(last.1)
+        } else {
+            SpawnSpec::Adult(last.1)
+        };
         assert_eq!(
-            u64::from(frame.village.assigned_egg(cage).unwrap().meta),
-            eggs.last().unwrap().0
+            frame.cages,
+            [CageView {
+                cell: cage,
+                occupant
+            }]
         );
+        if let Some(id) = moth {
+            assert!(
+                frame
+                    .entities
+                    .iter()
+                    .any(|e| e.id == id && matches!(e.body, Body::Creature(Creature::LanternMoth)))
+            );
+        }
     }
     drop((native, web));
     host.shutdown().await
@@ -461,7 +564,13 @@ async fn summoned_dragon_and_cage_cross_both_transports_and_restart() -> Result<
             ..Default::default()
         })
         .await?;
-    assert!(first.village.dragon_cage(cage));
+    assert_eq!(
+        first.cages,
+        [CageView {
+            cell: cage,
+            occupant: SpawnSpec::Dragon
+        }]
+    );
     assert!(first.encounter.summons.is_empty());
     assert_eq!(first.explorer.pack.items.belt[0].unwrap().count, 1);
     // The other player occupies the first landing cell. Aim at the
@@ -486,12 +595,23 @@ async fn summoned_dragon_and_cage_cross_both_transports_and_restart() -> Result<
         .await?;
     let check = |frame: &Frame| -> Result<()> {
         assert!(frame.encounter.dragon.is_none());
-        assert!(frame.village.dragon_cage(cage));
-        assert!(frame.village.assigned_egg(cage).is_none());
+        assert_eq!(
+            frame.cages,
+            [CageView {
+                cell: cage,
+                occupant: SpawnSpec::Dragon
+            }]
+        );
         assert!(!frame.encounter.summons.is_empty());
         assert_eq!(frame.encounter.summons[0].health, 200);
         let scene = Frame::from_scene(frame.decode_scene()?).unwrap();
-        assert!(scene.village.dragon_cage(cage));
+        assert_eq!(
+            scene.cages,
+            [CageView {
+                cell: cage,
+                occupant: SpawnSpec::Dragon
+            }]
+        );
         assert_eq!(scene.encounter.summons.len(), frame.encounter.summons.len());
         Ok(())
     };

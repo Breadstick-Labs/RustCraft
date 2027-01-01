@@ -36,14 +36,11 @@ fn only_brown_adults_take_a_flower_and_milk_does_not_spend_it() {
                 Body::Creature(Mooshroom)
             };
             l.entity(point(0, -2), body, 10);
-            l.entities[0].fleece = coat;
+            l.entities[0].paint(coat);
             let fed = !young && coat == 1;
-            let mirror = Life {
-                entities: l.visible(p.feet),
-                ..Life::default()
-            };
+            let mirror = l.visible(p.feet);
             assert_eq!(
-                mirror.feeding_target_stack(&mut w, &p, None, item),
+                ActorView::feeding_target(&mirror, &mut w, &p, None, item),
                 fed.then_some(Mooshroom)
             );
             a.pack.items.belt[0] = Some(item);
@@ -83,7 +80,7 @@ fn a_pending_serving_stays_with_its_animal_through_lightning_and_two_farmers() {
     let (mut a, p) = farmer(Survival);
     let (mut b, _) = player(99, 0);
     let id = add(&mut l, Mooshroom, 0, -2);
-    l.entities[0].fleece = 1;
+    l.entities[0].paint(1);
     add(&mut l, Mooshroom, 8, 0);
     a.pack.items.belt[0] = Some(Stack {
         count: 2,
@@ -104,7 +101,7 @@ fn a_pending_serving_stays_with_its_animal_through_lightning_and_two_farmers() {
         },
     );
     l = reload(&l);
-    assert_eq!(mob(&l, id).fleece, 0);
+    assert_eq!(mob(&l, id).form.coat(), 0);
     for (actor, product) in [(&mut b, stew(5)), (&mut a, Stack::one(282))] {
         actor.pack.items.belt[0] = Some(Stack::one(281));
         press(&mut l, &mut w, actor, &p, Use);
@@ -119,7 +116,7 @@ fn full_inventory_handles_single_and_stacked_bowls_once() {
         let (mut l, mut w) = arena();
         let (mut a, p) = farmer(mode);
         add(&mut l, Mooshroom, 0, -2);
-        l.entities[0].fleece = 1;
+        l.entities[0].paint(1);
         a.pack.items.belt.fill(Some(Stack::one(1)));
         a.pack.items.bag.fill(Some(Stack::one(1)));
         a.pack.items.belt[0] = Some(flower(10));
@@ -162,7 +159,7 @@ fn shearing_and_death_discard_a_prepared_serving() {
         let (mut l, mut w) = arena();
         let (mut a, p) = farmer(Survival);
         let id = add(&mut l, Mooshroom, 0, -2);
-        l.entities[0].fleece = 1;
+        l.entities[0].paint(1);
         assert!(
             serde_json::to_value(&l.families)
                 .unwrap()
@@ -206,7 +203,7 @@ fn invalid_supplies_and_unrelated_saved_items_cannot_be_served() {
     let (mut l, mut w) = arena();
     let (mut a, p) = farmer(Survival);
     let id = add(&mut l, Mooshroom, 0, -2);
-    l.entities[0].fleece = 1;
+    l.entities[0].paint(1);
     for item in [
         flower(25),
         Stack {

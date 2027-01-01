@@ -254,7 +254,7 @@ fn raid_regression_cage_switches_families_and_ignores_duplicate_eggs() {
         g.reload();
         let block = g.world.get(10, 116, 8);
         if meta == 191 {
-            assert_eq!(block, Block::PigSpawner);
+            assert_eq!(block, Block::EmptySpawner);
             assert!(g.life.configured_egg(pos, block).is_none());
         } else {
             assert_eq!(
@@ -354,7 +354,7 @@ fn raid_regression_last_pair_earns_only_the_contributor_a_discount() {
     g.world.get(7, 116, 7);
     assert_eq!(
         g.life
-            .horse_view(g.player.feet, &g.life.entities, &g.actor, [])
+            .horse_view(g.player.feet, &g.life.visible(g.player.feet), &g.actor, [])
             .jockeys
             .len(),
         1
@@ -367,7 +367,7 @@ fn raid_regression_last_pair_earns_only_the_contributor_a_discount() {
     g.wait(1);
     assert!(
         g.life
-            .horse_view(g.player.feet, &g.life.entities, &g.actor, [])
+            .horse_view(g.player.feet, &g.life.visible(g.player.feet), &g.actor, [])
             .jockeys
             .is_empty()
     );

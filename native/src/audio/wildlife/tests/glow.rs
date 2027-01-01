@@ -14,7 +14,10 @@ fn glide_is_quiet_and_ink_is_a_transition_only_at_a_fresh_hit() {
             }
         }
         assert!(calls > 0);
-        e.fleece = 128 + 99;
+        e.form = Form::GlowSquid {
+            dark_ticks: 99,
+            ink: true,
+        };
         e.health -= 1;
         let v = listen(&mut scene, &e, 189).unwrap();
         assert_eq!(v.sound, Sound::Squirt);
@@ -22,7 +25,10 @@ fn glide_is_quiet_and_ink_is_a_transition_only_at_a_fresh_hit() {
         assert!(listen(&mut scene, &e, 189).is_none());
         assert!(listen(&mut Nearby::default(), &e, 190).is_none());
         for t in 190..198 {
-            e.fleece -= 1;
+            e.form = Form::GlowSquid {
+                dark_ticks: e.dark_ticks() - 1,
+                ink: true,
+            };
             assert!(listen(&mut scene, &e, t).is_none());
         }
         e.health -= 1;
@@ -44,7 +50,10 @@ fn sixteen_block_range_and_no_spurious_ink_on_rejoin_or_teleport() {
         e.at[2] = distance;
         assert!(listen(&mut scene, &e, 0).is_none());
         e.health -= 1;
-        e.fleece = 228;
+        e.form = Form::GlowSquid {
+            dark_ticks: 100,
+            ink: true,
+        };
         let sample = scene.sample(
             std::slice::from_ref(&e),
             1,
@@ -136,7 +145,10 @@ fn dense_squirts_drain_as_finite_one_shots_and_never_leave_a_queue() {
         if tick > 0 && tick <= 192 {
             let target = &mut herd[tick as usize % 32];
             target.health -= 1;
-            target.fleece = 228;
+            target.form = Form::GlowSquid {
+                dark_ticks: 100,
+                ink: true,
+            };
         }
         let observed = if tick <= 192 { herd.as_slice() } else { &[] };
         if let Some((voice, gain)) =

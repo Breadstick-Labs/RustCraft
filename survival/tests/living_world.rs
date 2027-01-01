@@ -144,7 +144,7 @@ fn dyeing_a_sheep_persists_and_shears_drop_the_selected_wool() {
     assert!(player.pack.items.belt[0].is_none());
     let saved = serde_json::to_vec(&life).unwrap();
     let mut life: Life = serde_json::from_slice(&saved).unwrap();
-    assert_eq!(life.entities[0].fleece, 14);
+    assert_eq!(life.entities[0].form.coat(), 14);
     player.pack.items.belt[0] = Some(Stack::one(359));
     for _ in 0..2 {
         life.act(&mut world, &mut player, aim, false, Some(Command::Use));
@@ -161,7 +161,13 @@ fn dyeing_a_sheep_persists_and_shears_drop_the_selected_wool() {
     assert_eq!(wool[0].meta, 14);
     assert!((1..=3).contains(&wool[0].count));
     assert_eq!(player.pack.items.belt[0].unwrap().damage(), 1);
-    assert_eq!(life.entities[0].fleece, 16 | 14);
+    assert_eq!(
+        life.entities[0].form,
+        rustcraft_survival::life::Form::Wool {
+            dye: 14,
+            shorn: true
+        }
+    );
 }
 
 #[test]
