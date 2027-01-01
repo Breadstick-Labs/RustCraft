@@ -139,7 +139,8 @@ def validate_content(cases, items, recipes):
               or 242 <= item <= 246 or item in (249, 250, 254, 385, 386, 403)
               or item in (411, 412, 413, 415, 421, 423, 424) or 523 <= item <= 525
               or 531 <= item <= 539 or 644 <= item <= 671 or 675 <= item <= 705
-              or item in (707, 708) or 720 <= item <= 729 or item >= 4096
+              or item in (707, 708) or 720 <= item <= 775 or 780 <= item <= 796
+              or 800 <= item <= 846 or 2267 <= item <= 2278 or item >= 4096
               or item == 344 and meta != 0
               or item in (236, 237, 238, 620) or (item, meta) == (383, 127)
               or (item, meta) == (383, 125)
@@ -339,7 +340,9 @@ def validate_landings(cases):
     for key, row in cases["sleep_fall"].items():
         expect(row, f"sleep_fall/{key}", asleep=101 if key == "sleep" else 10,
                health=18, deaths=0)
-    heights = {"Stone": 16, "Fence": 24, "SnowLayer": 1, "LilyPad": 1, "Cake": 8,
+    # A player sinks through the top snow layer at every depth.
+    heights = {"Stone": 16, "Fence": 24, "SnowLayer": 0, "SnowLayer2": 2, "SnowLayer8": 14,
+               "LilyPad": 1, "Cake": 8,
                "Chest": 14, "EnchantingTable": 12, "Farmland": 15, "Slab": 8,
                "BedFootNorth": 9, "BedHeadNorth": 9, "SoulSand": 14, "Rail": 0,
                "StonePlate": 0}
@@ -505,6 +508,7 @@ def validate_samples(cases):
     interactions.validate_signs(cases)
     interactions.validate_boards(cases)
     interactions.validate_sign_dyes(cases)
+    interactions.validate_leather(cases)
     interactions.validate_maps(cases)
     interactions.validate_cart_focus(cases)
     interactions.validate_cart_meals(cases)

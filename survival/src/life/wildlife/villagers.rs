@@ -4,6 +4,8 @@
 use super::*;
 use rustcraft_voxel::climate::Biome;
 
+mod gratitude;
+pub(super) use gratitude::Gift;
 mod homes;
 mod watch;
 pub(super) use homes::{bed_site, child};

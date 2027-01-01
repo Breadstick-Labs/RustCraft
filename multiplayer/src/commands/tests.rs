@@ -264,7 +264,7 @@ fn offline_cheats_recheck_the_world_switch_before_mutating() {
 }
 
 #[test]
-fn the_rabbit_summon_and_its_completions_need_an_in_world_editor() {
+fn summon_commands_and_their_completions_need_an_in_world_editor() {
     for role in [
         Role::CreativeOwner,
         Role::Operator,
@@ -278,14 +278,32 @@ fn the_rabbit_summon_and_its_completions_need_an_in_world_editor() {
     ] {
         let allowed = matches!(role, Role::CreativeOwner | Role::Operator);
         assert_eq!(
+            parse("logic summon mannequin waving", role).is_ok(),
+            allowed,
+            "{role:?}"
+        );
+        assert_eq!(
             parse("logic summon rabbit killer", role).is_ok(),
             allowed,
             "{role:?}"
         );
+        for kind in ["giant", "illusioner"] {
+            assert_eq!(
+                parse(&format!("logic summon {kind}"), role).is_ok(),
+                allowed
+            );
+            assert!(parse(&format!("logic summon {kind} young"), role).is_err());
+        }
         for (text, word) in [
+            ("/logic c", "cart"),
+            ("/logic cart ", "night"),
             ("/logic s", "summon"),
             ("/logic summon ", "rabbit"),
+            ("/logic summon ", "giant"),
+            ("/logic summon ", "illusioner"),
             ("/logic summon rabbit ", "killer"),
+            ("/logic summon ", "mannequin"),
+            ("/logic summon mannequin ", "waving"),
         ] {
             let choices = suggest(text, text.len(), role, &[]).choices;
             assert_eq!(
@@ -295,4 +313,34 @@ fn the_rabbit_summon_and_its_completions_need_an_in_world_editor() {
             );
         }
     }
+}
+
+#[test]
+fn operators_can_grant_only_registered_single_book_ranks() -> Result<()> {
+    use rustcraft_survival::{Inventory, Stack, creative};
+    assert_eq!(gift("403")?, Stack::one(403));
+    assert_eq!(gift("enchanted_book")?, Stack::one(403));
+    let mut checked = 0;
+    for (slot, stack, _) in creative::search("enchanted book") {
+        let key = creative::key(slot.into()).unwrap();
+        assert_eq!(gift(key)?, stack);
+        let grant = Stack { count: 2, ..stack };
+        let mut items = Inventory::default();
+        assert!(grant.grantable());
+        assert!(!grant.valid_for_transfer());
+        assert!(items.insert_bulk(grant).is_none());
+        assert_eq!(&items.belt[..2], &[Some(stack); 2]);
+        checked += 1;
+    }
+    assert_eq!(checked, 81);
+    for key in [
+        "403:1",
+        "enchanted_book_lure_4",
+        "enchanted_book_unbreaking_0",
+        "enchanted_book_1025",
+        "enchanted_book_",
+    ] {
+        assert!(gift(key).is_err());
+    }
+    Ok(())
 }

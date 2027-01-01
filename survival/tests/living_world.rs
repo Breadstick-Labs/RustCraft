@@ -213,7 +213,22 @@ fn the_same_stronghold_has_the_same_loot_and_breaking_an_unopened_chest_spills_i
         Some(Command::Use),
     );
     let loot: Vec<_> = life.chest_view(p).unwrap().into_iter().flatten().collect();
-    assert!((2..=5).contains(&loot.len()));
+    // Seed 91 rolls four ordinary stacks, an Eye template and two
+    // independently enchanted books in the first stronghold library.
+    assert_eq!(loot.len(), 7);
+    assert_eq!(loot[0], Stack::one(747));
+    for book in &loot[1..3] {
+        assert_eq!((book.id, book.count), (403, 1));
+        assert!(book.valid() && book.meta != 0);
+    }
+    assert_ne!(loot[1], loot[2]);
+    assert_eq!(
+        loot[3..]
+            .iter()
+            .map(|s| (s.id, s.count))
+            .collect::<Vec<_>>(),
+        [(368, 1), (265, 2), (265, 5), (340, 2)]
+    );
     let mut other = Life::default();
     other.change(&mut World::new(seed), p, Block::Air);
     let drops: Vec<_> = other

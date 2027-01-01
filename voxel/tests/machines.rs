@@ -1,3 +1,8 @@
+#[path = "machines/receivers.rs"]
+mod receivers;
+#[path = "machines/repeaters.rs"]
+mod repeaters;
+
 use rustcraft_voxel::{
     Block, World,
     machines::{Cell, Effect, Machines},
@@ -242,4 +247,292 @@ fn edge_power_checks_generated_support_only_when_driven_and_respects_edits() {
             assert!(w.loaded(edge).is_none(), "{driver:?} through {support:?}");
         }
     }
+}
+
+#[test]
+fn doors_gates_and_trapdoors_follow_live_dust_arms_at_the_lower_cell() {
+    use Block::*;
+    let lever = [14, 119, 8];
+    let wire = [15, 119, 8];
+    let branch = [15, 119, 7];
+    let load = [16, 119, 8];
+    for entry in [
+        WoodDoor,
+        IronDoor,
+        CopperDoor,
+        FenceGate,
+        Trapdoor,
+        CopperTrapdoor,
+    ] {
+        let (mut w, mut m) = (World::new(814), Machines::default());
+        for [x, y, z] in [lever, wire, branch, load] {
+            place(&mut w, &mut m, [x, y - 1, z], Stone);
+        }
+        place(&mut w, &mut m, load, entry);
+        place(&mut w, &mut m, lever, Lever);
+        place(&mut w, &mut m, wire, RedstoneWire);
+        assert!(m.interact(&mut w, lever, 0));
+        for (tick, arm) in [(0, RedstoneWire), (1, Air), (2, RedstoneWire)] {
+            place(&mut w, &mut m, branch, arm);
+            m.tick(&mut w, tick);
+            let open = arm == Air;
+            assert_eq!(m.signal(wire), 15);
+            let b = w.loaded_block(load).unwrap();
+            assert_eq!(
+                b.is_open_door() || b.is_open_trapdoor() || b.is_open_gate(),
+                open,
+                "{entry:?} tick {tick}"
+            );
+            if let Some((top, expected)) = b.door_partner(load) {
+                assert_eq!(w.loaded_block(top), Some(expected));
+            }
+        }
+    }
+}
+
+#[test]
+fn dust_does_not_power_new_devices_directly_above_it() {
+    use Block::*;
+    let lever = [14, 119, 8];
+    let wire = [15, 119, 8];
+    let load = [15, 120, 8];
+    for entry in [
+        Trapdoor,
+        CopperTrapdoor,
+        IronTrapdoor,
+        NoteBlock,
+        Dispenser,
+        Piston,
+        StickyPiston,
+    ] {
+        let (mut w, mut m) = (World::new(814), Machines::default());
+        for [x, y, z] in [lever, wire] {
+            place(&mut w, &mut m, [x, y - 1, z], Stone);
+        }
+        place(&mut w, &mut m, lever, Lever);
+        place(&mut w, &mut m, wire, RedstoneWire);
+        place(&mut w, &mut m, load, entry);
+        let before = w.loaded_block(load);
+        for tick in 0..=1 {
+            assert!(m.interact(&mut w, lever, tick));
+            m.tick(&mut w, tick);
+            assert_eq!(m.signal(wire), if tick == 0 { 15 } else { 0 });
+            assert_eq!(m.adjacent(&mut w, load), 0, "{entry:?}");
+            assert_eq!(m.signal(load), 0, "{entry:?}");
+            assert_eq!(w.loaded_block(load), before);
+        }
+    }
+}
+
+#[test]
+fn bell_rings_only_when_live_dust_turns_toward_it() {
+    use Block::*;
+    use rustcraft_voxel::BellMount::Floor;
+    let (mut w, mut m) = (World::new(814), Machines::default());
+    let wire = [15, 119, 8];
+    let north = [15, 119, 7];
+    let south = [15, 119, 9];
+    let bell = [16, 119, 8];
+    for [x, y, z] in [wire, north, south, bell] {
+        place(&mut w, &mut m, [x, y - 1, z], Stone);
+    }
+    place(&mut w, &mut m, bell, Bell);
+    for p in [wire, north, south] {
+        place(&mut w, &mut m, p, RedstoneWire);
+    }
+    // Power from above keeps the wire at 15 while its horizontal arms change.
+    place(&mut w, &mut m, [15, 120, 8], RedstoneBlock);
+    for (tick, edit, powered, ring) in [
+        (0, None, false, false),
+        (1, Some((north, Air)), false, false),
+        (2, Some((south, Air)), true, true),
+        (3, None, true, false),
+        (4, Some((north, RedstoneWire)), false, false),
+        (5, Some((north, Air)), true, true),
+    ] {
+        if let Some((p, block)) = edit {
+            place(&mut w, &mut m, p, block);
+        }
+        m.tick(&mut w, tick);
+        assert_eq!(m.signal(wire), 15);
+        assert_eq!(
+            w.loaded_block(bell),
+            Some(Block::bell(0, Floor, powered)),
+            "tick {tick}"
+        );
+        if ring {
+            assert_eq!(m.take_effects(), [Effect::Ring { at: bell }]);
+        } else {
+            assert!(m.take_effects().is_empty(), "tick {tick}");
+        }
+    }
+}
+
+#[test]
+fn only_dust_pointing_at_the_track_drives_rails_and_turns_junctions() {
+    use Block::*;
+    let wire = [15, 119, 8];
+    let track = [16, 119, 8];
+    let branch = [15, 119, 7];
+    for (off, on) in [
+        (PoweredRailEastWest, ActivePoweredRailEastWest),
+        (ActivatorRailEastWest, ActiveActivatorRailEastWest),
+        (RailSouthEast, RailNorthEast),
+        // An unshaped legacy T samples power on cart entry and keeps its old ID.
+        (Rail, Rail),
+    ] {
+        let (mut w, mut m) = (World::new(813), Machines::default());
+        for [x, y, z] in [wire, track, branch] {
+            place(&mut w, &mut m, [x, y - 1, z], Stone);
+        }
+        if off.launch_id() == 66 {
+            for (x, z, arm) in [
+                (16, 7, RailNorthSouth),
+                (16, 9, RailNorthSouth),
+                (17, 8, RailEastWest),
+            ] {
+                place(&mut w, &mut m, [x, 118, z], Stone);
+                place(&mut w, &mut m, [x, 119, z], arm);
+            }
+        }
+        place(&mut w, &mut m, track, off);
+        place(&mut w, &mut m, wire, RedstoneWire);
+        place(&mut w, &mut m, [15, 120, 8], RedstoneBlock);
+        for tick in 0..6 {
+            let connected = tick % 3 == 1;
+            if tick == 3 {
+                place(&mut w, &mut m, branch, Stone);
+            }
+            place(
+                &mut w,
+                &mut m,
+                if tick >= 3 { [15, 120, 7] } else { branch },
+                if connected { Air } else { RedstoneWire },
+            );
+            m.tick(&mut w, tick);
+            assert_eq!(m.signal(wire), 15);
+            assert_eq!(
+                m.adjacent(&mut w, track),
+                if connected { 15 } else { 0 },
+                "{off:?} at {tick}"
+            );
+            assert_eq!(
+                w.loaded_block(track),
+                Some(if connected { on } else { off }),
+                "{off:?} at {tick}"
+            );
+        }
+    }
+}
+
+#[test]
+fn isolated_dust_toggles_lateral_output_without_changing_strength_or_support_power() {
+    use Block::*;
+    let (mut w, mut m) = (World::new(811), Machines::default());
+    let wire = [8, 119, 8];
+    let upper = [8, 120, 8];
+    let lower = [8, 118, 8];
+    let east = [9, 119, 8];
+    for (p, b) in [
+        (lower, RedstoneLamp),
+        (wire, RedstoneWire),
+        (east, RedstoneLamp),
+        (upper, RedstoneBlock),
+    ] {
+        place(&mut w, &mut m, p, b);
+    }
+    m.tick(&mut w, 0);
+    assert_eq!(w.loaded_block(wire), Some(LitWire));
+    assert_eq!(w.loaded_block(east), Some(LitRedstoneLamp));
+    assert!(m.interact(&mut w, wire, 1));
+    assert_eq!(w.loaded_block(wire), Some(LitRedstoneDot));
+    assert_eq!(m.signal(wire), 15);
+    for t in 1..=5 {
+        m.tick(&mut w, t);
+    }
+    assert_eq!(w.loaded_block(east), Some(RedstoneLamp));
+    assert_eq!(w.loaded_block(lower), Some(LitRedstoneLamp));
+    place(&mut w, &mut m, upper, Air);
+    m.tick(&mut w, 6);
+    assert_eq!(w.loaded_block(wire), Some(RedstoneDot));
+    assert_eq!(m.signal(wire), 0);
+    place(&mut w, &mut m, upper, RedstoneBlock);
+    m.tick(&mut w, 7);
+    assert_eq!(w.loaded_block(wire), Some(LitRedstoneDot));
+    assert!(m.interact(&mut w, wire, 8));
+    m.tick(&mut w, 8);
+    assert_eq!(w.loaded_block(wire), Some(LitWire));
+    assert_eq!(w.loaded_block(east), Some(LitRedstoneLamp));
+}
+
+#[test]
+fn dust_toggle_checks_loaded_seam_and_rejoins_flat_and_climbing_runs() {
+    use Block::*;
+    for dy in [-1, 0, 1] {
+        let (mut w, mut m) = (World::new(812), Machines::default());
+        let wire = [15, 119, 8];
+        let neighbor = [16, 119 + dy, 8];
+        place(&mut w, &mut m, [15, 118, 8], Stone);
+        place(&mut w, &mut m, wire, RedstoneWire);
+        m.tick(&mut w, 0);
+        assert_eq!(w.loaded_block(neighbor), None);
+        assert!(m.interact(&mut w, wire, 1));
+        m.tick(&mut w, 1);
+        assert_eq!(w.loaded_block(wire), Some(RedstoneDot));
+        assert_eq!(w.loaded_block(neighbor), None);
+        place(&mut w, &mut m, [16, 118 + dy, 8], Stone);
+        place(&mut w, &mut m, neighbor, RedstoneWire);
+        m.tick(&mut w, 2);
+        assert_eq!(w.loaded_block(wire), Some(RedstoneWire));
+        assert!(!m.interact(&mut w, wire, 3));
+        assert!(!m.interact(&mut w, neighbor, 3));
+        place(&mut w, &mut m, neighbor, Air);
+        m.tick(&mut w, 4);
+        assert_eq!(w.loaded_block(wire), Some(RedstoneWire));
+        assert!(m.interact(&mut w, wire, 5));
+    }
+}
+
+#[test]
+fn dot_reconnects_to_an_aligned_component_and_rejects_missing_risers() {
+    use Block::*;
+    let (mut w, mut m) = (World::new(813), Machines::default());
+    let wire = [8, 119, 8];
+    let east = [9, 119, 8];
+    place(&mut w, &mut m, [8, 118, 8], Stone);
+    place(&mut w, &mut m, wire, RedstoneWire);
+    // A high strand across a gap does not join. Nor does a repeater
+    // facing across the wire. Turning it inline restores the arm.
+    w.set(9, 120, 8, RedstoneWire);
+    assert!(m.interact(&mut w, wire, 0));
+    w.set(9, 120, 8, Air);
+    w.set(9, 119, 8, Repeater);
+    m.edit(&mut w, east, [0., 0., 1.], [0, -1, 0]);
+    m.tick(&mut w, 1);
+    assert_eq!(w.loaded_block(wire), Some(RedstoneDot));
+    m.edit(&mut w, east, [1., 0., 0.], [0, -1, 0]);
+    m.tick(&mut w, 2);
+    assert_eq!(w.loaded_block(wire), Some(RedstoneWire));
+    assert!(!m.interact(&mut w, wire, 3));
+}
+
+#[test]
+fn steady_connection_reads_saved_dust_without_reloading_the_other_column() {
+    use Block::*;
+    let (mut w, mut m) = (World::new(815), Machines::default());
+    let wire = [15, 119, 8];
+    let neighbor = [16, 119, 8];
+    for x in [15, 16] {
+        place(&mut w, &mut m, [x, 118, 8], Stone);
+        place(&mut w, &mut m, [x, 119, 8], RedstoneWire);
+    }
+    m.tick(&mut w, 0);
+    w.unload(rustcraft_voxel::ChunkPos::at(16, 8));
+    assert_eq!(w.edited_block(neighbor), Some(RedstoneWire));
+    assert!(!m.interact(&mut w, wire, 1));
+    // An ordinary change wakes both sides of the circuit.
+    place(&mut w, &mut m, [14, 119, 8], Stone);
+    m.tick(&mut w, 1);
+    assert_eq!(w.loaded_block(neighbor), None);
+    assert_eq!(w.loaded_block(wire), Some(RedstoneWire));
 }

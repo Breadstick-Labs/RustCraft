@@ -10,6 +10,8 @@ mod bottles;
 mod copper;
 mod eggs;
 mod elixirs;
+mod furniture;
+mod travel;
 pub(crate) use elixirs::{pigment, solution};
 mod channel;
 mod chorus;
@@ -19,19 +21,25 @@ mod game_meals;
 mod gear;
 mod harvest;
 mod hopper;
+mod inlays;
+pub(crate) use inlays::engraving;
 mod inscriptions;
 mod keepsakes;
 mod lush;
 mod materials;
 mod ocean;
+mod operator;
 mod powders;
 mod prism;
 mod relic;
+mod shields;
+pub(crate) use shields::painted_shield;
 mod resources;
 mod scrap;
 mod scutes;
+mod stencils;
 
-const COPPER_HOE: Rgb = [226, 120, 67];
+const COPPER_TOOL: Rgb = [226, 120, 67];
 const NETHERITE: Rgb = [88, 78, 94];
 
 pub(super) fn origin(s: Stack) -> [u32; 2] {
@@ -56,8 +64,14 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         383 => eggs::tile(s.meta),
         2256..=2266 => 192 + u32::from(s.id - 2256),
         2267..=2269 => 682 + u32::from(s.id - 2267),
+        2270..=2278 => 1089 + u32::from(s.id - 2270),
+        817..=819 => 1098 + u32::from(s.id - 817),
+        820..=835 => 1101 + u32::from(s.id - 820),
+        838..=841 => 1117 + u32::from(s.id - 838),
+        800..=815 => 1152 + u32::from(s.id - 800),
         263 if s.is_variant("charcoal") => 203,
         386 => 973,
+        842..=846 => 1121 + u32::from(s.id - 842),
         403 => 1009,
         388 => 247, // No extended duration for instant splash damage.
         405 => 207, // Unused bottle index 19, including potion aliases.
@@ -133,6 +147,11 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         724 => 527,
         725..=728 => 685 + u32::from(s.id - 725),
         729 => 689,
+        730..=775 => 1024 + u32::from(s.id - 730),
+        780..=796 => 1072 + u32::from(s.id - 780),
+        816 => 1151,
+        836 => 1132,
+        837 => 1133,
         421 => 1023,
         256..=382 => u32::from(s.id - 256),
         _ => 255,
@@ -191,6 +210,17 @@ pub(super) fn sheet() -> &'static image::RgbaImage {
         }
         sheet
     })
+}
+
+pub(super) fn painted_star(stack: Stack) -> Option<image::RgbaImage> {
+    let rustcraft_survival::Components::FireworkStar(burst) = stack.components()? else {
+        return None;
+    };
+    let mut sprite = Sprite::default();
+    travel::star(&mut sprite, burst);
+    let mut image = image::RgbaImage::new(16, 16);
+    paint(&mut image, [0, 0], &sprite, false);
+    Some(image)
 }
 
 pub(crate) fn dyed_tack(stack: Stack) -> Option<image::RgbaImage> {
@@ -334,16 +364,16 @@ fn tool(id: u16) -> Option<(Tool, Rgb)> {
         268..=271 | 290 => WOOD,
         272..=275 | 291 => [138, 148, 143],
         663..=667 => NETHERITE,
-        722 => COPPER_HOE,
+        722 | 761..=764 => COPPER_TOOL,
         276..=279 | 293 => DIAMOND,
         283..=286 | 294 => GOLD,
         _ => STEEL,
     };
     let shape = match id {
-        256 | 269 | 273 | 277 | 284 | 665 => Shovel,
-        257 | 270 | 274 | 278 | 285 | 664 => Pick,
-        258 | 271 | 275 | 279 | 286 | 666 => Axe,
-        267 | 268 | 272 | 276 | 283 | 663 => Sword,
+        256 | 269 | 273 | 277 | 284 | 665 | 763 => Shovel,
+        257 | 270 | 274 | 278 | 285 | 664 | 762 => Pick,
+        258 | 271 | 275 | 279 | 286 | 666 | 764 => Axe,
+        267 | 268 | 272 | 276 | 283 | 663 | 761 => Sword,
         290..=294 | 667 | 722 => Hoe,
         _ => return None,
     };
@@ -359,7 +389,7 @@ fn draw_tool(c: &mut Sprite, t: Tool, rgb: Rgb) {
     );
     // Cool reflected edges on metal and gems, a broad matte highlight on stone.
     let [deep, low, lit, bright] = match rgb {
-        COPPER_HOE => [
+        COPPER_TOOL => [
             [117, 50, 34],
             [159, 69, 42],
             [253, 165, 90],
@@ -518,13 +548,20 @@ fn draw(c: &mut Sprite, s: Stack) {
         4278 | 4279 | 4281 | 4282 => ocean::draw(c, id),
         689..=691 => channel::draw(c, id),
         675..=678 => relic::draw(c, id),
-        679..=682 | 693..=699 => archaeology::draw(c, id),
+        679..=682 | 693..=699 | 730..=743 => archaeology::draw(c, id),
         190 | 195..=201 => lush::draw(c, id),
         259 => gear::striker(c),
         385 => materials::fire_charge(c),
         723 => materials::wind_charge(c),
         724 => materials::end_crystal(c),
         729 => materials::tide(c),
+        744..=760 => inlays::template(c, id),
+        765..=774 => stencils::draw(c, id),
+        775 => materials::lapis(c),
+        780..=796 => travel::bundle(c, id),
+        816 => materials::armor_stand(c),
+        836 => operator::command_cart(c),
+        837 => operator::debug_stick(c),
         260 | 322 => food::apple(c, id == 322),
         411..=413 | 415 | 423 | 424 | 701 | 720 => game_meals::draw(c, id),
         261 => gear::bow(c),
@@ -806,6 +843,8 @@ fn draw(c: &mut Sprite, s: Stack) {
         340 => keepsakes::book(c),
         403 => keepsakes::frost_book(c),
         386 => keepsakes::manuscript(c),
+        845 => keepsakes::sealed(c),
+        846 => keepsakes::knowledge(c),
         344 => materials::egg(c, s.meta),
         345 => keepsakes::compass(c),
         692 => keepsakes::lodestone_compass(c),
@@ -906,7 +945,18 @@ fn draw(c: &mut Sprite, s: Stack) {
         420 => materials::lead(c),
         421 => keepsakes::name_tag(c),
         602 => aquatic::glow_ink(c),
-        2256..=2269 => keepsakes::disc(c, id),
+        2256..=2278 => keepsakes::disc(c, id),
+        817 => travel::fragment(c),
+        818 => travel::echo(c),
+        819 => travel::recovery(c),
+        800..=815 => furniture::cushion(c, id),
+        838..=839 => furniture::frame(c, id == 839),
+        840 => travel::spyglass(c),
+        841 => travel::experience(c),
+        842 => travel::wings(c),
+        843 => travel::star(c, Default::default()),
+        844 => travel::rocket(c),
+        820..=835 => travel::map(c, id),
         _ => {}
     }
 }
@@ -1063,10 +1113,39 @@ fn unrelated_items_do_not_share_a_cutout() {
 // Draw a stepped wave inside the existing silhouette. Do not tint the
 // background or allocate separate atlas entries for every inlay.
 pub(super) fn trimmed_armor(stack: Stack) -> Option<image::RgbaImage> {
-    let trim = stack.trim()?;
-    let [ox, oy] = origin(stack);
-    let mut image = image::imageops::crop_imm(sheet(), ox, oy, 16, 16).to_image();
+    let mut image = if let Some(dye) = stack.leather_tint() {
+        let mut sprite = Sprite::default();
+        gear::draw_armor(&mut sprite, stack.id, Some(dye));
+        let mut image = image::RgbaImage::new(16, 16);
+        paint(&mut image, [0, 0], &sprite, false);
+        image
+    } else {
+        stack.trim()?;
+        let [ox, oy] = origin(stack);
+        image::imageops::crop_imm(sheet(), ox, oy, 16, 16).to_image()
+    };
+    let Some(trim) = stack.trim() else {
+        return Some(image);
+    };
     let [_, r, g, b] = trim.color().to_be_bytes();
+    if trim.template() != rustcraft_survival::trim::TIDE {
+        let patches: &[(u32, u32)] = match stack.armor_slot()? {
+            0 | 2 => &[(5, 3)],
+            1 => &[(5, 6)],
+            _ => &[(2, 8), (9, 8)],
+        };
+        for &(left, top) in patches {
+            for (y, row) in engraving(trim.template()).iter().enumerate() {
+                for (x, &ink) in row.iter().enumerate() {
+                    let pixel = &mut image[(left + x as u32, top + y as u32)];
+                    if ink == b'#' && pixel[3] > 0 {
+                        *pixel = image::Rgba([r, g, b, 255]);
+                    }
+                }
+            }
+        }
+        return Some(image);
+    }
     let base = [6, 7, 5, 8][usize::from(stack.armor_slot()?)];
     for x in 2..14 {
         let y = base + [2, 1, 0, 0, 1, 2][x as usize % 6];
@@ -1112,5 +1191,23 @@ fn tide_icons_keep_the_armor_silhouette_in_each_slot() {
             }
             assert!(changed >= 3, "{id} + {material}: {changed}");
         }
+    }
+}
+
+#[test]
+fn copper_blades_match_the_hoe_and_keep_each_tools_silhouette() {
+    let atlas = sheet();
+    let shape = |id| {
+        let [x, y] = origin(Stack::one(id));
+        (0..256)
+            .map(|i| atlas[(x + i % 16, y + i / 16)][3])
+            .collect::<Vec<_>>()
+    };
+    let mut seen = std::collections::HashSet::new();
+    seen.insert(shape(722));
+    for (id, steel) in [(761, 267), (762, 257), (763, 256), (764, 258)] {
+        assert!(seen.insert(shape(id)));
+        assert_eq!(shape(id), shape(steel));
+        assert_eq!(tool(id).unwrap().1, tool(722).unwrap().1);
     }
 }

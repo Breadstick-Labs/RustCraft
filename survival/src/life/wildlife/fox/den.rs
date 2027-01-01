@@ -81,10 +81,15 @@ impl Brain {
         s: &Senses,
         difficulty: Difficulty,
     ) -> Plan {
+        if difficulty == Difficulty::Peaceful {
+            // Neither flight nor a den alert targets a player on Peaceful.
+            // Keep predators, food, leads and damage alarms in effect.
+            self.fox_guard = None;
+            return self.farm_animal(w, &Senses { players: &[], ..*s });
+        }
         if let Some(d) = self.fox_guard.take() {
             let range = f32::from(s.me.kind.species().follow_range);
-            if difficulty != Difficulty::Peaceful
-                && (1..=100).contains(&d.until.saturating_sub(s.now))
+            if (1..=100).contains(&d.until.saturating_sub(s.now))
                 && let Some(trusted) = s.trusted
                 && trusted.contains(&d.feeder)
                 && s.player(d.feeder).is_some_and(|p| {
@@ -142,11 +147,13 @@ impl Brain {
             return None;
         }
         // A wall blocks a chase, but does not hush the visitor behind it.
-        let nearby = |p: Point| (me.at[1] - p[1]).abs() <= 6.;
-        if s.closest_player(12., |p| nearby(p.feet) && stranger(s, p))
-            .is_some()
-            || s.closest(12., |m| {
-                nearby(m.at) && m.kind != Creature::Fox && m.owner.is_none()
+        if s.players.iter().any(|p| {
+            p.feet[1] < me.at[1] + me.height() + 6.
+                && p.feet[1] + p.height > me.at[1] - 6.
+                && wary_of(s, p, 12.)
+        }) || s
+            .closest(12., |m| {
+                (me.at[1] - m.at[1]).abs() <= 6. && m.kind != Creature::Fox && m.owner.is_none()
             })
             .is_some()
         {
@@ -218,18 +225,22 @@ impl Brain {
 }
 
 pub(in crate::life::wildlife) fn stranger(s: &Senses, p: &Observer) -> bool {
-    p.vulnerable
+    wary_of(s, p, 16.)
+}
+
+fn wary_of(s: &Senses, p: &Observer, range: f32) -> bool {
+    p.active
+        && p.vulnerable
         && !p.quiet
         && p.sleep.is_none()
         && !p.position_only
         && !s.trusted.is_some_and(|owners| owners.contains(&p.owner))
+        && dist(s.me.at, p.feet) <= attention::detection_range(s.me, p, range).powi(2)
 }
 
 // Sky level 15 requires an unobstructed shaft. Local torches must not
 // wake a fox or illuminate a site beyond the stream boundary.
 fn shade(w: &mut World, at: Point) -> bool {
     let p = cell(at);
-    w.loaded_cell(p).is_some()
-        && crate::environment::upper_blocks(w, p)
-            .any(|(_, b)| rustcraft_voxel::lighting::opacity(b) > 0)
+    w.loaded_cell(p).is_some() && !crate::environment::receives_direct_sky(w, p, false)
 }

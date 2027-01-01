@@ -55,13 +55,21 @@ pub(crate) fn resolve(id: u16, meta: u16) -> crate::Stack {
     }
 }
 
+/// Resolve a stable palette key to its public slot and complete stack.
+/// Reserved entries and nonselectable variants have no selection.
+pub fn selection(key: &str) -> Option<(u16, crate::Stack)> {
+    let slot = KEYS.iter().position(|&name| name == key)?;
+    Some((slot as u16, stack(slot)?))
+}
+
 /// Match the display name, key or numeric ID, keeping the original palette index.
 pub fn search(query: &str) -> impl Iterator<Item = (u16, crate::Stack, String)> {
     let query = query.trim().to_lowercase();
+    let exact = selection(&query).map(|(slot, _)| usize::from(slot));
     (0..PALETTE.len()).filter_map(move |i| {
         let stack = stack(i)?;
         let label = crate::labels::variant_name(stack);
-        (label.to_lowercase().contains(&query) || KEYS[i] == query || stack.id.to_string() == query)
+        (label.to_lowercase().contains(&query) || exact == Some(i) || stack.id.to_string() == query)
             .then_some((i as u16, stack, label))
     })
 }
@@ -70,6 +78,33 @@ pub fn search(query: &str) -> impl Iterator<Item = (u16, crate::Stack, String)> 
 pub fn key(index: usize) -> Option<&'static str> {
     stack(index)?;
     KEYS.get(index).copied()
+}
+
+/// Public selectors can appear in display hands and bundle previews. Spawn
+/// eggs use their species code even when only commands can issue the egg.
+pub(crate) fn valid_icon(id: u16, variant: u16) -> bool {
+    if id == 383 {
+        crate::eggs::valid(variant.into())
+    } else {
+        variant == 0 || variant_key(id, variant.into()).is_some()
+    }
+}
+
+/// Reduce a visible item to its public selector. Contents, wear, ownership
+/// and unregistered private component values stay on the host.
+pub(crate) fn icon(item: crate::Stack) -> (u16, u16) {
+    let item = item.public_cargo();
+    if item.id == 383 {
+        return (item.id, u16::try_from(item.meta).expect("validated egg ID"));
+    }
+    let variants = VARIANTS;
+    item.variant_key()
+        .and_then(|key| {
+            variants
+                .binary_search_by_key(&key.as_str(), |&(name, _)| name)
+                .ok()
+        })
+        .map_or((item.id, 0), |index| variants[index].1)
 }
 
 include!(concat!(env!("OUT_DIR"), "/creative.rs"));
@@ -103,6 +138,28 @@ mod tests {
             assert_eq!(Stack::dye(color).unwrap().dye_color(), Some(color));
         }
         assert_eq!(Stack::dye(16), None);
+    }
+
+    #[test]
+    fn charcoal_has_its_own_selection_and_keeps_the_smelting_variant() {
+        let coal = stack(120).unwrap();
+        assert_eq!((key(120), coal.id, coal.meta), (Some("coal"), 263, 0));
+        let mut found = search("charcoal");
+        let (slot, charcoal, name) = found.next().unwrap();
+        assert!(found.next().is_none());
+        assert_eq!(name, "Charcoal");
+        assert_eq!(key(usize::from(slot)), Some("charcoal"));
+        assert_eq!((charcoal.id, charcoal.meta, charcoal.count), (263, 1, 64));
+        assert_eq!(charcoal.fuel_ticks(), 1600);
+        assert!(!charcoal.matches(coal));
+        let smelted = crate::Furnace::result_for(Stack::one(17)).unwrap();
+        assert!(smelted.matches(charcoal));
+        let mut grid = crate::CraftGrid {
+            slots: [Some(charcoal); 9],
+        };
+        assert!(grid.result(true).is_none());
+        grid.slots.fill(Some(coal));
+        assert_eq!(grid.result(true), Some(Stack::one(4096)));
     }
 
     #[test]
@@ -149,6 +206,7 @@ mod tests {
                 assert_eq!(slot.parse::<usize>().unwrap(), index);
                 assert_eq!(Stack { count: 1, ..value }, one);
                 assert_eq!(key(index), Some(symbol));
+                assert_eq!(selection(symbol), Some((index as u16, value)));
                 index += 1;
             }
             if !label.is_empty() {

@@ -277,3 +277,92 @@ fn record_notes_in_range_do_not_depend_on_a_second_listener() {
         assert_eq!(Note::audible(&l.notes, 5, farther).count(), 1);
     }
 }
+
+#[test]
+fn placing_a_head_changes_the_next_call_but_keeps_the_tuned_pitch() {
+    use rustcraft_voxel::machines::HeadSound;
+    let mut w = World::new(33);
+    let mut l = setup(&mut w, Block::Clay, Block::Air);
+    let mut a = Explorer::default();
+    l.act(&mut w, &mut a, HIT, false, Some(Command::Use));
+    assert_eq!(l.notes.last().unwrap().instrument, Instrument::Flute);
+    let top = [15, 117, 0];
+    let place = Aim {
+        hit: Some((P, top)),
+        can_place: true,
+        ..HIT
+    };
+    a.pack.items.belt[HIT.slot] = Some(Stack::one(4326));
+    l.act(&mut w, &mut a, place, false, Some(Command::Use));
+    assert_eq!(at(&mut w, top).head().unwrap().base, Block::ZombieHead);
+    assert!(a.pack.items.belt[HIT.slot].is_none());
+    assert_eq!(l.machines.note_pitch(P), 1);
+    assert_eq!(l.notes.len(), 1);
+    let mut l = reload(&l);
+    l.act(&mut w, &mut a, HIT, false, Some(Command::Use));
+    assert_eq!(l.machines.note_pitch(P), 2);
+    assert_eq!(
+        l.notes[0].instrument,
+        Instrument::Imitate(HeadSound::Zombie)
+    );
+    w.set(15, 117, 0, Block::Air);
+    l.play_note(&mut w, P, l.machines.note_pitch(P));
+    assert_eq!(l.notes[1].instrument, Instrument::Flute);
+    assert_eq!(l.notes[1].pitch, 2);
+}
+
+#[test]
+fn crouching_uses_either_building_hand_against_a_note_without_retuning_it() {
+    let top = [15, 117, 0];
+    let side = [15, 116, 1];
+    for (offhand, stack, target, expected) in [
+        (false, Stack::one(1), top, Block::Stone),
+        (false, Stack::one(1), side, Block::Stone),
+        (true, Stack::one(4326), top, Block::ZombieHead),
+        (true, Stack::one(1), side, Block::Stone),
+    ] {
+        let mut w = World::new(33);
+        let mut l = setup(&mut w, Block::Clay, Block::Air);
+        let mut a = Explorer::default();
+        let mut view = rustcraft_voxel::player::Player::new(w.seed());
+        view.feet = HIT.feet;
+        view.sneaking = true;
+        // Empty hands still tune while sneaking.
+        l.act_from(&mut w, &mut a, HIT, false, Some(Command::Use), Some(&view));
+        assert_eq!(l.machines.note_pitch(P), 1);
+        a.pack.items.belt[HIT.slot] = (!offhand).then_some(stack);
+        a.gear.offhand = offhand.then_some(stack);
+        let aim = Aim {
+            hit: Some((P, target)),
+            can_place: true,
+            ..HIT
+        };
+        let out = l.act_from(&mut w, &mut a, aim, false, Some(Command::Use), Some(&view));
+        assert_eq!(out.changed, Some(target));
+        assert_eq!(a.interaction.hand == crate::life::Hand::Off, offhand);
+        assert!(a.pack.items.belt[HIT.slot].is_none());
+        assert!(a.gear.offhand.is_none());
+        assert_eq!(l.machines.note_pitch(P), 1);
+        assert_eq!(l.notes.len(), 1);
+        let placed = at(&mut w, target);
+        assert_eq!(placed.head().map_or(placed, |h| h.base), expected);
+    }
+}
+
+#[test]
+fn a_normal_side_press_with_a_head_still_tunes_the_note() {
+    let mut w = World::new(33);
+    let mut l = setup(&mut w, Block::Clay, Block::Air);
+    let mut a = Explorer::default();
+    let stack = Stack::one(4326);
+    a.pack.items.belt[HIT.slot] = Some(stack);
+    let side = Aim {
+        can_place: true,
+        ..HIT
+    };
+    let out = l.act(&mut w, &mut a, side, false, Some(Command::Use));
+    assert_eq!(out.changed, None);
+    assert_eq!(l.machines.note_pitch(P), 1);
+    assert_eq!(l.notes.last().unwrap().instrument, Instrument::Flute);
+    assert_eq!(a.pack.items.belt[HIT.slot], Some(stack));
+}

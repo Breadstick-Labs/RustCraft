@@ -137,7 +137,12 @@ impl Build {
                 place(0, 0, 0, Block::RedstoneWire, east);
                 place(1, 0, 0, Block::Repeater, east);
                 place(2, 0, 0, Block::RedstoneWire, east);
-                if !farm {
+                if farm {
+                    // Step up beside the crop so the piston still pushes
+                    // the same fruit without drawing power from dust below.
+                    place(2, -1, 0, Block::Stone, east);
+                    place(2, -1, 1, Block::RedstoneWire, east);
+                } else {
                     place(2, 1, 0, Block::Repeater, [0., 0., 1.]);
                     place(2, 2, 0, Block::RedstoneWire, east);
                     place(1, 2, 0, Block::Repeater, [-1., 0., 0.]);
@@ -145,8 +150,12 @@ impl Build {
                     place(0, 1, 0, Block::Repeater, [0., 0., -1.]);
                     self.cuts.push([x, Y, z + 1]);
                 }
+                // Parallel dust powers the stone beneath it. Each stone
+                // carries that signal sideways to its neighboring piston.
+                let (row, height) = if farm { (-1, 1) } else { (0, 0) };
                 for k in 3..=14 {
-                    place(k, 0, 0, Block::RedstoneWire, east);
+                    place(k, row, height, Block::Stone, east);
+                    place(k, row, height + 1, Block::RedstoneWire, east);
                     let head = if farm {
                         place(k, 0, 1, Block::Piston, [0., 1., 0.]);
                         [x + k, Y + 2, z]

@@ -6,6 +6,9 @@ use crate::{
 };
 use rustcraft_voxel::{Block, World};
 
+mod residents;
+mod targets;
+
 const AIR: Aim = Aim {
     feet: [7.5, 112., 4.5],
     direction: [0., 0., 1.],
@@ -154,6 +157,117 @@ fn shield_replaces_sword_guard_and_only_the_shield_takes_wear() {
 }
 
 #[test]
+fn a_held_placement_cannot_mark_an_offhand_map_or_spend_a_book() {
+    let mut world = World::with_generator(371, rustcraft_voxel::Generator::Fields);
+    let blank = Stack::one(822);
+    for other in [
+        blank,
+        blank.mark_map([0, 9]).unwrap(),
+        Stack::knowledge_book("SPYGLASS").unwrap(),
+    ] {
+        let mut actor = Explorer::default();
+        let mut life = Life::default();
+        actor.pack.items.belt[AIR.slot] = Some(Stack::one(1));
+        actor.gear.offhand = Some(other);
+        world.set(7, 111, 7, Block::Stone);
+        world.set(7, 112, 7, Block::Air);
+        life.act(&mut world, &mut actor, AIR, false, Some(Command::Use));
+        assert_eq!(actor.interaction.hand, Hand::Main, "{other:?}");
+        assert_eq!(actor.gear.offhand, Some(other));
+        assert!(!actor.journal.used.contains_key(&other.id));
+        life.time += 4;
+        let out = life.act(
+            &mut world,
+            &mut actor,
+            FLOOR,
+            false,
+            Some(Command::RepeatUse),
+        );
+        assert_eq!(out.changed, Some([7, 112, 7]));
+        assert_eq!(world.get(7, 112, 7), Block::Stone);
+        assert_eq!(actor.pack.items.belt[AIR.slot], None);
+        assert_eq!(actor.gear.offhand, Some(other));
+    }
+}
+
+#[test]
+fn a_placement_press_in_air_does_not_raise_the_offhand_spyglass() {
+    let mut world = World::with_generator(77, rustcraft_voxel::Generator::Void);
+    let mut actor = Explorer::default();
+    actor.pack.items.belt[AIR.slot] = Some(Stack::one(1));
+    actor.gear.offhand = Some(Stack::one(combat::SPYGLASS));
+    Life::default().act(&mut world, &mut actor, AIR, false, Some(Command::Use));
+    assert!(!actor.using_spyglass(AIR.slot));
+    assert_eq!(actor.interaction.hand, Hand::Main);
+    assert!(!actor.journal.used.contains_key(&combat::SPYGLASS));
+}
+
+#[test]
+fn spyglass_holds_end_on_attack_timeout_and_selection_changes_without_granting_a_guard() {
+    let mut world = World::with_generator(77, rustcraft_voxel::Generator::Void);
+    let mut life = Life::default();
+    for hand in Hand::BOTH {
+        let mut actor = Explorer::default();
+        *actor.stack_in_mut(hand, AIR.slot) = Some(Stack::one(combat::SPYGLASS));
+        life.act(&mut world, &mut actor, AIR, false, Some(Command::Use));
+        life.time += 1199;
+        life.act(&mut world, &mut actor, AIR, false, None);
+        assert!(actor.using_spyglass(AIR.slot));
+        assert!(!actor.guard_hit(life.time, AIR.direction, 4));
+        life.time += 1;
+        life.act(&mut world, &mut actor, AIR, false, None);
+        assert!(actor.weapon_pose.is_none());
+        life.act(&mut world, &mut actor, AIR, false, Some(Command::Use));
+        life.act(&mut world, &mut actor, AIR, false, Some(Command::Attack));
+        assert!(actor.weapon_pose.is_none());
+        life.act(&mut world, &mut actor, AIR, false, Some(Command::Use));
+        life.act(&mut world, &mut actor, Aim { slot: 1, ..AIR }, false, None);
+        assert!(actor.weapon_pose.is_none());
+        assert_eq!(actor.journal.used[&combat::SPYGLASS], 3);
+    }
+}
+
+#[test]
+fn both_hands_share_shield_designs_but_only_the_active_one_takes_wear() {
+    let mut world = World::new(77);
+    let banner = Stack::ominous_banner();
+    let mut shield = Stack::one(combat::SHIELD).decorate_shield(banner).unwrap();
+    let visible = shield;
+    shield.set_damage(230);
+    shield.record_work(2);
+    let other = Stack::one(combat::SHIELD)
+        .decorate_shield(Stack::one(4263))
+        .unwrap();
+    for main in [true, false] {
+        let mut actor = Explorer::default();
+        let mut life = Life::default();
+        actor.pack.items.belt[AIR.slot] = main.then_some(shield);
+        actor.gear.offhand = Some(if main { other } else { shield });
+        life.act(&mut world, &mut actor, AIR, false, Some(Command::Use));
+        let look = actor.offhand_view().unwrap();
+        assert!(look.valid());
+        assert_eq!(look.stack, if main { other } else { visible });
+        assert_eq!(look.active, !main);
+        assert_eq!(actor.main_pose().is_some(), main);
+        assert!(!actor.guard_hit(4, [0., 0., -1.], 4));
+        assert!(actor.guard_hit(5, [0., 0., -1.], 4));
+        let worn = if main {
+            assert_eq!(actor.gear.offhand, Some(other));
+            actor.pack.items.belt[AIR.slot].unwrap()
+        } else {
+            assert_eq!(actor.pack.items.belt[AIR.slot], None);
+            actor.gear.offhand.unwrap()
+        };
+        assert_eq!(worn.damage(), 235);
+        assert_eq!(worn.previous_work(), 3);
+        assert_eq!(worn.shield_banner(), Some(banner));
+        assert_eq!(worn.public_cargo(), visible);
+        assert!(visible.valid_public_cargo());
+        assert!(!worn.valid_public_cargo());
+    }
+}
+
+#[test]
 fn all_meals_obey_release_and_selection_then_finish_from_the_correct_stack() {
     let mut w = World::new(77);
     for food in catalog().filter(|&s| consumable_stack(s)) {
@@ -224,6 +338,64 @@ fn placement_repeats_only_from_the_original_hand_and_stations_take_priority() {
         life.act(&mut w, &mut a, FLOOR, false, Some(Command::Use));
         assert_ne!(a.station, Station::Closed);
         assert!(a.weapon.is_none());
+    }
+}
+
+#[test]
+fn crouching_with_either_hand_places_against_inventory_faces() {
+    let mut w = World::with_generator(77, rustcraft_voxel::Generator::Void);
+    let mut player = rustcraft_voxel::player::Player::new(77);
+    player.feet = FLOOR.feet;
+    let (face, above) = FLOOR.hit.unwrap();
+    w.set(7, 110, 7, Block::Stone);
+    let press = |life: &mut Life,
+                 w: &mut World,
+                 a: &mut Explorer,
+                 player: &rustcraft_voxel::player::Player| {
+        life.act_from(w, a, FLOOR, false, Some(Command::Use), Some(player))
+    };
+    for id in [
+        54, 58, 61, 116, 117, 149, 210, 4250, 4291, 4293, 4294, 4295, 4296, 4299, 4300, 4377, 4378,
+    ] {
+        let station = Block::from_launch_id(id).unwrap();
+        w.set(7, 111, 7, station);
+        w.set(7, 112, 7, Block::Air);
+        let mut life = Life::default();
+        let mut a = Explorer::default();
+        player.sneaking = true;
+        press(&mut life, &mut w, &mut a, &player);
+        assert_ne!(a.station, Station::Closed, "empty hands on {station:?}");
+        life.act(&mut w, &mut a, FLOOR, false, Some(Command::Close));
+        for hand in Hand::BOTH {
+            for mode in [Mode::Survival, Mode::Creative] {
+                w.set(7, 112, 7, Block::Air);
+                let mut a = Explorer {
+                    mode,
+                    ..Default::default()
+                };
+                let stone = Stack::one(1);
+                *a.stack_in_mut(hand, FLOOR.slot) = Some(stone);
+                player.sneaking = false;
+                press(&mut life, &mut w, &mut a, &player);
+                assert_ne!(a.station, Station::Closed, "{hand:?} on {station:?}");
+                assert_eq!(a.stack_in(hand, FLOOR.slot), Some(stone));
+                assert_eq!(w.get(7, 112, 7), Block::Air);
+                life.act(&mut w, &mut a, FLOOR, false, Some(Command::Close));
+
+                player.sneaking = true;
+                let out = press(&mut life, &mut w, &mut a, &player);
+                assert_eq!(out.changed, Some(above), "{hand:?} against {station:?}");
+                assert_eq!(a.station, Station::Closed);
+                assert_eq!(a.interaction.hand, hand);
+                assert_eq!(
+                    a.stack_in(hand, FLOOR.slot),
+                    (mode == Mode::Creative).then_some(stone)
+                );
+                assert_eq!(a.stack_in(hand.other(), FLOOR.slot), None);
+                assert_eq!(w.get(7, 112, 7), Block::Stone);
+                assert_eq!(w.get(face[0], face[1], face[2]).launch_id(), id);
+            }
+        }
     }
 }
 
@@ -473,5 +645,70 @@ fn every_armor_piece_can_swap_from_either_hand_and_preserves_the_worn_piece() {
                 assert_eq!(a.interaction.hand, hand);
             }
         }
+    }
+}
+
+#[test]
+fn a_crossbow_in_the_offhand_can_draw_the_main_rocket_when_there_is_no_launch_face() {
+    for release in [false, true] {
+        let mut w = World::new(77);
+        let mut life = Life::default();
+        let mut a = Explorer::default();
+        let rocket = Stack::checked(844, 2, 1);
+        a.gear.offhand = Some(Stack::one(532));
+        a.pack.items.belt[2] = Stack::checked(844, 2, 2);
+        a.pack.items.bag[0] = Some(Stack::one(262));
+        life.act(&mut w, &mut a, AIR, false, Some(Command::Use));
+        assert_eq!(a.offhand_view().unwrap().pose, Some(1));
+        life.time += 25;
+        if release {
+            life.act(&mut w, &mut a, AIR, false, Some(Command::ReleaseWeapon));
+        } else {
+            life.finish_loading(&mut a);
+        }
+        assert_eq!(a.gear.offhand.unwrap().loaded_arrow(), rocket);
+        assert_eq!(a.pack.items.belt[2], rocket);
+        assert_eq!(a.pack.items.bag[0], Some(Stack::one(262)));
+        assert_eq!(
+            a.offhand_view().unwrap().stack.loaded_arrow(),
+            Some(Stack::one(262))
+        );
+        life.act(&mut w, &mut a, AIR, false, Some(Command::Use));
+        assert_eq!(a.gear.offhand, Stack::checked(532, 3, 1));
+        assert_eq!(a.pack.items.belt[2], rocket);
+        assert_eq!(life.entities.len(), 1);
+    }
+}
+
+#[test]
+fn public_hand_keeps_dye_and_trim_but_never_publishes_wear_or_private_payloads() {
+    let mut a = Explorer::default();
+    let color = [17, 59, 92];
+    let original = Stack::checked(301, 3, 1)
+        .unwrap()
+        .with_armor_tint(color)
+        .unwrap();
+    let tinted = original
+        .with_trim(crate::trim::TEMPLATES[0], Stack::one(264))
+        .unwrap();
+    a.gear.offhand = Some(tinted);
+    let look = a.offhand_view().unwrap();
+    assert!(look.valid());
+    assert_eq!(look.stack.leather_tint(), Some(color));
+    assert_eq!(look.stack.trim(), tinted.trim());
+    assert_ne!(look.stack, tinted);
+    assert_eq!(a.gear.offhand, Some(tinted));
+    let compass =
+        Stack::bind_lodestone([120, 36, -257], crate::travel::Dimension::Overworld).unwrap();
+    for value in [
+        compass,
+        Stack::checked(845, 4, 1).unwrap(),
+        Stack::checked(4337, 4, 1).unwrap(),
+    ] {
+        a.gear.offhand = Some(value);
+        let public = a.offhand_view().unwrap();
+        assert!(public.valid());
+        assert_eq!(public.stack, Stack::one(value.id));
+        assert_eq!(a.gear.offhand, Some(value));
     }
 }

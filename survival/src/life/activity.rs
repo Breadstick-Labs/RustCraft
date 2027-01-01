@@ -118,6 +118,10 @@ pub enum Feedback {
     AnchorMissing,
     ParrotLost,
     FedSittingWolf,
+    NoLandmark,
+    DebugStick(u16, u8, bool),
+    DebugBlocked,
+    CommandCart(super::logic::CartStatus),
 }
 
 /// Sent to the controlling client only. A loaded save has no held buttons.
@@ -125,6 +129,8 @@ pub enum Feedback {
 pub struct Interaction {
     /// Hand that owns the current gesture. The hotbar slot still binds cancellation.
     pub hand: super::Hand,
+    pub gliding: bool,
+    pub crawling: bool,
     pub activity: Activity,
     pub notice: Option<(Feedback, u64)>,
     /// A hint such as Hold can replace the label before the next frame.
@@ -173,6 +179,10 @@ impl Explorer {
         }
     }
 
+    pub(super) fn hunger_allows_meal(&self, item: u16) -> bool {
+        self.mode == Mode::Creative || self.vitals.food < 20 || can_eat_full(item)
+    }
+
     pub(super) fn start_meal(&mut self, slot: usize, now: u64) {
         let Some(stack) = self.held(slot).filter(|s| consumable_stack(*s)) else {
             return;
@@ -186,7 +196,7 @@ impl Explorer {
             }
             return;
         }
-        if self.mode != Mode::Creative && self.vitals.food >= 20 && !can_eat_full(item) {
+        if !self.hunger_allows_meal(item) {
             self.interaction.tell(Feedback::Full, now);
             return;
         }
@@ -329,7 +339,7 @@ impl Life {
                     && can_repeat
                     && a.vitals.health > 0
                     && a.mode != Mode::Creative
-                    && (a.vitals.food < 20 || can_eat_full(item))
+                    && a.hunger_allows_meal(item)
                     && a.held(aim.slot).is_some_and(|s| s.id == item)
                 {
                     if item == 650 {

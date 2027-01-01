@@ -24,6 +24,7 @@ impl Life {
         }
         self.tick_relics(w, observers, &mut active);
         self.recruit_raiders(w, observers);
+        self.tick_cart_spawners(w, observers);
         for (p, block) in active {
             if block == Block::Spawner {
                 continue;
@@ -31,10 +32,8 @@ impl Life {
             let Some(choice) = self.cage_choice(w, p, block, 0) else {
                 continue;
             };
-            match choice {
-                Choice::Dragon if self.rules.spawn_monsters => (),
-                Choice::Egg(egg) if self.may_spawn(egg.kind) => (),
-                _ => continue,
+            if !self.cage_enabled(choice) {
+                continue;
             }
             let occupant = choice.occupant();
             let left = match self.cages.get(&p) {
@@ -52,29 +51,68 @@ impl Life {
                     ticks: left,
                 },
             );
-            if left != 0 {
-                continue;
-            }
-            let roll = p
-                .into_iter()
-                .fold(w.seed() ^ self.time.rotate_left(29), |seed, n| {
-                    mix(seed ^ (n as u64))
-                });
-            let placed = match choice {
-                Choice::Egg(egg) => self.spawn_batch(w, p, egg, roll),
-                Choice::Dragon => self.dragon_batch(w, p, roll),
-                Choice::Site(_) => unreachable!("sites use their own schedule"),
-            };
-            if placed {
-                self.cages.insert(
-                    p,
-                    Cage::Timed {
-                        occupant,
-                        ticks: 200 + (roll % 600) as u16,
-                    },
-                );
+            if left == 0
+                && let Some(ticks) = self.restart_cage(w, p, choice)
+            {
+                self.cages.insert(p, Cage::Timed { occupant, ticks });
             }
         }
+    }
+
+    fn tick_cart_spawners(&mut self, w: &mut World, observers: &[Observer]) {
+        use crate::eggs;
+        // Snapshot each configured cart once. Coincident carts and a
+        // block cage in the same cell must never share a countdown.
+        let active = self
+            .fleet
+            .spawner_clocks()
+            .filter(|clock| {
+                observers
+                    .iter()
+                    .any(|o| o.active && in_range(clock.cell, o.feet))
+            })
+            .collect::<Vec<_>>();
+        for clock in active {
+            let choice = match clock.egg {
+                eggs::DRAGON => Choice::Dragon,
+                meta => {
+                    let Some(egg) = eggs::from_meta(u64::from(meta)) else {
+                        continue;
+                    };
+                    Choice::Egg(egg)
+                }
+            };
+            if !self.cage_enabled(choice) || w.loaded_block(clock.cell).is_none() {
+                continue;
+            }
+            let mut left = clock.delay.saturating_sub(1);
+            if left == 0 {
+                left = self.restart_cage(w, clock.cell, choice).unwrap_or(0);
+            }
+            self.fleet.set_spawn_delay(clock, left);
+        }
+    }
+
+    fn cage_enabled(&self, choice: Choice) -> bool {
+        match choice {
+            Choice::Dragon => self.rules.spawn_monsters,
+            Choice::Egg(egg) => self.may_spawn(egg.kind),
+            Choice::Site(_) => false,
+        }
+    }
+
+    fn restart_cage(&mut self, w: &mut World, p: Cell, choice: Choice) -> Option<u16> {
+        let roll = p
+            .into_iter()
+            .fold(w.seed() ^ self.time.rotate_left(29), |seed, n| {
+                mix(seed ^ (n as u64))
+            });
+        let placed = match choice {
+            Choice::Egg(egg) => self.spawn_batch(w, p, egg, roll),
+            Choice::Dragon => self.dragon_batch(w, p, roll),
+            Choice::Site(_) => unreachable!("sites use their own schedule"),
+        };
+        placed.then_some(200 + (roll % 600) as u16)
     }
 
     fn dragon_batch(&mut self, w: &mut World, p: Cell, seed: u64) -> bool {
@@ -740,6 +778,48 @@ mod tests {
     }
 
     #[test]
+    fn spawner_cart_keeps_its_own_loaded_clock_and_retries_at_the_current_site() {
+        use rustcraft_voxel::vehicles::VehicleKind;
+        let mut w = World::new(1);
+        room(&mut w, Block::Stone);
+        let mut life = Life::default();
+        let both = [Observer::at(NEAR); 2];
+        w.set(P[0], P[1], P[2], Block::Rail);
+        let kind = VehicleKind::SpawnerCart {
+            egg: Some(crate::eggs::DEFAULT.meta),
+        };
+        let id = life.fleet.launch(&mut w, kind, P, [1., 0., 0.]).unwrap();
+        assert_eq!(kind.seat_count(), 0);
+        assert_eq!(kind.item(), 328);
+        let delay = |life: &Life| life.fleet.spawner_clocks().next().unwrap().delay;
+        advance(&mut life, &mut w, &both, 19);
+        assert_eq!(delay(&life), 1);
+        let mut life: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+        advance(&mut life, &mut w, &[Observer::at([0., 116., 40.])], 10);
+        assert_eq!(delay(&life), 1);
+        life.rules.spawn_animals = false;
+        advance(&mut life, &mut w, &both, 10);
+        assert_eq!(delay(&life), 1);
+        life.rules.spawn_animals = true;
+        advance(&mut life, &mut w, &both, 10);
+        assert_eq!(delay(&life), 0);
+        assert!(life.entities.is_empty());
+        room(&mut w, Block::Grass);
+        w.set(P[0], P[1], P[2], Block::Rail);
+        for _ in 0..40 {
+            advance(&mut life, &mut w, &both, 1);
+            if !life.entities.is_empty() {
+                break;
+            }
+        }
+        assert!((1..=4).contains(&life.entities.len()));
+        assert!((200..800).contains(&delay(&life)));
+        assert!(life.cages.is_empty());
+        assert_eq!(life.fleet.break_vehicle(id), [(328, 0, 1)]);
+        assert!(life.fleet.spawner_clocks().next().is_none());
+    }
+
+    #[test]
     fn two_players_advance_one_clock_restored_at_the_same_tick() {
         let mut w = World::new(1);
         only_deep_room(&mut w);
@@ -903,8 +983,10 @@ mod tests {
     fn ordinary_undead_eggs_share_equipment_draws_with_natural_arrivals() {
         use Creature::*;
         let w = World::new(64);
-        for kind in [Husk, Stray, Bogged, Parched, Frostbite, Drowned] {
-            let egg = *EGGS.iter().find(|e| e.kind == kind).unwrap();
+        for kind in Creature::ALL.iter().copied().filter(|k| k.can_scavenge()) {
+            // Zombie and Zombie Villager share a body, but their eggs
+            // and their equipment records are independent.
+            let egg = kind.egg().unwrap();
             let mut young = 0;
             let mut hands = std::collections::HashSet::new();
             for seed in 0..256 {
@@ -912,19 +994,53 @@ mod tests {
                 let mob = hatch::hatchling(&life, egg, NEAR, seed);
                 life.spawn_from_egg(&w, mob, seed);
                 let e = &life.entities[0];
-                let (kit, baby) =
-                    loadout::outfit(kind, seed, life.rules.difficulty, life.time).unwrap();
+                let (kit, baby) = loadout::outfit(kind, seed, life.rules.difficulty, life.time)
+                    .unwrap_or_default();
                 assert_eq!(e.kit, kit, "{kind:?} {seed}");
                 assert_eq!(matches!(e.body, Body::Young(_)), baby);
                 young += usize::from(baby);
                 hands.insert(e.weapon());
             }
-            assert_eq!(young > 0, matches!(kind, Husk | Frostbite | Drowned));
+            assert_eq!(
+                young > 0,
+                matches!(kind, Zombie | Husk | Frostbite | Drowned | Pigman)
+            );
+            if kind == Pigman {
+                assert!(
+                    hands.contains(&Weapon::GoldenSpear) && hands.contains(&Weapon::GoldenSword)
+                );
+            }
             if kind == Drowned {
                 assert!(hands.contains(&Weapon::Trident) && hands.contains(&Weapon::FishingRod));
             }
             if kind == Frostbite {
                 assert!(hands.contains(&Weapon::IceBall));
+            }
+        }
+    }
+
+    #[test]
+    fn egg_scavengers_roll_once_and_keep_the_result_across_a_reload() {
+        let world = World::new(64);
+        for kind in Creature::ALL.iter().copied().filter(|k| k.can_scavenge()) {
+            for (seed, accepts) in [(0, true), (1, false)] {
+                let mut life = Life::default();
+                life.rules.difficulty = Difficulty::Hard;
+                life.time = 3_600_000;
+                let mob = hatch::hatchling(&life, kind.egg().unwrap(), NEAR, seed);
+                life.spawn_from_egg(&world, mob, seed);
+                assert!(life.entities[0].zombie_villager().is_none());
+                assert_eq!(life.entities[0].kit.armor(0), ArmorMaterial::None);
+                let mut restored: Life =
+                    serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+                let helmet = Stack::one(310);
+                assert_eq!(
+                    restored.dispense_resident(&world, cell(NEAR), helmet),
+                    accepts,
+                    "{kind:?} {seed}"
+                );
+                assert!(!restored.dispense_resident(&world, cell(NEAR), helmet));
+                assert!(restored.valid_scavengers());
             }
         }
     }

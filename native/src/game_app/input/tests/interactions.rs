@@ -76,7 +76,11 @@ impl Session {
             .tick_players(&mut self.world, [(&self.explorer, p)]);
         self.life
             .tick_actor(&mut self.world, &mut self.explorer, p.feet, false);
-        let target = placement::target(&mut self.world, p, self.explorer.targeting_stack(p.slot));
+        let command = self.input.next_command();
+        let held = self
+            .explorer
+            .targeting_for_use(p.slot, matches!(command, Some(Command::RepeatUse)));
+        let target = placement::target(&mut self.world, p, held);
         let aim = Aim {
             feet: p.feet,
             direction: p.forward().to_array(),
@@ -89,7 +93,7 @@ impl Session {
             &mut self.explorer,
             aim,
             self.input.mine_held,
-            self.input.next_command(),
+            command,
             Some(p),
         );
     }
@@ -412,15 +416,7 @@ fn a_rebound_use_before_a_slot_change_does_not_hide_the_fresh_meal_after_it() {
     }
 }
 
-#[test]
-fn a_quick_slot_round_trip_during_chorus_cooldown_stops_the_hold() {
-    let mut s = Session::with_stack(650, 2);
-    s.frame(vec![f_key(true)]);
-    for _ in 0..=MEAL_TICKS {
-        s.tick();
-    }
-    assert!(!s.explorer.interaction.eating());
-    assert_eq!(s.explorer.journal.used[&650], 1);
+fn quick_slot_round_trip(s: &mut Session) {
     for key in [Key::Num2, Key::Num1] {
         s.frame(vec![egui::Event::Key {
             key,
@@ -431,6 +427,49 @@ fn a_quick_slot_round_trip_during_chorus_cooldown_stops_the_hold() {
         }]);
     }
     assert_eq!(s.player.slot, 0);
+}
+
+#[test]
+fn an_offhand_draw_after_a_refused_meal_fires_on_release_unless_the_slot_changed() {
+    for switch in [false, true] {
+        let mut s = Session::with_stack(297, 1);
+        s.explorer.vitals.food = 20;
+        s.explorer.gear.offhand = Some(Stack::one(261));
+        s.explorer.pack.items.belt[1] = Some(Stack::one(262));
+        s.frame(vec![secondary(true)]);
+        for _ in 0..20 {
+            s.tick();
+        }
+        assert!(s.explorer.offhand_view().unwrap().pose.is_some());
+        if switch {
+            quick_slot_round_trip(&mut s);
+            s.tick();
+        }
+        s.frame(vec![secondary(false)]);
+        s.tick();
+        assert_eq!(s.explorer.offhand_view().unwrap().pose, None);
+        assert_eq!(
+            s.explorer.pack.items.belt[1],
+            switch.then_some(Stack::one(262))
+        );
+        assert_eq!(
+            s.explorer.gear.offhand.unwrap().damage(),
+            u16::from(!switch)
+        );
+        assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(297)));
+    }
+}
+
+#[test]
+fn a_quick_slot_round_trip_during_chorus_cooldown_stops_the_hold() {
+    let mut s = Session::with_stack(650, 2);
+    s.frame(vec![f_key(true)]);
+    for _ in 0..=MEAL_TICKS {
+        s.tick();
+    }
+    assert!(!s.explorer.interaction.eating());
+    assert_eq!(s.explorer.journal.used[&650], 1);
+    quick_slot_round_trip(&mut s);
     assert!(matches!(s.input.command, Some(Command::EndMeal)));
     for _ in 0..=20 + MEAL_TICKS {
         s.tick();
@@ -986,6 +1025,126 @@ fn online_jump_taps_between_packets_leave_exactly_one_launch() {
 }
 
 #[test]
+fn held_bundle_repeats_only_until_release_empty_or_slot_change() {
+    for offhand in [false, true] {
+        let mut s = Session::with_stack(780, 1);
+        let bundle = Stack::checked(783, 4 << 6, 1).unwrap();
+        s.explorer.pack.items.belt[0] = (!offhand).then_some(bundle);
+        s.explorer.gear.offhand = offhand.then_some(bundle);
+        s.frame(vec![secondary(true)]);
+        assert!(matches!(s.input.next_command(), Some(Command::Use)));
+        s.frame(vec![]);
+        assert!(matches!(s.input.next_command(), Some(Command::RepeatUse)));
+        s.frame(vec![secondary(false)]);
+        assert!(matches!(
+            s.input.next_command(),
+            Some(Command::ReleaseWeapon)
+        ));
+        assert!(s.input.next_command().is_none());
+        s.frame(vec![secondary(true)]);
+        assert!(matches!(s.input.next_command(), Some(Command::Use)));
+        quick_slot_round_trip(&mut s);
+        assert!(!s.input.repeating_use());
+    }
+    let mut s = Session::with_stack(780, 1);
+    s.frame(vec![secondary(true)]);
+    assert!(matches!(s.input.next_command(), Some(Command::Use)));
+    s.frame(vec![]);
+    assert!(s.input.next_command().is_none());
+}
+
+#[test]
+fn held_bundle_keeps_the_pressed_hand_before_the_host_replies() {
+    let bundle = Stack::checked(783, (4 << 6) | 1, 1).unwrap();
+    for hand in Hand::BOTH {
+        let mut s = Session::with_stack(679, 1);
+        match hand {
+            Hand::Main => {
+                // The host still reports the previous offhand brush stroke.
+                s.explorer.interaction.hand = Hand::Off;
+                s.explorer.gear.offhand = s.explorer.pack.items.belt[0].replace(bundle);
+            }
+            Hand::Off => {
+                s.explorer.pack.items.belt[0] = None;
+                s.explorer.gear.offhand = Some(bundle);
+            }
+        }
+        s.frame(vec![secondary(true)]);
+        if hand == Hand::Off {
+            // A pickup fills the slot before the offhand use is acknowledged.
+            s.explorer.pack.items.belt[0] = Some(Stack::one(4));
+        }
+        s.frame(vec![]);
+        assert!(matches!(s.input.next_command(), Some(Command::Use)));
+        s.frame(vec![]);
+        assert!(matches!(s.input.next_command(), Some(Command::RepeatUse)));
+
+        // One withdrawal rotates the ticket. The next empties the bundle.
+        s.explorer.interaction.hand = hand;
+        for meta in [8 << 6, 0] {
+            let updated = Some(Stack::checked(783, meta, 1).unwrap());
+            match hand {
+                Hand::Main => s.explorer.pack.items.belt[0] = updated,
+                Hand::Off => s.explorer.gear.offhand = updated,
+            }
+            s.frame(vec![]);
+            if meta == 0 {
+                assert!(s.input.next_command().is_none());
+            } else {
+                assert!(matches!(s.input.next_command(), Some(Command::RepeatUse)));
+            }
+        }
+    }
+}
+
+#[test]
+fn offhand_brushing_continues_only_when_bread_did_not_start_a_meal() {
+    for full in [true, false] {
+        let mut s = Session::with_stack(297, 1);
+        s.explorer.vitals.food = if full { 20 } else { 10 };
+        s.explorer.gear.offhand = Some(Stack::one(679));
+        s.world.set(0, 114, 0, Block::Stone);
+        s.world.set(0, 115, 0, Block::SuspiciousSand);
+        s.player.pitch = -1.55;
+        s.frame(vec![secondary(true)]);
+        for _ in 0..6 {
+            s.tick();
+        }
+        assert_eq!(s.world.get(0, 115, 0).dusted(), Some(u8::from(full)));
+        assert_eq!(s.explorer.interaction.eating(), !full);
+        s.frame(vec![secondary(false)]);
+        s.tick();
+        assert!(!s.explorer.interaction.eating());
+        assert!(s.input.next_command().is_none());
+        assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(297)));
+    }
+}
+
+#[test]
+fn offhand_brushing_survives_a_block_pickup_but_stops_on_release() {
+    let mut s = Session::with_stack(679, 1);
+    s.explorer.gear.offhand = s.explorer.pack.items.belt[0].take();
+    s.world.set(0, 114, 0, Block::Stone);
+    s.world.set(0, 115, 0, Block::SuspiciousSand);
+    s.player.pitch = -1.55;
+    s.frame(vec![secondary(true)]);
+    s.tick();
+    assert_eq!(
+        s.explorer.interaction.hand,
+        rustcraft_survival::life::Hand::Off
+    );
+    s.explorer.pack.items.belt[0] = Some(Stack::one(4));
+    for _ in 1..6 {
+        s.frame(vec![]);
+        s.tick();
+    }
+    assert_eq!(s.world.get(0, 115, 0).dusted(), Some(1));
+    assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(4)));
+    s.frame(vec![secondary(false)]);
+    assert!(s.input.next_command().is_none());
+}
+
+#[test]
 fn archaeology_brush_follows_ticks_underfoot_and_cancels_on_release() {
     for block in [Block::SuspiciousSand, Block::SuspiciousGravel] {
         let mut s = Session::with_stack(679, 1);
@@ -1283,6 +1442,38 @@ fn armorer_click_and_touch_choose_by_press_stance_with_or_without_offhand() {
                 assert!(s.input.next_command().is_none());
             }
         }
+    }
+}
+
+#[test]
+fn spyglass_press_and_release_reach_the_equipped_hand_once() {
+    for (left, food) in [(false, false), (true, false), (true, true)] {
+        let mut s = Session::with_stack(combat::SPYGLASS, 1);
+        if left {
+            s.explorer.gear.offhand = s.explorer.pack.items.belt[0].take();
+        }
+        if food {
+            s.explorer.pack.items.belt[0] = Some(Stack::one(297));
+            s.explorer.vitals.food = 20;
+        }
+        s.frame(vec![secondary(true)]);
+        for _ in 0..4 {
+            s.tick();
+            assert!(s.input.scoping && s.explorer.using_spyglass(0));
+            assert_eq!(s.explorer.main_pose(), (!left).then_some(0));
+            assert_eq!(
+                s.explorer.offhand_view().and_then(|s| s.pose),
+                left.then_some(0)
+            );
+            assert!(!s.explorer.blocking());
+            s.frame(vec![]);
+        }
+        s.frame(vec![secondary(false)]);
+        assert!(!s.input.scoping);
+        s.tick();
+        assert!(s.explorer.weapon_pose.is_none());
+        assert_eq!(s.explorer.journal.used[&combat::SPYGLASS], 1);
+        assert!(s.input.next_command().is_none());
     }
 }
 

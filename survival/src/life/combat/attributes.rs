@@ -28,24 +28,24 @@ pub fn weapon(id: u16) -> Option<Attack> {
     // Each pair is added to the unarmed player's 1 damage and 4 attacks/s.
     let (damage, speed) = match id {
         268 | 283 => (6, -24),
-        272 => (8, -24),
+        272 | 761 => (8, -24),
         267 => (10, -24),
         276 => (12, -24),
         663 => (14, -24),
         678 => (10, -34),
         531 => (16, -29),
         270 | 285 => (2, -28),
-        274 => (4, -28),
+        274 | 762 => (4, -28),
         257 => (6, -28),
         278 => (8, -28),
         664 => (10, -28),
         269 | 284 => (3, -30),
-        273 => (5, -30),
+        273 | 763 => (5, -30),
         256 => (7, -30),
         277 => (9, -30),
         665 => (11, -30),
         271 => (12, -32),
-        275 => (16, -32),
+        275 | 764 => (16, -32),
         286 => (12, -30),
         258 => (16, -31),
         279 => (16, -30),
@@ -144,6 +144,18 @@ impl super::Explorer {
         };
     }
 
+    /// Only a free main hand can disable another player's shield. Read
+    /// this before a strike interrupts a serving or changes either grip.
+    pub fn melee_disables_shield(&self, slot: usize) -> bool {
+        let Some(item) = self.pack.items.belt.get(slot).copied().flatten() else {
+            return false;
+        };
+        crate::equipment(item.id).kind == crate::EquipmentKind::Axe
+            && item.valid()
+            && !self.holding_meal()
+            && self.weapon.is_none_or(|held| !held.matches(self, slot))
+    }
+
     /// Call only after the authority has resolved a melee target.
     pub fn strike_damage(&mut self, id: u16, tick: u64, bonus: u8) -> u8 {
         // PvP resolves the strike before the ordinary action loop.
@@ -183,6 +195,10 @@ mod tests {
             (531, 9., 1.1),
             (667, 1., 4.),
             (722, 1., 2.),
+            (761, 5., 1.6),
+            (762, 3., 1.2),
+            (763, 3.5, 1.),
+            (764, 9., 0.8),
         ] {
             assert_eq!(weapon(id), Some(Attack { damage, speed }));
         }

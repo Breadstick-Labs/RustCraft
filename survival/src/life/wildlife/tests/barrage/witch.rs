@@ -312,3 +312,66 @@ fn witch_bottles_gain_the_same_splash_margin_as_player_bottles() {
         assert!(!l.arrow_flights.contains_key(&shot));
     }
 }
+
+#[test]
+fn witch_drink_drops_only_the_active_potion_on_a_credited_equipment_roll() {
+    let (mut life, mut w) = arena();
+    let id = caster(&mut life, Witch);
+    life.tick(&mut w, &[point(6, 0)]);
+    let reward = |l: &Life, time, level| {
+        crate::life::loot::rewards(
+            mob(l, id),
+            time,
+            level,
+            &l.burning,
+            l.brains.get(&id),
+            &l.recovery,
+            &l.jockeys,
+        )[2]
+        .map(|(_, item)| item)
+    };
+    let roll = |time: u64| crate::environment::mix(id.rotate_left(37) ^ time) % 1000;
+    let ordinary = (0..4096).find(|&t| roll(t) < 85).unwrap();
+    let bonus = (0..4096).find(|&t| (85..115).contains(&roll(t))).unwrap();
+    let miss = (0..4096).find(|&t| roll(t) >= 115).unwrap();
+    for kind in [
+        Kind::Healing,
+        Kind::FireResistance,
+        Kind::WaterBreathing,
+        Kind::Swiftness,
+    ] {
+        let drink = Formula::find(kind, Grade::Base).unwrap();
+        let expected = Some(drink.stack(Delivery::Drink));
+        for age in [0, 32] {
+            life.brains.get_mut(&id).unwrap().drink = Some((age, drink.index()));
+            reload(&mut life);
+            assert_eq!(reward(&life, ordinary, 0), expected);
+            assert_eq!(reward(&life, bonus, 0), None);
+            assert_eq!(reward(&life, bonus, 3), expected);
+            assert_eq!(reward(&life, miss, 3), None);
+        }
+    }
+
+    let mut uncredited = life.clone();
+    uncredited.time = ordinary;
+    let witch = uncredited.entities.remove(0);
+    uncredited.creature_loot(&witch, 0);
+    assert!(
+        !uncredited
+            .entities
+            .iter()
+            .any(|e| matches!(e.body, Body::Drop(s) if s.id == 373))
+    );
+    life.tick(&mut w, &[point(6, 0)]);
+    assert!(life.brains[&id].drink.is_none());
+    assert_eq!(reward(&life, ordinary, 3), None);
+    for (kind, grade, age) in [
+        (Kind::Poison, Grade::Base, 0),
+        (Kind::Healing, Grade::Strong, 0),
+        (Kind::FireResistance, Grade::Base, 33),
+    ] {
+        let index = Formula::find(kind, grade).unwrap().index();
+        life.brains.get_mut(&id).unwrap().drink = Some((age, index));
+        assert_eq!(reward(&life, ordinary, 3), None);
+    }
+}

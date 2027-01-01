@@ -295,7 +295,7 @@ at 30 use -26 0 0
 at 34 expect -21 1 1 GoldBlock
 ```
 
-On these stages, `use` also operates levers, stone buttons and repeaters. A newly placed repeater points east. Place a wire, break one or insert a repeater to change the circuit. For each frame Studio advances any intervening game ticks, applies the edits and runs the current tick if due. An input on another frame within the same tick takes effect on the next tick. `expect` reads the resulting terrain after all edits on that frame. Additional shutter samples affect the camera and light only. The sky clock is independent of the 20 Hz simulation. A fresh shot starts the circuit again.
+On these stages, `use` also operates levers, stone buttons and repeaters. Placing `Repeater` points it east. Use `RepeaterNorth`, `RepeaterEast`, `RepeaterSouth` or `RepeaterWest` to choose its output face. In `expect` and `break`, the old names `Repeater` and `PoweredRepeater` check only power. Directional names such as `PoweredRepeaterWest` check both power and facing. Place a wire, break one or insert a repeater to change the circuit. For each frame Studio advances any intervening game ticks, applies the edits and runs the current tick if due. An input on another frame within the same tick takes effect on the next tick. `expect` reads the resulting terrain after all edits on that frame. Additional shutter samples affect the camera and light only. The sky clock is independent of the 20 Hz simulation. A fresh shot starts the circuit again.
 
 See the [wiring plans and timing checks](studio-video.md#reproduce-the-redstone-films) for both examples.
 

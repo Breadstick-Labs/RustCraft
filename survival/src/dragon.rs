@@ -256,6 +256,15 @@ impl Dragon {
     }
 
     pub fn tick(&mut self, world: &mut World, players: &[[f32; 3]]) -> Outcome {
+        self.tick_with_griefing(world, players, true)
+    }
+
+    pub(crate) fn tick_with_griefing(
+        &mut self,
+        world: &mut World,
+        players: &[[f32; 3]],
+        mob_griefing: bool,
+    ) -> Outcome {
         let mut out = Outcome::default();
         if self.phase == Phase::Finished {
             self.renew(world, players, &mut out);
@@ -315,21 +324,20 @@ impl Dragon {
                 self.position[i] += self.velocity[i];
             }
         }
-        if self.age.is_multiple_of(5) {
+        if self.age.is_multiple_of(5) && mob_griefing {
             let [x, y, z] = self.position.map(|n| n.floor() as i32);
             for wx in x - 3..=x + 3 {
                 for wy in y - 1..=y + 2 {
                     for wz in z - 3..=z + 3 {
                         let block = world.get(wx, wy, wz);
-                        if !Block::is_logic_item(block.launch_id())
-                            && !matches!(block.launch_id(), 4389 | 4390)
+                        if !block.is_air()
+                            && !crate::encounter::boss_immune(block)
                             && !matches!(
                                 block,
-                                Block::Air
-                                    | Block::Obsidian
+                                Block::Obsidian
+                                    | Block::CryingObsidian
                                     | Block::EndStone
-                                    | Block::Bedrock
-                                    | Block::EndGateway
+                                    | Block::IronBars
                             )
                             && block.anchor_charges().is_none()
                             && world.set(wx, wy, wz, Block::Air)
@@ -339,6 +347,8 @@ impl Dragon {
                     }
                 }
             }
+        }
+        if self.age.is_multiple_of(5) {
             for (i, p) in players.iter().enumerate() {
                 if self.contact(*p).is_some() {
                     out.struck.push(i);
@@ -353,6 +363,57 @@ impl Dragon {
 mod tests {
     use super::*;
     use rustcraft_voxel::Generator;
+
+    #[test]
+    fn dragon_contact_still_hits_players_and_spares_protected_terrain() {
+        use Block::*;
+        let protected = [
+            Bedrock,
+            MovingPiston,
+            EndPortal,
+            EndPortalFrameWest,
+            EndGateway,
+            ReinforcedDeepslate,
+            Barrier,
+            Light6,
+            CommandBlock2,
+            ChainCommandBlock,
+            RepeatingCommandBlock,
+            Jigsaw5,
+            StructureLoad,
+            TestAccept,
+            TestRunning,
+            Obsidian,
+            CryingObsidian,
+            EndStone,
+            IronBars,
+            RespawnAnchor4,
+        ];
+        for enabled in [false, true] {
+            let mut w = World::with_generator(73, Generator::Void);
+            let mut dragon = Dragon::new(w.seed());
+            dragon.position = [8.5, 89.5, 8.5];
+            dragon.target = dragon.position;
+            dragon.age = 4;
+            let cell = |i: usize| (5 + i as i32 % 7, 5 + i as i32 / 7);
+            for (i, block) in protected.into_iter().enumerate() {
+                let (x, z) = cell(i);
+                w.set(x, 89, z, block);
+            }
+            w.set(8, 89, 8, Stone);
+            let result = dragon.tick_with_griefing(&mut w, &[[8.5, 88.5, 8.5]], enabled);
+            assert_eq!(result.struck, [0]);
+            assert_eq!(
+                result.changes.as_slice(),
+                enabled.then_some([8, 89, 8]).as_slice()
+            );
+            for (i, block) in protected.into_iter().enumerate() {
+                let (x, z) = cell(i);
+                assert_eq!(w.get(x, 89, z), block);
+            }
+        }
+    }
+
     #[test]
     fn wounded_dragon_seeks_a_live_crystal_and_alternates_patrol_with_low_passes() {
         let world = World::with_generator(7, Generator::End);

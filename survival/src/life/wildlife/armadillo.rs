@@ -146,7 +146,7 @@ fn frightened(
         p.active
             && !p.position_only
             && (p.startling || attacker == Some(Focus::Player(p.owner)))
-            && near(p.feet, 0.3, 1.8)
+            && near(p.feet, 0.3, p.height)
     }) || mobs.iter().any(|(_, m)| {
         (m.infected
             || splash::conditions::undead(m.kind)
@@ -280,30 +280,9 @@ impl Life {
     }
 
     pub(in crate::life) fn brush_outlet(&mut self, at: Cell) -> bool {
-        let middle = at.map(|n| n as f32 + 0.5);
-        let [width, h, _] = Armadillo.species().dimensions(false);
-        let Some((i, _)) = self
-            .entities
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| {
-                matches!(e.body, Body::Creature(Armadillo))
-                    && e.health > 0
-                    && e.at[1] < middle[1] + 0.5
-                    && e.at[1] + h > middle[1] - 0.5
-                    && [0, 2]
-                        .iter()
-                        .all(|&axis| (e.at[axis] - middle[axis]).abs() < (width + 1.) * 0.5)
-            })
-            .min_by(|(_, a), (_, b)| {
-                dist(a.at, middle)
-                    .total_cmp(&dist(b.at, middle))
-                    .then(a.id.cmp(&b.id))
-            })
-        else {
-            return false;
-        };
-        self.brush_shell(i)
+        self.outlet_residents(at, |kind, young| kind == Armadillo && !young)
+            .into_iter()
+            .any(|(i, _)| self.brush_shell(i))
     }
 }
 
@@ -320,7 +299,7 @@ impl Brain {
         let following = matches!(self.plan.focus, Some(Focus::Player(_)));
         if self.next_growth_bonus <= s.now
             && let Some(player) = s.visible_player(w, 10., |p| {
-                p.held == 375 && p.held_meta == 0 && !p.position_only
+                !p.position_only && p.offers(|s| s.id == 375 && s.meta == 0)
             })
         {
             return Plan::go(Goal::Follow, player.feet, 0.085)

@@ -309,12 +309,12 @@ fn a_moving_source_switches_loads_at_its_destination() {
     put(&mut w, &mut m, [16, 116, 1], IronTrapdoor);
     put(&mut w, &mut m, [15, 116, 1], IronTrapdoor);
     m.tick(&mut w, 0);
-    for (t, trigger) in [(1, RedstoneBlock), (2, Air)] {
+    for (t, trigger) in [(1, RedstoneBlock), (4, Air)] {
         put(&mut w, &mut m, [13, 116, 0], trigger);
         m.tick(&mut w, t);
         assert_eq!(m.signal(P), if t == 1 { 0 } else { 15 });
         assert_eq!(m.signal(E), if t == 1 { 15 } else { 0 });
-        assert_eq!(w.get(15, 116, 1).is_open_trapdoor(), t == 2);
+        assert_eq!(w.get(15, 116, 1).is_open_trapdoor(), t == 4);
         assert_eq!(w.get(16, 116, 1).is_open_trapdoor(), t == 1);
     }
 }

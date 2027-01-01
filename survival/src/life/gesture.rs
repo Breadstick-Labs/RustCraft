@@ -47,6 +47,7 @@ impl GoatHorn {
 pub(super) type HornCooldown = UseCooldown<140>;
 pub(super) type FruitCooldown = UseCooldown<20>;
 pub(super) type WindCooldown = UseCooldown<10>;
+pub(super) type PearlCooldown = UseCooldown<20>;
 
 /// A use delay belongs to the player and survives changing hotbar slots.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
@@ -106,6 +107,10 @@ pub enum ActionSound {
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct Gesture {
+    pub gliding: bool,
+    pub crawling: bool,
+    /// The observer needs a pose, not the seat's saved owner.
+    pub sitting: bool,
     /// Occupied pillow and foot in the viewer's dimension.
     pub bed: Option<(super::Cell, super::Cell)>,
     pub meal_tick: Option<u8>,
@@ -115,6 +120,13 @@ pub struct Gesture {
 }
 
 impl Gesture {
+    pub fn with_mount(mut self, mount: Option<super::Ride>) -> Self {
+        self.sitting = matches!(mount, Some(super::Ride::Cushion(_)));
+        self.gliding &= mount.is_none();
+        self.crawling &= mount.is_none();
+        self
+    }
+
     pub fn rescue_progress(self, now: u64) -> Option<f32> {
         let age = now.wrapping_sub(self.rescue?);
         (age < 40).then_some(age as f32 / 40.)
@@ -177,6 +189,8 @@ impl Interaction {
 
     pub fn gesture(&self, now: u64) -> Gesture {
         let mut gesture = Gesture {
+            gliding: self.gliding,
+            crawling: self.crawling,
             rescue: self.rescue.filter(|&at| now.wrapping_sub(at) < 40),
             ..Gesture::default()
         };

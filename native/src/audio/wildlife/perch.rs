@@ -133,11 +133,31 @@ impl Presence {
 // The interval is a refractory period. After it the chance of speaking
 // rises by one in a thousand each tick. Compute once when scheduling a
 // voice so a skipped client frame does not change the result.
-pub(super) fn pause(kind: Creature, id: u64, tick: u64) -> u64 {
+pub(super) fn pause(kind: Creature, id: u64, tick: u64, ridden: bool) -> u64 {
+    use rustcraft_survival::life::species::Population;
     let rest = match kind {
         Ocelot => 900,
-        Cat | Parrot => 120,
-        _ => return 130 + u64::from(draw(id, tick) % 128),
+        HappyGhast if ridden => 720,
+        Horse | Donkey | Mule | ZombieHorse | SkeletonHorse | Llama | TraderLlama | Camel
+        | CamelHusk => 400,
+        Turtle => 200,
+        Guardian | ElderGuardian => 160,
+        // Keep the native moth's cadence independent of the animal groups.
+        LanternMoth => return 130 + u64::from(draw(id, tick) % 128),
+        Allay | WanderingTrader => 80,
+        Giant | Hoglin | Shulker | ZombieNautilus | IronGolem | SnowGolem | CopperGolem => 120,
+        _ if matches!(
+            kind.species().population,
+            Population::Animal
+                | Population::Water
+                | Population::CaveWater
+                | Population::Fish
+                | Population::Axolotl
+        ) =>
+        {
+            120
+        }
+        _ => 80,
     };
     let chance = (1..=1000)
         .find(|&n| draw(id, tick.wrapping_add(n)) % 1000 < n as u32)
@@ -216,4 +236,26 @@ pub(super) fn samples(v: Voice, gain: f32) -> Option<Vec<f32>> {
     let pitch = 0.953 + 0.094 * ((v.seed & 255) as f32 / 255.);
     let young = if v.young { 1.26 } else { 1. };
     Some(sample_clip(clip, rate * pitch * young, gain * level))
+}
+
+/// Note blocks reuse the game's own imitations at normal pitch. Decode
+/// once per head on demand, even for a bank triggered on the same tick.
+pub(crate) fn head_call(head: rustcraft_voxel::machines::HeadSound) -> &'static [f32] {
+    use rustcraft_voxel::machines::HeadSound as Head;
+    use std::sync::OnceLock;
+
+    static VOICES: [OnceLock<Vec<f32>>; 7] = [const { OnceLock::new() }; 7];
+    let call = match head {
+        Head::Creeper => ParrotCall::Mob(Creeper),
+        Head::Dragon => ParrotCall::EnderDragon,
+        Head::Piglin => ParrotCall::Mob(Piglin),
+        Head::Player => return &[],
+        Head::Skeleton => ParrotCall::Mob(Skeleton),
+        Head::WitherSkeleton => ParrotCall::Mob(WitherSkeleton),
+        Head::Zombie => ParrotCall::Mob(Zombie),
+    };
+    VOICES[head as usize].get_or_init(|| {
+        let (frames, _, _) = echo::call(call).expect("all six mob heads have calls");
+        sample_clip(frames, 1., 1.)
+    })
 }

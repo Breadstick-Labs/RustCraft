@@ -301,6 +301,29 @@ fn airborne_bottle(l: &Life, stack: Stack, owner: Option<u64>) -> (Point, Point)
 }
 
 #[test]
+fn a_glider_throws_from_the_low_eye_with_inherited_motion() {
+    let mut w = arena();
+    let mut l = Life::default();
+    let mut a = Explorer::default();
+    a.gear.armor[1] = Some(Stack::one(842));
+    let mut p = player([0.5, 112.4, 0.5]);
+    p.reconcile_launch(Some([0., -1., -12.]));
+    a.move_player(&mut w, &mut p, [0.; 2], true, false, false)
+        .apply(&mut a);
+    let motion = p.throw_motion();
+    assert!(p.gliding() && motion[2] < -0.5);
+    let stack = Formula::find(Kind::NightVision, Grade::Long)
+        .unwrap()
+        .stack(Delivery::Splash);
+    a.pack.items.belt[0] = Some(stack);
+    release(&mut l, &mut w, &mut a, &p);
+    let (start, velocity) = airborne_bottle(&l, stack, Some(a.owner));
+    assert_eq!(start[1], p.eye().y - 0.1);
+    let speed = 0.5 / 20.0_f32.to_radians().sin().hypot(1.);
+    assert!((velocity[2] - motion[2] + speed).abs() < 0.01);
+}
+
+#[test]
 fn splash_and_lingering_share_player_motion_and_dispenser_spread() {
     let recipe = Formula::find(Kind::NightVision, Grade::Long).unwrap();
     for delivery in [Delivery::Splash, Delivery::Lingering] {
@@ -448,6 +471,201 @@ fn dripleaf_bends_only_at_the_first_projectile_surface() {
             }
             life.step_machines(&mut w, &[[2.5, 112., 2.5]]);
             assert_eq!(w.get(0, 112, -2), Block::BigDripleaf, "{item} {payload:?}");
+        }
+    }
+}
+
+fn ordinary_ball(life: &Life, item: u16) -> (u64, Point, Point) {
+    life.entities
+        .iter()
+        .find_map(|e| match e.body {
+            Body::Thrown { item: id, velocity } if id == item && e.health > 0 => {
+                Some((e.id, e.at, velocity))
+            }
+            _ => None,
+        })
+        .expect("ordinary projectile in flight")
+}
+
+#[test]
+fn offhand_throws_inherit_motion_and_keep_their_flight_on_reload() {
+    let mut w = arena();
+    for item in [332, 344, 368] {
+        let mut l = Life::default();
+        let mut p = player(AIM.feet);
+        let mut a = Explorer {
+            owner: 61,
+            ..Default::default()
+        };
+        a.move_player(&mut w, &mut p, [0., 1.], false, false, true);
+        let motion = p.throw_motion();
+        assert!(motion[2] < 0.);
+        a.gear.offhand = Some(Stack::one(item));
+        release(&mut l, &mut w, &mut a, &p);
+        assert_eq!(a.gear.offhand, None);
+        let (id, at, velocity) = ordinary_ball(&l, item);
+        let mut eye = p.eye().to_array();
+        eye[1] -= 0.1;
+        assert_eq!(at, eye);
+        for i in 0..3 {
+            assert!((velocity[i] - motion[i] - FORWARD[i] * 1.5).abs() < 0.026);
+        }
+        let mut l = reload(&l);
+        assert_eq!(l.throwers[&id], a.owner);
+        l.step_machines(&mut w, &[p.feet]);
+        let (after, position, next) = ordinary_ball(&l, item);
+        assert_eq!(after, id);
+        let mut expected = velocity;
+        expected[1] -= 0.03;
+        assert_eq!(next, expected.map(|v| v * 0.99));
+        assert_eq!(position, std::array::from_fn(|i| at[i] + next[i]));
+
+        let mut old = Life::default();
+        old.throw_item(at, FORWARD, item, Some(a.owner));
+        let mut old = reload(&old);
+        old.step_machines(&mut w, &[p.feet]);
+        let (_, previous, legacy) = ordinary_ball(&old, item);
+        assert_eq!(previous, [at[0], at[1], at[2] - 0.66]);
+        assert_eq!(legacy, [0., -0.025, -0.66]);
+    }
+}
+
+#[test]
+fn a_fast_throw_stops_at_the_nearer_wall_and_a_pearl_lands_on_this_side() {
+    let mut w = arena();
+    w.set(0, 113, -1, Block::Stone);
+    for item in [332, 344, 368] {
+        let mut l = Life::default();
+        let p = player(AIM.feet);
+        let mut a = Explorer {
+            owner: 41,
+            ..Default::default()
+        };
+        a.pack.items.belt[0] = Some(Stack::one(item));
+        release(&mut l, &mut w, &mut a, &p);
+        let (id, ..) = ordinary_ball(&l, item);
+        l.entity([0.5, 112., -1.5], Body::Creature(Creature::Blaze), 20);
+        let blaze = l.next_id;
+        let mut l = reload(&l);
+        l.step_machines(&mut w, &[p.feet]);
+        assert_eq!(l.impacts.len(), 1);
+        let hit = &l.impacts[0];
+        assert_eq!((hit.item, hit.owner), (item, Some(a.owner)));
+        assert!((0.0..0.001).contains(&hit.at[2]));
+        assert!(!l.arrow_flights.contains_key(&id) && !l.throwers.contains_key(&id));
+        assert_eq!(
+            l.entities.iter().find(|e| e.id == blaze).unwrap().health,
+            20
+        );
+        if item == 368 {
+            let feet = l.arrivals[&a.owner];
+            assert!((0.3..=0.51).contains(&feet[2]));
+            assert!(rustcraft_voxel::player::can_occupy_loaded(&w, feet));
+        } else {
+            assert!(l.arrivals.is_empty());
+        }
+    }
+}
+
+fn dispense_ball(item: u16) -> (Life, World) {
+    let mut w = arena();
+    let mut l = Life::default();
+    let station = [0, 112, 0];
+    let lever = [0, 113, 0];
+    for (p, b) in [(station, Block::Dispenser), (lever, Block::Lever)] {
+        w.set(p[0], p[1], p[2], b);
+        l.machines.edit(&mut w, p, FORWARD, [0, -1, 0]);
+    }
+    assert!(l.machines.load_dispenser(&mut w, station, item, 0, 16));
+    assert!(l.machines.interact(&mut w, lever, 0));
+    for _ in 0..5 {
+        l.tick(&mut w, &[[0.5, 112., 2.5]]);
+    }
+    assert!(l.machines.dispenser_stacks(station).next().is_none());
+    (l, w)
+}
+
+#[test]
+fn dispenser_balls_start_at_the_nozzle_and_use_their_own_speed() {
+    for item in [332, 344] {
+        let (l, _) = dispense_ball(item);
+        let (id, at, velocity) = ordinary_ball(&l, item);
+        assert!(!l.throwers.contains_key(&id));
+        assert!((velocity[2] + 1.089).abs() < 0.114);
+        for (i, start) in [0.5, 112.6, -0.2].into_iter().enumerate() {
+            assert!((at[i] - velocity[i] - start).abs() < 0.001);
+        }
+    }
+}
+
+#[test]
+fn new_snowballs_deal_three_damage_only_to_blazes() {
+    for (item, kind, hp) in [
+        (332, Creature::Blaze, 17),
+        (332, Creature::Zombie, 20),
+        (344, Creature::Blaze, 20),
+        (368, Creature::Blaze, 20),
+    ] {
+        let mut l = Life::default();
+        let mut w = arena();
+        let mut a = Explorer {
+            owner: 61,
+            ..Default::default()
+        };
+        let p = player(AIM.feet);
+        a.pack.items.belt[0] = Some(Stack::one(item));
+        release(&mut l, &mut w, &mut a, &p);
+        l.entity([0.5, 112., -0.5], Body::Creature(kind), 20);
+        let target = l.next_id;
+        let mut l = reload(&l);
+        l.step_machines(&mut w, &[p.feet]);
+        assert_eq!(l.impacts.len(), 1);
+        assert_eq!(
+            l.entities.iter().find(|e| e.id == target).unwrap().health,
+            hp
+        );
+    }
+}
+
+#[test]
+fn only_an_owned_snowball_pays_blaze_kill_credit_and_rods_once() {
+    for owned in [false, true] {
+        let mut a = Explorer {
+            owner: 61,
+            ..Default::default()
+        };
+        let (mut l, mut w) = if owned {
+            let mut l = Life::default();
+            let mut w = arena();
+            a.gear.offhand = Some(Stack::one(332));
+            release(&mut l, &mut w, &mut a, &player(AIM.feet));
+            (l, w)
+        } else {
+            dispense_ball(332)
+        };
+        let (_, [x, _, z], _) = ordinary_ball(&l, 332);
+        l.entity([x, 112., z - 1.], Body::Creature(Creature::Blaze), 3);
+        let victim = l.entities.last().unwrap().clone();
+        // Both sources face a winning draw so zero really detects an
+        // unowned shot and two detects a duplicated reward.
+        l.time = (l.time..l.time + 32)
+            .find(|&t| crate::life::loot::player_drop(&victim, t, 0, &l.burning).is_some())
+            .unwrap();
+        let mut l = reload(&l);
+        for _ in 0..2 {
+            l.step_machines(&mut w, &[AIM.feet]);
+            l.record_progress(&mut a, AIM.feet);
+            assert_eq!(a.journal.kills, u32::from(owned));
+            assert!(!l.entities.iter().any(|e| e.id == victim.id && e.health > 0));
+            let rods: usize = l
+                .entities
+                .iter()
+                .filter_map(|e| match e.body {
+                    Body::Drop(s) if s.id == 369 => Some(usize::from(s.count)),
+                    _ => None,
+                })
+                .sum();
+            assert_eq!(rods, usize::from(owned));
         }
     }
 }

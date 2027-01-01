@@ -202,6 +202,9 @@ fn break_block(
         .collect();
     assert!(drops.iter().copied().all(Stack::valid), "{b:?}: {drops:?}");
     drops.sort_by_key(|s| s.id);
+    if b == Block::UnstableTnt {
+        assert!(life.machines.primed(time).eq([(hit, 80)]));
+    }
     if matches!(b.launch_id(), 215 | 217) && held.is_some_and(|s| matches!(s.id, 278 | 279)) {
         assert_eq!(
             player.pack.items.belt[0], held,
@@ -220,12 +223,19 @@ fn break_block(
 #[test]
 fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
     let mut w = World::new(64);
+    // Only an egg with no escape ledge is available for ordinary harvesting.
+    let mut island = World::with_generator(64, rustcraft_voxel::Generator::Void);
     let silk_pick = enchanted(278, 33, 1);
     let silk_axe = enchanted(279, 33, 1);
     for &b in Block::ALL {
         let id = b.launch_id();
         let held = tool(id);
-        let (ticks, drops) = break_block(&mut w, b, Stack::one(held), 5, Block::Air);
+        let world = if b == Block::DragonEgg {
+            &mut island
+        } else {
+            &mut w
+        };
+        let (ticks, drops) = break_block(world, b, Stack::one(held), 5, Block::Air);
         let protected = b.is_hall_fixture()
             || matches!(id, 0 | 7..=11 | 34 | 36 | 90 | 119 | 120 | 4229 | 4382 | 4389 | 4390 | 4392..=4400);
         assert_eq!(ticks.is_none(), protected, "{b:?}");
@@ -244,7 +254,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
             } else {
                 Block::Air
             };
-            assert_eq!(w.get(15, 116, -16), removed, "{b:?}");
+            assert_eq!(world.get(15, 116, -16), removed, "{b:?}");
             if matches!(id, 203..=205) {
                 // Compare a blade through each bamboo stage and an axe
                 // through the processed blocks with an unsuitable pick.
@@ -291,7 +301,11 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                 4329..=4334 => {
                     assert!(drops.is_empty(), "{b:?}");
                     let silk = break_block(&mut w, b, silk_pick, 5, Block::Air).1;
-                    assert_eq!(silk, [Stack::one(id)], "{b:?} with Silk Touch");
+                    let mut expected = Stack::one(id);
+                    if id == 4334 {
+                        expected.count = b.sculk_faces().count() as u8;
+                    }
+                    assert_eq!(silk, [expected], "{b:?} with Silk Touch");
                 }
                 4327 => {
                     assert!(drops.is_empty(), "{b:?}");
@@ -388,6 +402,11 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                     assert_eq!(drops, [crate::life::BONE_MEAL, Stack::one(id)], "{b:?}");
                 }
                 _ if b.infested_host().is_some() => assert!(drops.is_empty(), "{b:?}"),
+                46 if b == Block::UnstableTnt => {
+                    assert!(drops.is_empty());
+                    let (_, silk) = break_block(&mut w, b, silk_pick, 5, Block::Air);
+                    assert!(silk.is_empty());
+                }
                 92 if let Some((id, _)) = b.cake_candle() => {
                     assert_eq!(drops, [Stack::one(id)], "{b:?}");
                     let (_, silk) = break_block(&mut w, b, silk_pick, 5, Block::Stone);
@@ -516,7 +535,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                 }
                 4302 => assert!(drops.is_empty() || drops == [Stack::one(650)]),
                 4303 => assert!(drops.is_empty()),
-                189 if b == Block::PaleMossFringe => assert!(drops.is_empty()),
+                189 if b.moss_fringe_mask() != 0 => assert!(drops.is_empty()),
                 249 => {
                     let mut contents = vec![Stack::one(249)];
                     if let Some(plant) = b.potted_plant() {
@@ -556,7 +575,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                         14 | 4106 => 645,
                         15 | 4107 => 646,
                         16 | 4104 => 263,
-                        21 | 4108 => 351,
+                        21 | 4108 => 775,
                         4110 => 371,
                         47 => 340,
                         55 | 73 | 74 | 4109 => 331,
@@ -575,9 +594,8 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                         4307 | 4308 => 653,
                         _ => placement::pick(b).expect("placeable inventory form").id,
                     };
-                    let variant = if matches!(id, 21 | 4108) {
-                        4
-                    } else if item == id || matches!(id, 26 | 43 | 63 | 64 | 68 | 212 | 213) {
+                    let variant = if item == id || matches!(id, 26 | 43 | 63 | 64 | 68 | 212 | 213)
+                    {
                         u64::from(b.variant())
                     } else {
                         0
@@ -592,6 +610,10 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                         _ if b.is_double_slab() => 2..=2,
                         47 => 3..=3,
                         73 | 74 | 4109 => 4..=5,
+                        78 => {
+                            let count = b.snow_layers().unwrap();
+                            count..=count
+                        }
                         80 | 82 => 4..=4,
                         89 | 115 => 2..=4,
                         4114 => 2..=3,
@@ -657,7 +679,7 @@ fn harvest_ranges_are_reachable_replayable_and_bounded() {
         (Block::Snow, 332, 4, 4, 4),
         (Block::Clay, 337, 4, 4, 4),
         (Block::DoubleSlab, 44, 2, 2, 2),
-        (Block::LapisOre, 351, 4, 9, 36),
+        (Block::LapisOre, 775, 4, 9, 36),
         (Block::EmeraldOre, 388, 1, 1, 4),
         (Block::DeepslateEmeraldOre, 388, 1, 1, 4),
         (Block::CopperOre, 604, 2, 5, 20),
@@ -672,7 +694,7 @@ fn harvest_ranges_are_reachable_replayable_and_bounded() {
         (Block::DeepslateDiamondOre, 264, 1, 1, 4),
         (Block::DeepslateGoldOre, 645, 1, 1, 4),
         (Block::DeepslateIronOre, 646, 1, 1, 4),
-        (Block::DeepslateLapisOre, 351, 4, 9, 36),
+        (Block::DeepslateLapisOre, 775, 4, 9, 36),
         (Block::DeepslateRedstoneOre, 331, 4, 5, 8),
         (Block::DeepslateGlowingOre, 331, 4, 5, 8),
         (Block::NetherGoldOre, 371, 2, 6, 24),
@@ -687,7 +709,7 @@ fn harvest_ranges_are_reachable_replayable_and_bounded() {
                 let (ticks, drops) = break_block(&mut w, b, gear, t, Block::Stone);
                 assert!(ticks.is_some());
                 assert_eq!(drops.len(), 1, "{b:?}");
-                assert_eq!(drops[0].id, item, "{b:?}");
+                assert_eq!((drops[0].id, drops[0].meta), (item, 0), "{b:?}");
                 let count = drops[0].count;
                 assert!(
                     (lo..=max).contains(&count),
@@ -930,7 +952,6 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
             | 61
             | 62
             | 67
-            | 71
             | 87
             | 98
             | 101
@@ -954,9 +975,19 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
             | 4153
             | 4217
             | 4219..=4222 => Some(1),
-            15 | 21 | 22 | 42 | 218..=221 | 224 | 225 | 227 | 229 | 4107 | 4108 | 4163..=4170 => {
-                Some(2)
-            }
+            15
+            | 21
+            | 22
+            | 42
+            | 218..=221
+            | 224
+            | 225
+            | 227
+            | 229
+            | 241
+            | 4107
+            | 4108
+            | 4163..=4170 => Some(2),
             14 | 41 | 56 | 57 | 73 | 74 | 142..=144 | 4105 | 4106 | 4109 => Some(3),
             49 | 4103 | 4223 => Some(4),
             _ => None,
@@ -992,7 +1023,7 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
                         kind == "pick" && grade >= required,
                         "{b:?} {item}"
                     );
-                } else if matches!(id, 70 | 117 | 228) {
+                } else if matches!(id, 70 | 71 | 117 | 228 | 240) {
                     assert_eq!(drops, bare_drops, "{b:?} {item}");
                 } else if matches!(id, 78 | 80) {
                     assert_eq!(!drops.is_empty(), kind == "shovel", "{b:?} {item}");
@@ -1205,6 +1236,80 @@ fn rime_mining_clears_cracks_and_never_creates_a_frosted_item() {
                     b == WetIceCrystalDown || (b == FrostedIce2 && !silk && !generator.is_nether());
                 assert_eq!(w.get(15, 116, -16), if water { Water } else { Air });
             }
+        }
+    }
+}
+
+#[test]
+fn snow_shovels_recover_drift_depth_and_silk_compacts_only_a_complete_stack() {
+    let mut w = World::new(12);
+    for n in 1..=8 {
+        let b = Block::snow_layer(n).unwrap();
+        let balls = Stack {
+            count: n,
+            ..Stack::one(332)
+        };
+        let silk = if n == 8 {
+            Stack::one(80)
+        } else {
+            Stack {
+                count: n,
+                ..Stack::one(78)
+            }
+        };
+        for tool in [Stack::one(277), enchanted(277, 35, 3)] {
+            assert_eq!(break_block(&mut w, b, tool, 1, Block::Stone).1, [balls]);
+        }
+        assert_eq!(
+            break_block(&mut w, b, enchanted(277, 33, 1), 1, Block::Stone).1,
+            [silk]
+        );
+        for tool in [None, Some(enchanted(278, 33, 1))] {
+            assert!(break_block(&mut w, b, tool, 1, Block::Stone).1.is_empty());
+        }
+        assert!(crate::mining::blast_drop(b).is_none());
+    }
+}
+
+#[test]
+fn vine_masks_target_only_marked_faces_and_return_one_cutting_per_cell() {
+    let mut w = World::new(12);
+    for mask in 0..=64 {
+        let Some(b) = Block::vine(mask) else {
+            assert!(mask == 0 || mask == 64 || mask & 4 != 0);
+            continue;
+        };
+        assert_eq!(b.vine_faces(), mask);
+        assert_eq!(placement::replaceable(b), mask.count_ones() < 5);
+        assert_eq!(placement::pick(b), Some(Stack::one(106)));
+        assert!(b.ticks_randomly());
+        assert!(shape::at(b, [Block::Air; 4], true).parts().is_empty());
+        let pick = shape::at(b, [Block::Air; 4], false);
+        assert_eq!(pick.parts().len(), mask.count_ones() as usize);
+        for (i, d) in Block::FACE_OFFSETS.into_iter().enumerate() {
+            let axis = i / 2;
+            let panel = pick.parts().iter().any(|part| {
+                if d[axis] < 0 {
+                    part.max[axis] == 1
+                } else {
+                    part.min[axis] == 15
+                }
+            });
+            assert_eq!(panel, mask & (1 << i) != 0);
+        }
+        assert_eq!(
+            break_block(&mut w, b, Stack::one(359), 1, Block::Air).1,
+            [Stack::one(106)]
+        );
+        assert!(break_block(&mut w, b, None, 1, Block::Air).1.is_empty());
+        w.set(-16, 100 + i32::from(mask), 15, b);
+    }
+    let mut bytes = Vec::new();
+    w.snapshot().write_to(&mut bytes).unwrap();
+    let mut restored = World::from_bytes(&bytes).unwrap();
+    for mask in 1..64 {
+        if let Some(b) = Block::vine(mask) {
+            assert_eq!(restored.get(-16, 100 + i32::from(mask), 15), b);
         }
     }
 }

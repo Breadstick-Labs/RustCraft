@@ -10,14 +10,14 @@ pub(super) fn floor_below(world: &mut World, p: Vec3, reach: f32) -> Option<(f32
 }
 
 /// Keep the supporting cell even when only the edge of a foot overlaps it.
-/// The field and a dirt path can have the same top under one player.
+/// When several surfaces share a top, choose the nearest block center
+/// so a step or landing sounds the same from either direction.
 pub(super) fn landing_support(
     world: &mut World,
     feet: [f32; 3],
 ) -> (Option<Block>, Option<[i32; 2]>) {
     let p = Vec3::from(feet);
-    let field_height = (p.y - p.y.floor() - 15. / 16.).abs() <= EPS;
-    let Some((_, block, cell)) = find_floor(world, p, 0., field_height) else {
+    let Some((_, block, cell)) = find_floor(world, p, 0., true) else {
         return (None, None);
     };
     (
@@ -76,7 +76,7 @@ fn find_floor(
 }
 
 // Compare block centers. On an exact tie take the greater Y, then Z, then X.
-fn closer(p: Vec3, cell: IVec3, other: IVec3) -> bool {
+pub(super) fn closer(p: Vec3, cell: IVec3, other: IVec3) -> bool {
     let distance = |c: IVec3| (p.as_dvec3() - c.as_dvec3() - 0.5).length_squared();
     let a = distance(cell);
     let b = distance(other);
@@ -158,6 +158,13 @@ fn wet_top(read: &mut impl FnMut([i32; 3]) -> Block, p: Vec3, cell: IVec3, radiu
 
 pub fn contact(world: &mut World, feet: [f32; 3]) -> Contact {
     body_contact(feet, HALF, super::HEIGHT, |[x, y, z]| world.get(x, y, z))
+}
+
+/// Use the shorter flight volume when checking the host's environmental contacts.
+pub fn prone_contact(world: &mut World, feet: [f32; 3]) -> Contact {
+    body_contact(feet, HALF, super::PRONE_HEIGHT, |[x, y, z]| {
+        world.get(x, y, z)
+    })
 }
 
 /// Intersect an upright body with the water mesh and open basins. The
@@ -320,7 +327,7 @@ pub fn soul_surface(world: &World, [x, y, z]: [f32; 3]) -> bool {
 }
 
 pub fn support(world: &mut World, feet: [f32; 3]) -> Option<Block> {
-    floor_below(world, feet.into(), 0.).map(|(_, b)| b)
+    landing_support(world, feet).0
 }
 
 /// A landing can be followed by a jump before the next actor update.
@@ -420,17 +427,57 @@ mod tests {
     }
 
     #[test]
+    fn a_level_join_uses_the_nearest_support_for_both_steps_and_impact() {
+        use Block::{HayBlock, Stone};
+
+        let mut w = World::with_generator(77, Generator::End);
+        for (west, east) in [(Stone, HayBlock), (HayBlock, Stone)] {
+            w.set(15, 110, 8, west);
+            w.set(16, 110, 8, east);
+            // Halfway between block centers, the greater X wins.
+            for (x, expected) in [(15.95, west), (16., east), (16.05, east)] {
+                let mut p = Player::from_pose([x, 113., 8.5], 0., 0., 0);
+                for _ in 0..20 {
+                    p.step(&mut w, Default::default(), false, 0.05);
+                    if p.grounded() {
+                        break;
+                    }
+                }
+                assert_eq!(p.feet[1], 111.);
+                assert_eq!(support(&mut w, p.feet), Some(expected), "{x}");
+                let fall = p.take_descent();
+                assert!(fall.touchdown.is_some());
+                assert_eq!(fall.hay_landing, expected == HayBlock, "{x}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_step_between_diagonal_supports_breaks_a_tie_by_z_before_x() {
+        let mut w = World::with_generator(77, Generator::End);
+        w.set(7, 110, 8, Block::UpperWhiteWoolSlab);
+        w.set(8, 110, 7, Block::Stone);
+        for (z, expected) in [
+            (7.95, Block::Stone),
+            (8., Block::UpperWhiteWoolSlab),
+            (8.05, Block::UpperWhiteWoolSlab),
+        ] {
+            assert_eq!(support(&mut w, [8., 111., z]), Some(expected));
+        }
+    }
+
+    #[test]
     fn a_removed_support_cannot_launch_a_jump_from_the_last_ground_flag() {
         let mut w = World::with_generator(77, Generator::End);
         let mut p = Player::new(w.seed());
-        w.set(0, 110, 0, Block::SnowLayer);
-        p.relocate([0.5, 110.0625, 0.5]);
+        w.set(0, 110, 0, Block::SnowLayer2);
+        p.relocate([0.5, 110.125, 0.5]);
         p.step(&mut w, Default::default(), false, 1. / 60.);
         assert!(p.grounded());
         w.set(0, 110, 0, Block::Air);
         p.step(&mut w, Default::default(), true, 1. / 60.);
         assert!(!p.grounded());
-        assert!(p.feet[1] < 110.0625);
+        assert!(p.feet[1] < 110.125);
     }
 
     #[test]

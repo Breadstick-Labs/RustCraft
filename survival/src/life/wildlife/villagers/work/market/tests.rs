@@ -19,7 +19,11 @@ fn stall(id: u64, xp: u8) -> (World, Life) {
 }
 
 fn food_stall(id: u64, xp: u8, block: Block, job: Profession) -> (World, Life) {
-    let mut w = World::with_generator(15, Generator::Watersheds);
+    stall_in(Generator::Watersheds, id, xp, block, job)
+}
+
+fn stall_in(generator: Generator, id: u64, xp: u8, block: Block, job: Profession) -> (World, Life) {
+    let mut w = World::with_generator(15, generator);
     for x in -2..=2 {
         for z in -2..=3 {
             w.set(x, 115, z, Block::Stone);
@@ -136,7 +140,7 @@ fn seller_id(index: usize) -> u64 {
                 id,
                 level: 5,
                 sold_out: 0,
-                expanded_armorer: false,
+                expanded_draw: false,
                 prices: None,
             };
             board.choices(Profession::Farmer) & (1 << index) != 0
@@ -408,3 +412,99 @@ mod food_posts;
 mod guild;
 mod pricing;
 mod specialists;
+
+#[test]
+fn offhand_transactions_follow_the_visible_row_and_preserve_change() {
+    let (mut w, life) = food_stall(19, 250, Block::BlastFurnaceEast, Profession::Armorer);
+    let aim = Aim { slot: 8, ..AIM };
+    let mut p = Player::new(15);
+    p.feet = aim.feet;
+    p.slot = aim.slot;
+    p.yaw = 0.;
+    p.pitch = 0.;
+    for (sneak, piece) in [(false, 310), (true, 311)] {
+        p.sneaking = sneak;
+        let mut life = life.clone();
+        let mut a = Explorer::default();
+        a.pack.items.bag.fill(Some(stack(4, 64)));
+        a.pack.items.belt.fill(Some(stack(4, 64)));
+        a.pack.items.belt[8] = None;
+        a.gear.offhand = Some(stack(EMERALD, 64));
+        let view = life.village_view(aim.feet, a.owner, &life.resident_views());
+        let offer = view
+            .market_offer_with_stance(&life.entities[0], 8, a.gear.offhand, sneak)
+            .unwrap();
+        assert_eq!(offer.goods.id, piece);
+        assert!(offer.payable(&a.pack.items, 8, a.gear.offhand));
+        life.act_from(&mut w, &mut a, aim, false, Some(Command::Use), Some(&p));
+        assert_eq!(a.interaction.hand, Hand::Off);
+        assert_eq!(a.gear.offhand, Some(stack(EMERALD, 64 - offer.cost.count)));
+        assert_eq!(a.pack.items.belt[8], Some(offer.goods));
+        assert!(life.careers[&19].traded);
+    }
+}
+
+#[test]
+fn a_secondary_purchase_needs_a_clear_reachable_resident_and_an_empty_selection() {
+    let (mut w, mut life) = stall(7, 150);
+    let amount = stack(EMERALD, 64);
+    let q = quote(&life, 0, Some(amount));
+    let mut a = Explorer::default();
+    a.gear.offhand = Some(amount);
+    let at = life.entities[0].at;
+    for obstruction in ["main", "wall", "distance"] {
+        match obstruction {
+            "main" => a.pack.items.belt[0] = Some(Stack::one(4)),
+            "wall" => {
+                w.set(0, 117, 1, Block::Stone);
+            }
+            _ => life.entities[0].at[2] = -4.,
+        }
+        let before = a.pack.items.clone();
+        life.act(&mut w, &mut a, AIM, false, Some(Command::Use));
+        assert_eq!(a.gear.offhand, Some(amount), "{obstruction}");
+        assert_eq!(a.pack.items, before);
+        assert!(!life.careers[&7].traded);
+        w.set(0, 117, 1, Block::Air);
+        a.pack.items.belt[0] = None;
+        life.entities[0].at = at;
+    }
+    // A real foreground purchase takes priority over the table behind it.
+    w.set(0, 117, -1, Block::CraftingTable);
+    let aim = Aim {
+        hit: Some(([0, 117, -1], [0, 117, 0])),
+        ..AIM
+    };
+    life.act(&mut w, &mut a, aim, false, Some(Command::Use));
+    assert_eq!(a.station, Station::Closed);
+    assert_eq!(a.gear.offhand, Some(stack(EMERALD, 64 - q.cost.count)));
+    assert_eq!(a.pack.items.belt[0], Some(q.goods));
+    assert!(life.careers[&7].traded);
+}
+
+#[test]
+fn an_offhand_quill_or_emerald_pays_a_librarian_only_for_the_quoted_offer() {
+    let (mut w, mut life) = food_stall(1, 150, Block::Lectern, Profession::Librarian);
+    let mut a = Explorer::default();
+    let blank = Stack::one(386);
+    let offer = quote(&life, 0, Some(blank));
+    assert_eq!((offer.cost, offer.goods), (blank, Stack::one(EMERALD)));
+    a.gear.offhand = Some(blank);
+    life.act(&mut w, &mut a, AIM, false, Some(Command::Use));
+    assert_eq!(a.interaction.hand, Hand::Off);
+    assert_eq!(a.pack.items.belt[0], Some(offer.goods));
+    assert_eq!(a.gear.offhand, None);
+    let deal = quote(&life, 0, Some(Stack::one(EMERALD)));
+    assert_eq!(deal.ingredient, Some(Stack::one(340)));
+    assert_eq!(deal.goods.id, 403);
+    a.pack.items.belt[0] = None;
+    a.gear.offhand = Some(deal.cost);
+    for supplied in [false, true] {
+        a.pack.items.bag[0] = supplied.then_some(Stack::one(340));
+        assert_eq!(deal.payable(&a.pack.items, 0, a.gear.offhand), supplied);
+        life.act(&mut w, &mut a, AIM, false, Some(Command::Use));
+        assert_eq!(a.pack.items.bag[0], None);
+        assert_eq!(a.gear.offhand, (!supplied).then_some(deal.cost));
+        assert_eq!(a.pack.items.belt[0], supplied.then_some(deal.goods));
+    }
+}

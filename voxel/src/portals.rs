@@ -39,10 +39,8 @@ fn frame_matches(origin: Cell, z_axis: bool, mut read: impl FnMut(Cell) -> Block
     }
     (0..3).all(|y| {
         (0..2).all(|x| {
-            matches!(
-                read(shift(origin, z_axis, x, y)),
-                Block::Air | Block::Fire | Block::SoulFire | Block::NetherPortal
-            )
+            let block = read(shift(origin, z_axis, x, y));
+            block.is_fire() || matches!(block, Block::Air | Block::NetherPortal)
         })
     })
 }
@@ -202,6 +200,16 @@ pub fn scale_nether([x, y, z]: Cell, to_nether: bool) -> Cell {
 
 /// Match the twelve frame blocks bordering a 3×3 interior.
 pub fn end_frame(world: &mut World, clicked: Cell) -> Option<(Cell, [Cell; 12])> {
+    end_frame_where(world, clicked, |_| true)
+}
+
+/// Search all rings through the clicked frame. Two rings can share a
+/// side, so a missing eye disqualifies only the current candidate.
+pub fn end_frame_where(
+    world: &mut World,
+    clicked: Cell,
+    eligible: impl Fn(Cell) -> bool,
+) -> Option<(Cell, [Cell; 12])> {
     let [x, y, z] = clicked;
     for dz in -2..=2 {
         for dx in -2..=2 {
@@ -217,8 +225,22 @@ pub fn end_frame(world: &mut World, clicked: Cell) -> Option<(Cell, [Cell; 12])>
                 };
                 [cx.saturating_add(a), y, cz.saturating_add(b)]
             });
+            // Rows run clockwise from the north edge. A marked frame
+            // fixes the polarity for every other marked frame in this ring.
+            let mut inward = None;
             if cells.contains(&clicked)
-                && cells.iter().all(|&p| at(world, p) == Block::EndPortalFrame)
+                && cells.iter().copied().all(&eligible)
+                && cells.iter().enumerate().all(|(i, &p)| {
+                    let frame = at(world, p);
+                    let Some(turn) = frame.end_frame_turn() else {
+                        return frame == Block::EndPortalFrame;
+                    };
+                    let side = (i / 3) as u8;
+                    if turn != side && turn != (side + 2) % 4 {
+                        return false;
+                    }
+                    *inward.get_or_insert(turn != side) == (turn != side)
+                })
             {
                 return Some(([cx, y, cz], cells));
             }
@@ -227,11 +249,20 @@ pub fn end_frame(world: &mut World, clicked: Cell) -> Option<(Cell, [Cell; 12])>
     None
 }
 
-pub fn open_end(world: &mut World, [x, y, z]: Cell) {
-    for dx in -1..=1 {
-        for dz in -1..=1 {
-            set(world, [x + dx, y, z + dz], Block::EndPortal)
-        }
+/// Use the same footprint for terrain-only callers and live block removal.
+pub fn end_interior([x, y, z]: Cell) -> [Cell; 9] {
+    std::array::from_fn(|i| {
+        [
+            x.saturating_add((i / 3) as i32 - 1),
+            y,
+            z.saturating_add((i % 3) as i32 - 1),
+        ]
+    })
+}
+
+pub fn open_end(world: &mut World, center: Cell) {
+    for p in end_interior(center) {
+        set(world, p, Block::EndPortal);
     }
 }
 

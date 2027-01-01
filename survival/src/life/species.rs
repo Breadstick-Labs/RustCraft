@@ -133,6 +133,8 @@ bestiary! {
         [0.35, 0.6, 0.36], None, 20 16 2 75 40;
     Armadillo 38 Access::Creative(132, 29), "armadillo" "Armadillo" Animal Walk
         [0.7, 0.65, 0.26], Some([0.42, 0.39, 0.21875]), 12 16 0 32 40;
+    ArmorStand 90 Access::None, "armor_stand" "Armor Stand" Other Fixed
+        [0.5, 1.975, 1.7775], None, 20 0 0 0 0;
     Axolotl 39 Access::Creative(174, 71), "axolotl" "Axolotl" Axolotl Amphibious
         [0.75, 0.42, 0.2751], Some([0.375, 0.21, 0.09375]), 14 16 2 1 1;
     Bat 40 Access::Creative(139, 36), "bat" "Bat" Ambient Fly
@@ -213,6 +215,8 @@ bestiary! {
         [0.9, 1.87, 1.7765], Some([0.45, 0.935, 0.88825]), 30 16 0 75 40;
     MagmaCube 20 Access::Creative(62, 20), "magma_cube" "Magma Cube" Monster Hop
         [1.04, 1.04, 0.65], Some([0.52, 0.52, 0.325]), 16 16 2 75 0;
+    Mannequin 89 Access::None, "mannequin" "Mannequin" Other Fixed
+        [0.6, 1.8, 1.62], None, 20 0 0 0 0;
     Mooshroom 5 Access::Creative(96, 4), "mooshroom" "Mooshroom" Animal Walk
         [0.9, 1.4, 1.3], Some([0.45, 0.7, 0.69]), 10 16 0 75 40;
     Mule 61 Access::Creative(181, 78), "mule" "Mule" Animal Walk
@@ -309,6 +313,14 @@ bestiary! {
         [0.875, 0.95, 0.2751], None, 15 16 3 75 40;
 }
 
+impl Creature {
+    /// Displays have a resident identity and a targetable body, but no AI,
+    /// natural spawn cycle, eggs, or vehicle seats.
+    pub fn is_display(self) -> bool {
+        matches!(self, Self::Mannequin | Self::ArmorStand)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -331,7 +343,7 @@ mod tests {
             }
             assert!(!Creature::ALL[..index].contains(&kind));
         }
-        assert_eq!(Creature::ALL.len(), 89);
+        assert_eq!(Creature::ALL.len(), 91);
         assert_eq!(Creature::from_key("missing"), None);
         assert_eq!(Creature::Pigman.species().key, "zombified_piglin");
         assert_ne!(

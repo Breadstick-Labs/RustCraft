@@ -31,6 +31,183 @@ fn saved(w: &World) -> World {
     World::from_bytes(&data).unwrap()
 }
 
+fn end_ring(w: &mut World) -> [Cell; 12] {
+    for offset in -1..=1 {
+        w.set(offset, 100, -2, EndPortalFrameSouth);
+        w.set(2, 100, offset, EndPortalFrameWest);
+        w.set(offset, 100, 2, EndPortalFrameNorth);
+        w.set(-2, 100, offset, EndPortalFrameEast);
+    }
+    let (origin, frames) = rustcraft_voxel::portals::end_frame(w, [0, 100, -2]).unwrap();
+    assert_eq!(origin, SITE);
+    frames
+}
+
+fn insert_eye(life: &mut Life, w: &mut World, actor: &mut Explorer, p: Cell) {
+    let aim = Aim {
+        feet: [0.5, 102., 0.5],
+        hit: Some((p, [p[0], p[1] + 1, p[2]])),
+        ..LOOK
+    };
+    life.act(w, actor, aim, false, Some(Command::Use));
+}
+
+#[test]
+fn end_portal_observer_pulses_once_for_the_first_or_last_eye_across_reload() {
+    let socket = [0, 100, -2];
+    let watching = [0, 100, -3];
+    let sideways = [0, 99, -2];
+    for last in [false, true] {
+        let (mut w, mut life, mut actor) = arena(Generator::Void, Air);
+        let frames = end_ring(&mut w);
+        actor.pack.items.belt[0] = Some(Stack {
+            count: 13,
+            ..Stack::one(381)
+        });
+        if last {
+            for p in frames.into_iter().filter(|&p| p != socket) {
+                insert_eye(&mut life, &mut w, &mut actor, p);
+            }
+        }
+        for p in [watching, sideways] {
+            assert!(life.change(&mut w, p, Observer));
+            life.machines.edit(&mut w, p, [0., 0., 1.], [0, -1, 0]);
+        }
+        let players = [[0.5, 102., 0.5]];
+        life.tick(&mut w, &players);
+        life.take_changes();
+        insert_eye(&mut life, &mut w, &mut actor, socket);
+        assert_eq!(at(&mut w, SITE), if last { EndPortal } else { Air });
+        let spare = actor.pack.items.belt[0];
+        assert_eq!(spare.unwrap().count, if last { 1 } else { 12 });
+        for elapsed in 0..15 {
+            // Save before the first sample and again after the falling edge.
+            if matches!(elapsed, 0 | 5) {
+                w = saved(&w);
+                life = reload(&life);
+            }
+            if elapsed == 10 {
+                insert_eye(&mut life, &mut w, &mut actor, socket);
+                assert_eq!(actor.pack.items.belt[0], spare);
+            }
+            life.tick(&mut w, &players);
+            life.take_changes();
+            let expected = if matches!(elapsed, 2 | 3) { 15 } else { 0 };
+            assert_eq!(life.machines.signal(watching), expected, "{last} {elapsed}");
+            assert_eq!(life.machines.signal(sideways), 0);
+        }
+    }
+}
+
+#[test]
+fn end_portal_releases_chest_dispenser_and_unsupported_torch_once_across_reload() {
+    use rustcraft_voxel::portals;
+
+    let (mut w, mut life, mut actor) = arena(Generator::Void, Stone);
+    let frames = end_ring(&mut w);
+    let chest = [-1, 100, 0];
+    let dispenser = [1, 100, 0];
+    let torch = [0, 101, 0];
+    let diamonds = Stack {
+        count: 7,
+        ..Stack::one(264)
+    };
+    assert!(life.change(&mut w, chest, Chest));
+    assert!(life.open_storage(&mut w, chest));
+    *life.storage_slot(chest, 26).unwrap() = Some(diamonds);
+    assert!(life.change(&mut w, dispenser, Dispenser));
+    assert!(life.machines.load_dispenser(&mut w, dispenser, 262, 0, 64));
+    assert!(life.change(&mut w, torch, Torch));
+    life.torches.insert(torch);
+    actor.pack.items.belt[0] = Some(Stack {
+        count: 13,
+        ..Stack::one(381)
+    });
+    for &frame in &frames[..11] {
+        insert_eye(&mut life, &mut w, &mut actor, frame);
+    }
+    // Drain the placement updates before removing the torch's support.
+    life.tick(&mut w, &[LOOK.feet]);
+    life.take_changes();
+    assert_eq!(at(&mut w, torch), Torch);
+    assert_eq!(life.chest(chest).unwrap()[26], Some(diamonds));
+    assert!(drops(&life).is_empty());
+    insert_eye(&mut life, &mut w, &mut actor, frames[11]);
+    let changes = life.take_changes();
+    for p in portals::end_interior(SITE) {
+        assert_eq!(at(&mut w, p), EndPortal);
+        assert!(changes.contains(&p));
+    }
+    assert!(life.chest(chest).is_none());
+    assert!(life.machines.is_empty());
+    assert_eq!(life.machines.stored_stacks().next(), None);
+    assert_eq!(drops(&life), [4, 23, 54, 262, 264]);
+    assert!(
+        life.entities
+            .iter()
+            .any(|e| matches!(e.body, Body::Drop(s) if s == diamonds))
+    );
+
+    // Save with the support update pending. A repeated press on the last
+    // socket must leave the spare eye and all of the original drops alone.
+    w = saved(&w);
+    life = reload(&life);
+    insert_eye(&mut life, &mut w, &mut actor, frames[11]);
+    assert_eq!(actor.pack.items.belt[0], Some(Stack::one(381)));
+    for _ in 0..2 {
+        life.tick(&mut w, &[LOOK.feet]);
+        assert_eq!(at(&mut w, torch), Air);
+        assert!(!life.torches.contains(&torch));
+        assert_eq!(drops(&life), [4, 23, 50, 54, 262, 264]);
+    }
+}
+
+#[test]
+fn end_portal_preserves_packed_boxes_and_removes_paired_blocks_once() {
+    let (mut w, mut life, _) = arena(Generator::Void, Air);
+    let cargo = Stack::one(388);
+    assert!(life.change(&mut w, SITE, GreenShulkerBox));
+    *life.storage_slot(SITE, 7).unwrap() = Some(cargo);
+    let foot = [1, 100, 0];
+    let (head, other) = BedFootNorth.bed_partner(foot).unwrap();
+    assert!(life.change(&mut w, foot, BedFootNorth));
+    assert!(life.change(&mut w, head, other));
+    let lower = [-1, 99, 0];
+    let (upper, other) = IronDoor.door_partner(lower).unwrap();
+    assert!(life.change(&mut w, lower, IronDoor));
+    assert!(life.change(&mut w, upper, other));
+    let lever = [0, 100, 1];
+    assert!(life.change(&mut w, lever, LeverFloorNorth));
+    life.machines
+        .edit(&mut w, lever, LOOK.direction, [0, -1, 0]);
+    assert!(life.machines.interact(&mut w, lever, 0));
+    life.machines.tick(&mut w, 0);
+    assert_eq!(life.machines.signal(lever), 15);
+
+    life.open_end_portal(&mut w, SITE);
+    assert_eq!(life.machines.signal(lever), 0);
+    assert_eq!(at(&mut w, lower), Air);
+    for p in [SITE, upper, head, foot, lever] {
+        assert_eq!(at(&mut w, p), EndPortal);
+    }
+    assert_eq!(drops(&life), [69, 330, 355, GreenShulkerBox.launch_id()]);
+    let mut life: Life = reload(&life);
+    Life::check_custody(
+        [(Dimension::Overworld, &life)].into_iter(),
+        std::iter::empty(),
+    )
+    .unwrap();
+    let packed = life
+        .entities
+        .iter()
+        .find_map(|e| match e.body {
+            Body::Drop(s) if s.is_shulker_box() => Some(s),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(life.shulkers.take(packed).unwrap()[7], Some(cargo));
+}
+
 #[test]
 fn craft_pick_place_and_mine_only_the_portable_forms() {
     assert!(harvest_state(EndGateway, 278, false, true).is_none());
@@ -128,18 +305,23 @@ fn binding_tracks_dimension_and_removal_even_in_an_unloaded_column() {
     assert_eq!(bound.lodestone_target(&w), Some(SITE));
     let mut a: Explorer = reload(&a);
     a.pack.items.belt[0] = Some(bound);
+    a.gear.offhand = Some(bound);
     let nether = World::with_generator(7, Generator::TallNether);
     assert_eq!(bound.lodestone_target(&nether), None);
     a.check_lodestones(&nether);
     let mut w = saved(&w);
     a.check_lodestones(&w);
     assert_eq!(a.pack.items.belt[0], Some(bound));
+    assert_eq!(a.gear.offhand, Some(bound));
+    assert_eq!(a.offhand_view().unwrap().stack, Stack::one(692));
     assert_eq!(bound.lodestone_target(&w), Some(SITE));
     w.set(0, 100, 0, Air);
     a.check_lodestones(&saved(&w));
     assert_eq!(a.pack.items.belt[0], Some(Stack::one(692)));
+    assert_eq!(a.gear.offhand, Some(Stack::one(692)));
     w.set(0, 100, 0, Lodestone);
     assert_eq!(a.pack.items.belt[0].unwrap().lodestone_target(&w), None);
+    assert_eq!(a.gear.offhand.unwrap().lodestone_target(&w), None);
     l.act(&mut w, &mut a, LOOK, false, Some(Command::Use));
     assert_eq!(a.pack.items.belt[0], Some(bound));
 }
@@ -563,15 +745,17 @@ fn historical_player_and_world_have_no_anchor_or_gateway_clock() {
 
 #[test]
 fn nether_ores_bastions_supply_anchor_material_once_without_replacing_loot() {
+    use crate::stations::SNOUT;
     use rustcraft_voxel::{ChestSource, structures::Kind};
     let source = ChestSource::Landmark(Kind::BastionRemnant);
     let mut w = World::with_generator(1, Generator::NetherOres);
     // Two bastions in one seed supply enough for a recipe. The first also
-    // contains the older independent prize. A third chest misses the roll.
-    for (p, count) in [
-        ([-410, 33, 248], 4),
-        ([231, 33, 7], 4),
-        ([105, 40, -279], 0),
+    // contains the older independent prize. A third misses the anchor
+    // roll but draws the Snout pattern from its separate pool.
+    for (p, count, stencil) in [
+        ([-410, 33, 248], 4, false),
+        ([231, 33, 7], 4, false),
+        ([105, 40, -279], 0, true),
     ] {
         assert_eq!(w.chest_source(p), Some(source));
         let mut life = Life::default();
@@ -585,7 +769,13 @@ fn nether_ores_bastions_supply_anchor_material_once_without_replacing_loot() {
             slots.iter().flatten().find(|s| s.id == 4223).copied(),
             expected
         );
-        let old = slots.map(|s| s.filter(|s| s.id != 4223));
+        let pattern = stencil.then_some(Stack::one(SNOUT));
+        let mut patterns = slots.iter().flatten().filter(|s| s.id == SNOUT).copied();
+        assert_eq!(patterns.next(), pattern);
+        assert_eq!(patterns.next(), None);
+        // The generator without a furnished bastion has neither bonus.
+        // Every original prize must remain in its original slot.
+        let old = slots.map(|s| s.filter(|s| !matches!(s.id, 4223 | SNOUT)));
         for (generator, contents) in [
             (Generator::CURRENT.nether(), slots),
             (Generator::WILDERNESS.nether(), old),
@@ -625,6 +815,12 @@ fn nether_ores_bastions_supply_anchor_material_once_without_replacing_loot() {
         });
         assert_eq!(spilled.next(), expected);
         assert_eq!(spilled.next(), None);
+        let mut patterns = fresh.entities.iter().filter_map(|e| match e.body {
+            Body::Drop(s) if s.id == SNOUT => Some(s),
+            _ => None,
+        });
+        assert_eq!(patterns.next(), pattern);
+        assert_eq!(patterns.next(), None);
     }
 }
 

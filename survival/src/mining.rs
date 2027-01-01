@@ -57,6 +57,7 @@ pub(crate) fn harvest_state(
 pub(crate) struct Digging {
     pub required: u32,
     pub per_tick: u32,
+    pub wear: u8,
     pub drop: Option<Stack>,
     pub harvestable: bool,
 }
@@ -152,7 +153,7 @@ fn break_profile(
         ),
         18 => (20, Tool::Hoe, 0, if shears { 18 } else { 0 }),
         20 | 102 | 160 | 253 => (30, Tool::None, 0, 0),
-        21 => (300, Tool::Pick, 2, 351),
+        21 => (300, Tool::Pick, 2, 775),
         24 => (80, Tool::Pick, 1, 24),
         35 | 147 | 148 => (80, Tool::Shears, 0, block),
         6 | 31 | 32 | 37..=40 | 59 | 104 | 105 | 83 | 4273 | 4274 => (
@@ -234,10 +235,10 @@ fn break_profile(
         23 | 4377 | 4383 => (350, Tool::Pick, 1, block),
         4378 => (150, Tool::Pick, 0, block),
         25 => (80, Tool::Axe, 0, 25),
-        29 | 33 => (50, Tool::Pick, 0, block),
+        29 | 33 => (150, Tool::Pick, 0, block),
         55 => (0, Tool::None, 0, 331),
         64 => (300, Tool::Axe, 0, 324),
-        71 => (500, Tool::Pick, 1, 330),
+        71 => (500, Tool::Pick, 0, 330),
         69 => (50, Tool::None, 0, block),
         77 => (50, Tool::Pick, 0, block),
         70 | 207 | 208 => (50, Tool::Pick, 0, block),
@@ -249,6 +250,7 @@ fn break_profile(
         4285 => (20, Tool::Axe, 0, block),
         4286 => (300, Tool::Pick, 1, block),
         4287 => (50, Tool::Hoe, 0, block),
+        46 if material == Block::UnstableTnt => (0, Tool::None, 0, 0),
         46 => (0, Tool::None, 0, 46),
         49 | 4223 | 4384 => (5000, Tool::Pick, 4, block),
         4224 | 4225 | 4227 | 4228 => (30, Tool::None, 0, block),
@@ -264,8 +266,8 @@ fn break_profile(
         4174 | 4175 | 4179..=4186 => (350, Tool::Pick, 0, block),
         4337..=4353 => (200, Tool::Pick, 0, block),
         54 | 239 | 4250 => (250, Tool::Axe, 0, block),
-        240 => (2250, Tool::Pick, 1, 49),
-        241 => (300, Tool::Pick, 1, block),
+        240 => (2250, Tool::Pick, 0, 49),
+        241 => (300, Tool::Pick, 2, block),
         242 => (100, Tool::Pick, 0, block),
         243..=246 | 4111..=4113 | 4115..=4147 => (150, Tool::Pick, 1, block),
         4096 | 4275 | 4276 => (500, Tool::Pick, 1, block),
@@ -280,7 +282,7 @@ fn break_profile(
         4105 => (450, Tool::Pick, 3, 264),
         4106 => (450, Tool::Pick, 3, 645),
         4107 => (450, Tool::Pick, 2, 646),
-        4108 => (450, Tool::Pick, 2, 351),
+        4108 => (450, Tool::Pick, 2, 775),
         4109 => (450, Tool::Pick, 3, 331),
         4110 => (300, Tool::Pick, 1, 371),
         4148 | 4149 | 4151 | 4217 | 4219..=4222 | 4248 | 4251 => (150, Tool::Pick, 1, block),
@@ -310,7 +312,7 @@ fn break_profile(
                 GardenDrop::Soil => Block::Dirt.launch_id(),
                 GardenDrop::Clip | GardenDrop::ClipOrSilk if !shears => 0,
                 GardenDrop::Berries if !material.berries() => 0,
-                _ if material == Block::PaleMossFringe => 0,
+                _ if material.moss_fringe_mask() != 0 => 0,
                 _ => block,
             };
             (profile.hardness, tool, 0, drop)
@@ -321,7 +323,13 @@ fn break_profile(
             let shatter = material.pot_cracked()
                 || matches!(
                     profile.kind,
-                    Tool::Pick | Tool::Axe | Tool::Shovel | Tool::Hoe | Tool::Sword | Tool::Mace
+                    Tool::Pick
+                        | Tool::Axe
+                        | Tool::Shovel
+                        | Tool::Hoe
+                        | Tool::Sword
+                        | Tool::Mace
+                        | Tool::Trident
                 );
             (0, Tool::None, 0, if shatter { 336 } else { block })
         }
@@ -388,7 +396,7 @@ fn break_profile(
         }
         140 => {
             let hardness = match material.stair()?.source() {
-                Block::Stone | Block::MossyCobblestone | Block::MossyStoneBricks => 150,
+                Block::Stone | Block::MossyStoneBricks => 150,
                 Block::Sandstone => 80,
                 Block::EndStoneBricks => 300,
                 _ => 200,
@@ -470,10 +478,15 @@ fn break_profile(
     // Use half-speed units to keep the 1.5x foliage bonus exact. A fast
     // tool may still be too low a grade to collect the material.
     let mut speed = match (class, block) {
+        (Tool::Shears, 106 | 4278) => 4,
         (Tool::Shears, 35 | 147 | 148) => 10,
         (Tool::Shears, 18 | 193 | 194) => 30,
         (_, 30) if blade => 30,
-        (_, 18 | 106 | 193 | 194 | 4254 | 4278 | 4301 | 4302) if blade => 3,
+        (_, 18 | 86 | 91 | 103 | 106 | 193 | 194 | 201 | 4254 | 4256 | 4278 | 4301 | 4302)
+            if blade =>
+        {
+            3
+        }
         _ if class == preferred => 2 * u32::from(speed),
         _ => 2,
     };
@@ -497,8 +510,6 @@ fn break_profile(
             } else if block == 216 {
                 // An ordinary pick yields the dead form of the same species.
                 u64::from(material.coral()?.dead().variant())
-            } else if matches!(block, 21 | 4108) {
-                4
             } else if material
                 .stone_pillar()
                 .is_some_and(|(base, _)| base == Block::Deepslate)
@@ -521,6 +532,7 @@ fn break_profile(
                 0
             },
             count: match block {
+                78 => material.snow_layers()?,
                 21 | 73 | 74 | 80 | 82 | 4108 | 4109 => 4,
                 4235 if class == Tool::Pick => 4,
                 4235 => 2,
@@ -545,6 +557,13 @@ fn break_profile(
     Some(Digging {
         required,
         per_tick,
+        // Blade cuts on bamboo skip the timer but still pay for nonzero
+        // hardness. Shears also wear on instant plants. Lifting a pot is free.
+        wear: if block != 4328 && (hardness > 0 || shears && !material.is_fire()) {
+            profile.block_cost
+        } else {
+            0
+        },
         drop,
         harvestable: can_collect,
     })
@@ -577,9 +596,30 @@ fn joinery_preserves_portable_species_and_bamboo_swords_cut_in_one_tick() {
         assert_eq!(axe.ticks < plain.ticks, b != Block::BambooShoot, "{b:?}");
         if b.launch_id() == 203 {
             assert_eq!(plain.ticks, 30);
-            for sword in [268, 272, 267, 276, 283] {
+            for sword in [268, 272, 267, 276, 283, 663, 761] {
                 assert_eq!(harvest_state(b, sword, true, false).unwrap().ticks, 1);
             }
+        }
+    }
+}
+
+#[test]
+fn blades_and_shears_use_their_own_plant_speeds_on_every_pose() {
+    use rustcraft_voxel::Block;
+    for &b in Block::ALL {
+        let (blade, shears) = match b.launch_id() {
+            30 => (750, 750),
+            18 | 193 | 194 => (75, 750),
+            106 | 4278 => (75, 100),
+            86 | 91 | 103 | 201 | 4254 | 4256 | 4301 | 4302 => (75, 50),
+            35 | 147 | 148 => (50, 250),
+            1 | 200 => (50, 50),
+            _ => continue,
+        };
+        for tool in [268, 272, 267, 276, 283, 663, 761, 359] {
+            let expected = if tool == 359 { shears } else { blade };
+            let dig = digging_state(b, tool, 0, false, true).unwrap();
+            assert_eq!(dig.per_tick, expected, "{b:?} {tool}");
         }
     }
 }
@@ -673,4 +713,53 @@ fn workshop_mining_strips_the_pose_but_keeps_the_wear_stage() {
         assert!(tool.ticks < hand.ticks);
     }
     assert_eq!(count, 25);
+}
+
+#[test]
+fn dust_dot_and_cross_share_the_portable_drop_and_pick() {
+    use rustcraft_voxel::Block;
+    for dot in [false, true] {
+        for lit in [false, true] {
+            let state = Block::wire_state(dot, lit);
+            assert_eq!(state.launch_id(), 55);
+            assert_eq!(state.mining_state(), Block::wire_state(dot, false));
+            assert!(!state.is_solid());
+            assert_eq!(crate::placement::pick(state), Some(Stack::one(331)));
+            assert_eq!(
+                harvest_state(state, 0, false, true).unwrap().drop,
+                Some(Stack::one(331))
+            );
+        }
+    }
+}
+
+#[test]
+fn oriented_pistons_and_mossy_steps_keep_the_hardness_of_their_material() {
+    use rustcraft_voxel::Block;
+    let mut covered = [0; 3];
+    for &b in Block::ALL {
+        let (group, source) = match b.launch_id() {
+            29 => (0, Block::Stone),
+            33 => (1, Block::Stone),
+            _ if b
+                .stair()
+                .is_some_and(|s| s.source() == Block::MossyCobblestone) =>
+            {
+                (2, Block::Cobblestone)
+            }
+            _ => continue,
+        };
+        let with_pick = harvest_state(b, 278, false, true).unwrap();
+        assert_eq!(
+            with_pick.ticks,
+            harvest_state(source, 278, false, true).unwrap().ticks,
+            "{b:?}"
+        );
+        assert_eq!(with_pick.drop, crate::placement::pick(b), "{b:?}");
+        let by_hand = harvest_state(b, 0, false, true).unwrap();
+        assert_eq!(by_hand.drop.is_some(), group != 2, "{b:?}");
+        assert!(by_hand.ticks > with_pick.ticks);
+        covered[group] += 1;
+    }
+    assert!(covered.into_iter().all(|poses| poses >= 6));
 }

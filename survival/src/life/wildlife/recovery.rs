@@ -50,6 +50,11 @@ struct Cure {
     left: u16,
 }
 
+fn starting_profession(roll: u64) -> Profession {
+    let draw = mix(roll ^ 0x17da_2094);
+    Profession::ALL[(draw % Profession::ALL.len() as u64) as usize]
+}
+
 impl Recovery {
     pub(in crate::life) fn check_records(
         &self,
@@ -67,6 +72,18 @@ impl Recovery {
 
     pub(super) fn admit(&mut self, id: u64) {
         self.patients.entry(id).or_default();
+    }
+
+    /// A zombie villager's own egg gives its child a fresh profession
+    /// without the gear and age rolls of an ordinary surface spawn.
+    pub(super) fn admit_egg_child(&mut self, id: u64, roll: u64) {
+        self.patients.insert(
+            id,
+            Infection {
+                young_nitwit: starting_profession(roll) == Profession::Nitwit,
+                ..Default::default()
+            },
+        );
     }
 
     pub(in crate::life) fn is_empty(&self) -> bool {
@@ -211,8 +228,7 @@ impl Life {
 
     pub(super) fn infected_arrival(&mut self, w: &World, mob: Mob, roll: u64) {
         let mut look = Outfit::newcomer(Origin::at(w, mob.at));
-        let draw = mix(roll ^ 0x17da_2094);
-        let profession = Profession::ALL[(draw % Profession::ALL.len() as u64) as usize];
+        let profession = starting_profession(roll);
         let body = if mob.young {
             Body::Young(Creature::Zombie)
         } else {
@@ -263,6 +279,33 @@ impl Life {
         self.resolve_strike(w, id, source, &mut WeaponImpact::default());
     }
 
+    /// Direct blows raise a stationary guardian's spines before the blow
+    /// itself is resolved. Do not send another melee action back through
+    /// this path. Returned damage cannot recursively trigger other spines.
+    pub(super) fn answer_spines(&mut self, index: usize, attacker: u64) {
+        let target = &self.entities[index];
+        if !matches!(
+            target.body,
+            Body::Creature(Creature::Guardian | Creature::ElderGuardian)
+        ) || attacker == target.id
+            || self.brains.get(&target.id).is_some_and(|b| !b.spines())
+        {
+            return;
+        }
+        let Some(source) = self
+            .entities
+            .iter_mut()
+            .find(|e| e.id == attacker && e.health > 0)
+        else {
+            return;
+        };
+        let hit = combat::creature_hit(&mut self.creature_recovery, attacker, self.time, 2);
+        if hit > 0 {
+            let (damage, _) = self.alchemy.physical_hit(source, hit, &mut self.recovery);
+            rescue::hands!(self).injure(source, damage, &mut self.alchemy);
+        }
+    }
+
     pub(super) fn resolve_strike(
         &mut self,
         w: &World,
@@ -278,7 +321,7 @@ impl Life {
         } else if source.kind == Creature::Fox {
             let bite = source.kind.species().hit;
             if let Some(item) = self.families.fox_weapon(source.id) {
-                mouth = Some(item.spells());
+                mouth = Some(item.active_spells());
                 combat::armed_hit(bite, item)
             } else {
                 bite
@@ -295,6 +338,8 @@ impl Life {
                 Creature::Guardian
                     | Creature::ElderGuardian
                     | Creature::Warden
+                    | Creature::Nautilus
+                    | Creature::ZombieNautilus
                     | Creature::Dolphin
                     | Creature::PolarBear
                     | Creature::Panda
@@ -317,13 +362,30 @@ impl Life {
             dose = brain.melee_dose(attacker, &self.recovery, self.rules.difficulty);
         }
         let world_time = self.world_time();
-        let Some(e) = self
+        let Some(index) = self
             .entities
-            .iter_mut()
-            .find(|e| e.id == id && e.health > 0)
+            .iter()
+            .position(|e| e.id == id && e.health > 0)
         else {
             return;
         };
+        if source.kind == Creature::Goat
+            && matches!(
+                self.entities[index].body,
+                Body::Creature(Creature::ArmorStand)
+            )
+        {
+            // The ram can move a stand, never hurt it or count as a tap.
+            if self.rules.mob_griefing {
+                let impulse = goats::ram_impulse(source, self.entities[index].at);
+                self.displays.entry(id).or_default().ram(impulse);
+            }
+            return;
+        }
+        if !matches!(source.kind, Creature::Guardian | Creature::ElderGuardian) {
+            self.answer_spines(index, source.id);
+        }
+        let e = &mut self.entities[index];
         if combat::storm_protected(&self.creature_recovery, e, self.time) {
             return;
         }
@@ -360,6 +422,9 @@ impl Life {
         }
         rescue::hands!(self).injure(e, damage, &mut self.alchemy);
         if landed {
+            if source.kind.nautilus() {
+                impact.knockback = 1;
+            }
             if let Some(spells) = mouth {
                 // Rescue can consume the defender's totem and grant fire
                 // resistance on this very hit. Never shorten an existing burn.
@@ -534,6 +599,14 @@ impl Life {
             && let Some(struck) = Mob::snapshot(e, &self.environment, false, self.time)
         {
             self.protect_caravan(struck, brain::Focus::Creature(source.id));
+            return;
+        }
+        if landed
+            && e.health > 0
+            && matches!(e.body, Body::Creature(kind) if kind.nautilus())
+            && let Some(struck) = Mob::snapshot(e, &self.environment, false, self.time)
+        {
+            self.provoke_nautilus(struck, brain::Focus::Creature(source.id));
             return;
         }
         if landed

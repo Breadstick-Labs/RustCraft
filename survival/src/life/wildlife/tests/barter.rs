@@ -2,7 +2,10 @@ use super::*;
 use crate::enchant::SOUL_SPEED;
 use Creature::{Piglin, PiglinBrute, Pigman};
 
+mod food;
 mod guard;
+mod nuggets;
+mod stash;
 mod view;
 
 fn reload(l: &mut Life) {
@@ -314,4 +317,20 @@ fn a_new_piglin_cannot_collect_an_unallocated_brains_payment() {
     add(&mut l, Piglin, 1, 0);
     ticks(&mut l, &mut w, point(20, 0), 1);
     assert!(drops(&l).is_empty());
+}
+
+#[test]
+fn peaceful_keeps_a_paid_piglin_through_the_last_inspection_tick() {
+    let (mut l, mut w) = arena();
+    let id = add(&mut l, Piglin, 0, 0);
+    let (mut actor, _) = buyer();
+    assert!(l.offer_gold(&mut actor, 0, 0));
+    ticks(&mut l, &mut w, point(6, 0), 119);
+    assert!(l.brains[&id].inspecting_gold());
+    l.rules.difficulty = Difficulty::Peaceful;
+    reload(&mut l);
+    ticks(&mut l, &mut w, point(6, 0), 1);
+    assert!(!l.brains[&id].inspecting_gold());
+    assert_eq!(drops(&l).len(), 1);
+    assert_ne!(drops(&l)[0].id, 266);
 }

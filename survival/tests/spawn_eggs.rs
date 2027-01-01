@@ -200,7 +200,8 @@ fn malformed_metadata_blocked_uses_and_disabled_mobs_never_create_a_substitute()
     actor.pack.items.belt[0] = Some(egg(54));
     life.act(&mut w, &mut actor, aim(), false, Some(Command::Use));
     assert!(life.entities.is_empty());
-    assert_eq!(actor.pack.items.belt[0], None);
+    assert_eq!(actor.pack.items.belt[0], Some(egg(54)));
+    assert!(!actor.journal.used.contains_key(&383));
 }
 
 #[test]
@@ -523,6 +524,10 @@ fn matching_land_animal_eggs_produce_offspring_and_never_consume_a_mismatch() {
         if !matches!(
             entry.kind,
             Creature::Armadillo
+                | Creature::Husk
+                | Creature::Frostbite
+                | Creature::Drowned
+                | Creature::SulfurCube
                 | Creature::Ocelot
                 | Creature::PolarBear
                 | Creature::Rabbit
@@ -563,6 +568,10 @@ fn matching_land_animal_eggs_produce_offspring_and_never_consume_a_mismatch() {
         assert!(matches!(life.entities[1].body,Body::Young(k) if k==entry.kind));
         let child = &life.entities[1];
         if let Some(hp) = match entry.kind {
+            Creature::Husk | Creature::Frostbite | Creature::Drowned => {
+                Some(entry.kind.species().health)
+            }
+            Creature::SulfurCube => Some(4),
             Creature::Piglin => Some(16),
             Creature::Hoglin | Creature::Zoglin => Some(40),
             Creature::Strider => Some(20),

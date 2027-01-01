@@ -13,7 +13,7 @@ fn ore_furnace_routes_accept_silk_and_legacy_inputs() {
         (4105, 264, 0),
         (4106, 266, 0),
         (4107, 265, 0),
-        (4108, 351, 4),
+        (4108, 775, 0),
         (4109, 331, 0),
         (4110, 266, 0),
         (14, 266, 0),
@@ -331,4 +331,58 @@ fn redstone_lights_on_fresh_attack_between_mining_samples() {
     life.act(&mut world, &mut actor, AIM, false, Some(Command::Attack));
     assert_eq!(world.get(4, 114, 4), Block::DeepslateGlowingOre);
     assert_eq!(life.entities[0].health, 19);
+}
+
+#[test]
+fn lapis_from_both_ore_depths_packs_as_a_mineral_and_grinds_into_blue_dye() {
+    let gem = Stack::one(775);
+    let dye = Stack::dye(4).unwrap();
+    assert_eq!(
+        dye,
+        Stack {
+            meta: 4,
+            ..Stack::one(351)
+        }
+    );
+    assert_eq!(gem.dye_color(), None);
+    let (slot, stack, label) = creative::search("lapis_lazuli").next().unwrap();
+    assert_eq!(creative::key(usize::from(slot)), Some("lapis_lazuli"));
+    assert_eq!(stack, Stack { count: 64, ..gem });
+    assert_eq!(label, "Lapis Lazuli");
+    for stack in [gem, dye] {
+        let saved = serde_json::to_vec(&stack).unwrap();
+        assert_eq!(serde_json::from_slice::<Stack>(&saved).unwrap(), stack);
+    }
+    for ore in [21, 4108] {
+        let mining = harvest(ore, 762, false, true).unwrap().drop.unwrap();
+        assert_eq!(mining, Stack { count: 4, ..gem });
+        assert_eq!(harvest(ore, 270, false, true).unwrap().drop, None);
+        for station in [Block::Furnace, Block::BlastFurnace] {
+            assert_eq!(Furnace::result_at(station, Stack::one(ore)), Some(gem));
+        }
+    }
+    let mut grid = CraftGrid::default();
+    grid.slots.fill(Some(dye));
+    assert_eq!(grid.result(true), None);
+    grid.slots.fill(Some(gem));
+    let mut pack = Inventory::default();
+    assert_eq!(grid.collect(true, &mut pack), Some(Stack::one(22)));
+    grid.slots[0] = pack.belt[0].take();
+    assert_eq!(
+        grid.collect(false, &mut pack),
+        Some(Stack { count: 9, ..gem })
+    );
+    grid.slots[4] = pack.belt[0].take();
+    assert_eq!(grid.collect(false, &mut pack), Some(dye));
+    assert_eq!(grid.slots[4], Some(Stack { count: 8, ..gem }));
+    grid.slots[0] = Some(Stack::one(35));
+    assert_eq!(grid.result(false), None);
+    grid.slots[4] = Some(dye);
+    assert_eq!(
+        grid.result(false),
+        Some(Stack {
+            meta: 11,
+            ..Stack::one(35)
+        })
+    );
 }

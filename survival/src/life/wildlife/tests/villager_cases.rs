@@ -178,7 +178,15 @@ fn every_job(generator: rustcraft_voxel::Generator, tender: u16, other: u16) {
                         press(&mut life, &mut w, &mut actor, x, z, short),
                         Some(short)
                     );
-                    (7, Stack::one(299))
+                    let view =
+                        life.village_view(point(x, z + 2), actor.owner, &life.resident_views());
+                    let sale = view
+                        .market_offer(&life.entities[0], 0, Some(short))
+                        .unwrap();
+                    assert_eq!(sale.cost, quantity(tender, 7));
+                    assert!(sale.goods.leather_tint().is_some());
+                    assert_eq!(sale.goods.without_leather_tint(), Some(Stack::one(299)));
+                    (7, sale.goods)
                 } else {
                     (offer.price, offer.sells)
                 };

@@ -71,6 +71,21 @@ pub(super) fn desert(b: &mut Brush) {
             b.chest(x, -6, z);
         }
     }
+    if b.fields() {
+        // A sand drift below the collapsed east edge of the vault. Keep
+        // its full width on the intact floor, clear of the TNT and caches.
+        let mut sand: [(i32, i32); 9] =
+            std::array::from_fn(|i| (3 + i as i32 % 3, 1 + i as i32 / 3));
+        sand.sort_unstable_by_key(|&(x, z)| {
+            crate::climate::hash(b.variant(), x.into(), -6, z.into())
+        });
+        let count = 5 + (b.variant() % 3) as usize;
+        for (i, (x, z)) in sand.into_iter().enumerate() {
+            b.set(x, -6, z, if i < count { DesertPyramidSand } else { Sand });
+        }
+        let (x, z) = sand[count];
+        b.set(x, -5, z, DesertPyramidSand);
+    }
     flight(b, [-7, -7, 6], 2, -7, CutSandstone, SandstoneSlab);
     b.interior(0, 2, -3);
     b.focus(0, -8, 2);

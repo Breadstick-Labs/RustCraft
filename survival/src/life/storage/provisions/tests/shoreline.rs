@@ -95,7 +95,7 @@ fn new_library_and_coastal_chests_skip_generic_bread_and_apples() {
                 if before.is_some_and(|t| matches!(t.id, 260 | 297)) {
                     seen = true;
                 } else if before.is_some() {
-                    assert_eq!(before, after);
+                    assert_eq!(before.map(fields_prize), after);
                 }
                 assert!(
                     !after.is_some_and(|t| matches!(t.id, 260 | 297)),
@@ -108,17 +108,17 @@ fn new_library_and_coastal_chests_skip_generic_bread_and_apples() {
 }
 
 #[test]
-fn clearing_generic_bread_keeps_one_rolled_prize_from_the_actual_hold() {
+fn map_and_ruin_charts_take_priority_over_empty_store_fallbacks() {
     use Kind::*;
     for (seed, p, kind, id, count) in [
-        (-9209079369907180417i64, [425, 60, 204], Shipwreck, 288, 3),
+        (-9209079369907180417i64, [425, 60, 204], Shipwreck, 823, 1),
         (-6560977125532209947, [10, 60, 302], Shipwreck, 452, 10),
         (-6631150705520731608, [-226, 60, 151], Shipwreck, 452, 8),
         (
             -7807763416794670390,
             [427, 42, -196],
             ColdOceanRuins,
-            263,
+            823,
             1,
         ),
     ] {

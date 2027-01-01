@@ -5,6 +5,7 @@ use crate::environment::Precipitation;
 use brain::Focus;
 use rustcraft_voxel::player::body_contact;
 
+mod escort;
 #[cfg(test)]
 mod tests;
 
@@ -56,6 +57,10 @@ pub(super) struct Pod {
     unseen: u8,
     playing: u8,
     play_after: u64,
+    // As with swimmer selection, a returning rider must be visible
+    // and steering again before we resume following.
+    #[serde(skip)]
+    escort: Option<escort::Escort>,
     #[serde(skip)]
     swimmer: Option<u64>,
     #[serde(skip)]
@@ -275,7 +280,10 @@ impl Life {
             brain.next_attack = s.now + 20;
         }
         state.playing = state.playing.saturating_sub(1);
-        if brain.plan.goal == Goal::Forage
+        // Tracking a floating object is possible even with pickups off.
+        // Redirecting the stack, like picking it up, needs mob griefing.
+        if self.rules.mob_griefing
+            && brain.plan.goal == Goal::Forage
             && let Some(i) = toy
             && dist(brain.plan.destination, e.at) < 1.44
             && visible(w, moved, brain.plan.destination)
@@ -440,6 +448,7 @@ impl Pod {
         let me = s.me;
         let now = s.now;
         let roll = s.draw(w);
+        let previous = self.escort.take();
         if let Some(defense) = self.defend(w, s, old)
             && water
             && self.submerged < AIR - 140
@@ -485,21 +494,9 @@ impl Pod {
         }) {
             return Plan::escape(me, threat.at, 0.23).target(Focus::Creature(threat.id));
         }
-        if let Some(p) = s
-            .players
-            .iter()
-            .filter(|p| {
-                p.active && p.rowing && dist(p.feet, me.at) <= 25. && visible(w, me, p.feet)
-            })
-            .min_by(|a, b| {
-                dist(a.feet, me.at)
-                    .total_cmp(&dist(b.feet, me.at))
-                    .then(a.owner.cmp(&b.owner))
-            })
-        {
-            return Plan::go(Goal::Follow, above(p.feet, -0.6), 0.32)
-                .within(1.8)
-                .target(Focus::Player(p.owner));
+        if let Some((pilot, plan)) = escort::follow(w, s, old, previous) {
+            self.escort = Some(pilot);
+            return plan;
         }
         if let Some(toy) = toy {
             return Plan::go(Goal::Forage, toy, 0.21).within(0.6);

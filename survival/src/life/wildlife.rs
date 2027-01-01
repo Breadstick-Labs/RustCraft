@@ -15,12 +15,17 @@ mod barter;
 pub(super) mod bat;
 pub(super) mod bees;
 mod brain;
+mod caravan;
 mod copper;
 pub(super) use copper::Patina;
 mod crossing;
 pub use crossing::GateGuests;
 pub(super) use crossing::GateIntent;
 mod cubes;
+mod dispenser;
+pub(super) use dispenser::outlet_order;
+pub(super) mod display;
+pub use display::DisplayGear;
 mod dolphin;
 mod endermen;
 mod family;
@@ -30,6 +35,7 @@ mod frogs;
 pub(super) mod glow;
 mod goats;
 mod guardian_patrol;
+mod happy_ghast;
 mod hatch;
 mod heat;
 mod herd;
@@ -47,17 +53,19 @@ mod polar;
 pub(super) use insomnia::NightWatch;
 mod loadout;
 mod losses;
+mod nautilus;
 mod navigation;
 mod nearby;
 mod pond;
 mod projectiles;
 mod rabbits;
 mod raids;
-pub(super) use raids::Raids;
+pub(super) use raids::{Bells, Raids};
 pub mod recovery;
 mod relic;
 pub mod schools;
 pub(super) mod sentries;
+pub use relic::OminousLoad;
 pub(super) use relic::{CarriedOmens, Relics};
 mod silverfish;
 mod sniffer;
@@ -90,16 +98,14 @@ const DETOURS_PER_TICK: u8 = 12;
 #[derive(Clone, Copy)]
 pub(super) struct Observer {
     pub(super) feet: Point,
+    pub(super) height: f32,
     pub(super) owner: u64,
     eye: Point,
     pub(super) gaze: Point,
     motion: Point,
-    held: u16,
-    held_meta: u64,
-    bee_lure: bool,
-    fungus_rod: bool,
-    carrot_rod: bool,
+    hands: [Option<Stack>; 2],
     helmet: u16,
+    empty_armor: [bool; 4],
     pub(super) active: bool,
     pub(super) vulnerable: bool,
     pub(super) position_only: bool,
@@ -114,7 +120,7 @@ pub(super) struct Observer {
     quiet: bool,
     swimming: bool,
     startling: bool,
-    pub(super) rowing: bool,
+    pub(super) piloting: bool,
     ride_or_flight: bool,
     animal_mount: Option<u64>,
     struck: bool,
@@ -122,19 +128,56 @@ pub(super) struct Observer {
 }
 
 impl Observer {
+    pub(super) fn body(&self) -> rustcraft_voxel::player::PlayerBody {
+        rustcraft_voxel::player::PlayerBody {
+            feet: self.feet,
+            height: self.height,
+        }
+    }
+
+    pub(super) fn pushed_body(&self, w: &World) -> rustcraft_voxel::player::PlayerBody {
+        let mut body = self.body();
+        body.feet = w.pushed_feet(body);
+        body
+    }
+
+    // Attraction is visual. Either hand can draw a creature's attention
+    // without spending, transferring or otherwise using the item.
+    fn offers(&self, accepts: impl FnMut(Stack) -> bool) -> bool {
+        self.hands.into_iter().flatten().any(accepts)
+    }
+
+    pub(super) fn looting(players: &[Self], owner: u64) -> u8 {
+        players
+            .iter()
+            .find(|p| !p.position_only && p.active && p.owner == owner)
+            .and_then(|p| p.hands[0])
+            .map_or(0, |s| s.active_spells().level(21))
+    }
+
+    fn holds(&self, item: u16) -> bool {
+        self.offers(|s| s.id == item)
+    }
+
+    pub(super) fn equipment_vacant(&self, slot: Slot) -> bool {
+        match slot {
+            Slot::Offhand => self.hands[1].is_none(),
+            Slot::Armor(i) => self.empty_armor.get(usize::from(i)) == Some(&true),
+            _ => false,
+        }
+    }
+
     pub(super) fn at(feet: Point) -> Self {
         Self {
             feet,
+            height: rustcraft_voxel::player::HEIGHT,
             eye: above(feet, 1.62),
             gaze: [0.; 3],
             motion: [0.; 3],
             owner: 0,
-            held: 0,
-            held_meta: 0,
-            bee_lure: false,
-            fungus_rod: false,
-            carrot_rod: false,
+            hands: [None; 2],
             helmet: 0,
+            empty_armor: [false; 4],
             active: true,
             vulnerable: true,
             position_only: true,
@@ -153,7 +196,7 @@ impl Observer {
             animal_mount: None,
             struck: false,
             grounded: true,
-            rowing: false,
+            piloting: false,
         }
     }
 
@@ -163,22 +206,14 @@ impl Observer {
             actor.vitals.health > 0 && actor.journey.ending != crate::encounter::Ending::Reading;
         Self {
             feet: player.feet,
+            height: player.height(),
             owner: actor.owner,
-            eye: player.eye().to_array(),
+            eye: actor.aiming_player(player).eye().to_array(),
             gaze: player.forward().to_array(),
             motion: player.throw_motion(),
-            held: actor.pack.items.belt[player.slot].map_or(0, |s| s.id),
-            held_meta: actor.pack.items.belt[player.slot].map_or(0, |s| s.meta),
+            hands: [actor.pack.items.belt[player.slot], actor.gear.offhand],
             helmet: actor.gear.armor[0].map_or(0, |s| s.id),
-            bee_lure: actor.pack.items.belt[player.slot].is_some_and(bees::food),
-            carrot_rod: [actor.pack.items.belt[player.slot], actor.gear.offhand]
-                .into_iter()
-                .flatten()
-                .any(|s| s.id == 643),
-            fungus_rod: [actor.pack.items.belt[player.slot], actor.gear.offhand]
-                .into_iter()
-                .flatten()
-                .any(|s| s.id == 707),
+            empty_armor: actor.gear.armor.map(|slot| slot.is_none()),
             active,
             vulnerable: active && actor.mode != crate::progress::Mode::Creative,
             position_only: false,
@@ -197,7 +232,7 @@ impl Observer {
             poisoned: actor.poison > 0 || actor.gear.active(Effect::Poison).is_some(),
             slow: actor.gear.active(Effect::Slowness).is_some(),
             quiet: player.sneaking,
-            rowing: false,
+            piloting: false,
             ride_or_flight: actor.flying || actor.mount.is_some(),
             animal_mount: match actor.mount {
                 Some(Ride::Horse(id) | Ride::Pig(id)) => Some(id),
@@ -230,6 +265,7 @@ struct Mob {
     aid_health: Option<u16>,
     form: Form,
     llama_strength: u8,
+    harnessed: bool,
 }
 
 impl Mob {
@@ -258,6 +294,7 @@ impl Mob {
             aid_health: None,
             form: Form::Natural,
             llama_strength: 0,
+            harnessed: false,
             veiled: false,
         }
     }
@@ -295,6 +332,7 @@ impl Mob {
             aid_health: None,
             form: e.form,
             llama_strength: 0,
+            harnessed: false,
             veiled: false,
         })
     }
@@ -558,10 +596,13 @@ impl Life {
 
         let targets = self.lead_targets(w, players);
         let mut mobs = self.prepare_mobs(w, players, night);
+        let caravans = self.caravans(&mobs, &targets);
+        let ram_stands = self.ram_stands(w, players, &mobs);
         let play = self.piglin_play(w, &mobs, &mut seats);
         self.shoulder_calls(&mobs, players);
         self.armadillo_steps(w, players, &mut mobs);
         let mut collected = BTreeSet::new();
+        let mut panda_food = pandas::Forage::default();
         let mut finds = std::collections::BTreeMap::new();
         for (index, mob) in &mut mobs {
             if mob.kind == Creature::WanderingTrader && !mob.young {
@@ -589,6 +630,7 @@ impl Life {
         let mut moved_pets = Vec::new();
         let mut breached = Vec::new();
         let mut copper = copper::Work::new(&mobs, &self.brains, now);
+        let mut gold = hostile::GoldHolders::new(players);
         // Rotate priority so the same individuals cannot take every search.
         let first = (now as usize).wrapping_mul(usize::from(DETOURS_PER_TICK)) % mobs.len().max(1);
         for &(index, me) in mobs[first..].iter().chain(&mobs[..first]) {
@@ -639,7 +681,7 @@ impl Life {
                     .and_then(|mill| mill.destination(me.id, me.at))
                     .or_else(|| self.workplace(me))
             };
-            let senses = Senses {
+            let mut senses = Senses {
                 trusted: self.families.trust.get(&me.id).copied(),
                 lead: targets.get(&me.id).copied(),
                 me,
@@ -670,6 +712,9 @@ impl Life {
                         seat.is_some_and(|(_, last)| now.saturating_sub(last) <= 5)
                     }),
             };
+            if me.kind == Creature::Panda && !me.young {
+                senses.work = self.panda_turn(w, &senses, &mut panda_food, &mut collected);
+            }
             if me.kind == Creature::Bee {
                 self.fly_bee(w, index, &senses, &mut arrivals, &mut actions);
                 continue;
@@ -697,6 +742,11 @@ impl Life {
             if seated {
                 continue;
             }
+            let offer = if me.kind == Creature::Villager {
+                self.hero_gift_turn(w, index, &senses)
+            } else {
+                barter
+            };
             let brain = self
                 .brains
                 .entry(me.id)
@@ -730,7 +780,7 @@ impl Life {
             } else {
                 e.weapon()
             };
-            if let Some(plan) = barter.or_else(|| play.get(&me.id).copied()) {
+            if let Some(plan) = offer.or_else(|| play.get(&me.id).copied()) {
                 brain.plan = plan.until(now + 1);
                 brain.next_thought = now + 1;
                 if !seats.contains_key(&me.id) {
@@ -783,6 +833,8 @@ impl Life {
                 };
                 if me.kind == Creature::Pigman {
                     brain.update_pigman_alarm(&senses, &mut self.environment.angry, &mut actions);
+                } else if me.kind == Creature::Piglin {
+                    gold.watch(w, &senses, brain);
                 }
                 if me.kind == Creature::Vindicator || hand.spear() {
                     brain.attack(w, &senses, &mut actions, true);
@@ -1023,7 +1075,7 @@ impl Life {
             if me.kind == Creature::Pig
                 && senses.ridden
                 && let Some(Some((owner, _))) = self.saddles.get(&me.id)
-                && let Some(p) = senses.player(*owner).filter(|p| p.carrot_rod)
+                && let Some(p) = senses.player(*owner).filter(|p| p.holds(643))
             {
                 // Only the seated rider controls the pig. Keep ordinary terrain,
                 // collision and lead handling, and reconsider heading every tick.
@@ -1107,7 +1159,15 @@ impl Life {
                     w,
                     e,
                     &senses,
-                    (speed, self.rules, too_hot, driver, hand),
+                    (
+                        speed,
+                        self.rules,
+                        too_hot,
+                        driver,
+                        hand,
+                        caravans.get(&me.id).copied(),
+                        &ram_stands,
+                    ),
                     &mut actions,
                     &mut searches,
                 );
@@ -1123,6 +1183,8 @@ impl Life {
                 }
                 if me.kind == Creature::Pigman {
                     brain.update_pigman_alarm(&senses, &mut self.environment.angry, &mut actions);
+                } else if me.kind == Creature::Piglin {
+                    gold.watch(w, &senses, brain);
                 }
                 if e.at != me.at
                     && (rider.is_some_and(|&r| {
@@ -1211,13 +1273,8 @@ impl Life {
             if thorns(e) && !combat::storm_protected(&self.creature_recovery, e, now) {
                 rescue::hands!(self).injure(e, self.alchemy.damage(e, 1), &mut self.alchemy);
             }
-            if cell(e.at) != cell(me.at) {
-                let [x, y, z] = cell(e.at);
-                if w.loaded_block([x, y - 1, z])
-                    .is_some_and(|b| b.is_solid() && !matches!(b.launch_id(), 35 | 171))
-                {
-                    self.machines.vibrate(w, [x, y, z], now, 1, false);
-                }
+            if terrain::step_vibrates(w, me, e.at) {
+                self.machines.vibrate(w, cell(e.at), now, 1, false);
             }
             if matches!(me.kind, Creature::Fox | Creature::Rabbit)
                 && let Some(site) = brain.bite_site(w, e, now)
@@ -1264,6 +1321,7 @@ impl Life {
         // split forms take their first turn on the next tick.
         let mut fallen = Vec::new();
         let mut spilled = Vec::new();
+        let mut discarded = Vec::new();
         let mut vanished = Vec::new();
         self.entities.retain_mut(|e| {
             e.spend_carried_health();
@@ -1305,24 +1363,26 @@ impl Life {
                 fallen.push(e.clone());
             }
             if let Body::Drop(item) = e.body
-                && (e.health == 0 || e.age >= if item.id == 689 { 12_000 } else { 6000 })
+                && (e.health == 0 || e.age >= pickups::lifetime(item.id))
             {
-                if let Some(contents) = self.shulkers.take(item) {
-                    for stack in contents.into_iter().flatten() {
-                        if e.health == 0 && e.at[1] >= w.min_y() as f32 - 64. {
-                            spilled.push((e.at, stack));
-                        } else {
-                            self.apiary.discard(stack);
-                            self.library.discard(stack);
-                        }
+                if e.health == 0 && e.at[1] >= w.min_y() as f32 - 64. {
+                    if let Some(slots) = self.shulkers.take(item) {
+                        spilled.extend(slots.into_iter().flatten().map(|s| (e.at, s)));
+                    }
+                    if let Some(items) = self.bundles.take(item) {
+                        spilled.extend(items.into_iter().map(|s| (e.at, s)));
                     }
                 }
-                self.apiary.discard(item);
-                self.library.discard(item);
+                if item.has_payload() {
+                    discarded.push(item);
+                }
                 return false;
             }
             e.health > 0
         });
+        for item in discarded {
+            self.discard_home(item);
+        }
         self.discard_mob_cargo(vanished);
         for (at, stack) in spilled {
             self.drop_stack(at, stack);
@@ -1386,7 +1446,12 @@ impl Life {
             }
             if matches!(
                 e.body,
-                Body::Creature(Creature::Endermite | Creature::Allay)
+                Body::Creature(
+                    Creature::Endermite
+                        | Creature::Allay
+                        | Creature::ArmorStand
+                        | Creature::Mannequin
+                )
             ) && w.loaded_block(cell(e.at)).is_none()
             {
                 continue;
@@ -1474,6 +1539,13 @@ impl Life {
                                 && players.iter().any(|p| p.active && p.owner == id)
                         })
                 };
+                if simulated && mob.kind == Creature::ArmorStand {
+                    display::settle(w, &mut self.displays, &mut mob, e);
+                    if e.at[1] < w.min_y() as f32 - 64. {
+                        e.health = 0;
+                        continue;
+                    }
+                }
                 // Silverfish wait at most twenty active turns after a hit.
                 // Include this turn when active and preserve the countdown
                 // when dormant. Other species use wake_at for longer waits.
@@ -1505,6 +1577,14 @@ impl Life {
                     if mob.kind == Creature::Vex && Brain::vex_step(&mut self.brains, e, now) {
                         continue;
                     }
+                    if mob.kind == Creature::HappyGhast {
+                        mob.harnessed = self
+                            .horses
+                            .get(&e.id)
+                            .and_then(|h| h.tack.harness())
+                            .is_some();
+                        happy_ghast::recover(w, self.environment.weather, mob, e, now);
+                    }
                     let before_conversion = mob.kind;
                     if mob.kind == Creature::Skeleton && !mob.young {
                         self.brains
@@ -1531,8 +1611,11 @@ impl Life {
                             );
                         }
                     }
-                    let holding_gold = mob.kind == Creature::Piglin
-                        && self.brains.get(&e.id).is_some_and(Brain::inspecting_gold);
+                    let exchange = if mob.kind == Creature::Piglin {
+                        self.brains.get(&e.id).and_then(|brain| brain.barter)
+                    } else {
+                        None
+                    };
                     if matches!(
                         mob.kind,
                         Creature::Hoglin | Creature::Piglin | Creature::PiglinBrute
@@ -1545,8 +1628,8 @@ impl Life {
                         if self.brains[&e.id].barter.is_some() {
                             self.recovery.replace_spawn_hand(e, Weapon::Bare);
                         }
-                        if holding_gold {
-                            shed.push((e.at, Stack::one(266)));
+                        if let Some(state) = exchange {
+                            shed.extend(state.loose_gold(false).map(|stack| (e.at, stack)));
                         }
                         self.alchemy.absorb(
                             e.id,
@@ -1626,17 +1709,29 @@ impl Life {
                 }
                 let before_chill = e.health;
                 let cold_pulse = self.alchemy.cold_pulse(e, mob.kind, simulated);
+                let insulated = || {
+                    loaded_cube
+                        || self.burning.contains_key(&e.id)
+                        || (0..4).any(|slot| e.kit.armor(slot) == ArmorMaterial::Leather)
+                        || (mob.kind == Creature::Wolf
+                            && self.alchemy.wolf_armor.contains_key(&e.id))
+                        || (mob.kind.is_display()
+                            && self
+                                .displays
+                                .get(&e.id)
+                                .is_some_and(display::DisplayState::insulated))
+                        || self
+                            .horses
+                            .get(&e.id)
+                            .is_some_and(|h| h.tack.material() == Some(horses::Armor::Leather))
+                };
                 if self
                     .alchemy
                     .active(e.id, crate::alchemy::Effect::Freezing)
                     .is_some()
                 {
-                    let leather = self
-                        .horses
-                        .get(&e.id)
-                        .is_some_and(|h| h.tack.material() == Some(horses::Armor::Leather));
                     use splash::conditions::Exposure;
-                    let exposure = if loaded_cube || self.burning.contains_key(&e.id) || leather {
+                    let exposure = if insulated() {
                         Exposure::Insulated
                     } else if simulated {
                         Exposure::Active
@@ -1651,13 +1746,13 @@ impl Life {
                         continue;
                     }
                 } else if simulated {
-                    let exposed = !loaded_cube
-                        && at(w, cell(e.at)) == Block::PowderSnow
-                        && !self.burning.contains_key(&e.id)
-                        && !self
-                            .horses
-                            .get(&e.id)
-                            .is_some_and(|h| h.tack.material() == Some(horses::Armor::Leather));
+                    // The same inset body test drives frost damage and
+                    // snow conversions. A clear foot cell can hide a head
+                    // or shoulder submerged in the neighboring snow.
+                    let exposed =
+                        splash::conditions::accepts(mob.kind, crate::alchemy::Effect::Freezing)
+                            && mob.touches_powder(w)
+                            && !insulated();
                     self.alchemy
                         .powder_contact(e, mob.kind, exposed, cold_pulse);
                     if e.health == 0 {
@@ -1738,6 +1833,21 @@ impl Life {
                             continue;
                         }
                     }
+                }
+                if mob.kind == Creature::ArmorStand {
+                    if simulated {
+                        let (pulse, contacts) = display::fire_tick(
+                            w,
+                            &mut self.environment,
+                            &mut self.burning,
+                            &self.displays,
+                            mob,
+                            now,
+                            self.rules.mob_griefing,
+                        );
+                        self.alchemy.scorch_stand(e, pulse, contacts);
+                    }
+                    continue;
                 }
                 let mut contact_burn = false;
                 let mut contact = None;
@@ -1846,13 +1956,20 @@ impl Life {
                     // Age continues in distant pens. Check clearance when the
                     // column is available without forcing it back into memory.
                     let [x, _, z] = cell(mob.at);
+                    let reserved = growing.get(&mob.id).copied();
                     let mut adult = Mob {
                         young: false,
+                        at: reserved.unwrap_or(mob.at),
                         ..mob
                     };
+                    let read = if reserved.is_some() {
+                        terrain::TerrainRead::Loaded
+                    } else {
+                        adult.terrain_read()
+                    };
                     if (simulated || w.loaded(rustcraft_voxel::ChunkPos::at(x, z)).is_some())
-                        && (!mob.kind.horse_mount() || growing.contains(&mob.id))
-                        && terrain::fits(w, adult, adult.at)
+                        && (!mob.kind.horse_mount() || reserved.is_some())
+                        && terrain::fits_read(w, adult, adult.at, read)
                     {
                         if mob.kind == Creature::Turtle {
                             shed.push((e.at, Stack::one(589)));
@@ -1872,11 +1989,16 @@ impl Life {
                         {
                             self.families.eject(mob.id);
                         }
+                        if let Some(at) = reserved {
+                            e.at = at;
+                        }
                         e.body = Body::Creature(mob.kind);
                         mob = adult;
                     }
                 }
-                if simulated {
+                // Damage and physical contacts apply to a display, but it
+                // never acquires a route, prey, or a place in the herd.
+                if simulated && !mob.kind.is_display() {
                     if mob.kind == Creature::Axolotl
                         && self.brains.get(&mob.id).is_some_and(Brain::feigning)
                     {
@@ -1898,37 +2020,36 @@ impl Life {
                     }
                     mobs.push((index, mob));
                 }
-            } else if matches!(e.body, Body::Drop(_)) && active(e.at, players) {
-                let previous = cell(e.at);
+            } else if let Body::Drop(stack) = e.body
+                && active(e.at, players)
+            {
+                let previous = e.at;
                 let landed = self.pickups.advance(w, e);
                 // Apply contact after movement, before stacking or collection.
                 // The normal death pass owns nested items and payload cleanup.
-                if let Body::Drop(stack) = e.body
-                    && !stack.resists_fire()
-                    && rustcraft_voxel::player::body_contact(e.at, 0.125, 0.25, |p| {
-                        w.loaded_block(p).unwrap_or(Block::Air)
-                    })
-                    .lava
-                {
+                let contact = rustcraft_voxel::player::body_contact(e.at, 0.125, 0.25, |p| {
+                    w.loaded_block(p).unwrap_or(Block::Air)
+                });
+                if !stack.resists_fire() && contact.lava {
                     e.health = e.health.saturating_sub(4);
                     if e.health == 0 {
                         continue;
                     }
                 }
                 if landed {
-                    let [x, y, z] = cell(e.at);
-                    if matches!(e.body,Body::Drop(s) if !matches!(s.id,35|171))
-                        && w.loaded_block([x, y - 1, z])
-                            .is_some_and(|b| !matches!(b.launch_id(), 35 | 171))
+                    if !contact.water
+                        && !Block::from_launch_id(stack.id).is_some_and(Block::dampens_vibrations)
+                        && !rustcraft_voxel::player::pickup_support(w, e.at, previous)
+                            .is_some_and(Block::dampens_vibrations)
                     {
-                        self.machines.vibrate(w, [x, y, z], now, 2, false);
+                        self.machines.vibrate(w, cell(e.at), now, 2, false);
                     }
                     self.environment.step_on_ore(w, now, e.at);
                 }
-                if e.age < 6000 || matches!(e.body,Body::Drop(s) if s.id==689 && e.age<12_000) {
+                if e.age < pickups::lifetime(stack.id) {
                     drops.push(index);
-                    regroup |=
-                        landed || (now.is_multiple_of(2) && (e.age <= 2 || cell(e.at) != previous));
+                    regroup |= landed
+                        || (now.is_multiple_of(2) && (e.age <= 2 || cell(e.at) != cell(previous)));
                 }
             }
         }
@@ -1945,8 +2066,7 @@ impl Life {
         let mut retired = Vec::new();
         self.entities.retain(|e| {
             let remove = matches!(e.body, Body::Creature(k) | Body::Young(k)
-                if k.monster() && !matches!(k, Creature::Shulker | Creature::ZombieNautilus
-                    | Creature::ZombieHorse | Creature::CamelHusk));
+                if !k.allowed_in_peaceful());
             if remove {
                 retired.push(e.id);
             }
@@ -1976,6 +2096,10 @@ impl Life {
             }
             self.copper_weather.remove(&id);
             lost.extend(self.copper_cargo.remove(&id));
+            lost.extend(self.families.panda_meals.remove(&id).and_then(|m| m.food()));
+            if let Some(state) = self.displays.remove(&id) {
+                lost.extend(state.stacks());
+            }
             if self.families.fox_chew.contains_key(&id) {
                 lost.extend(self.families.eject(id));
             }
@@ -2014,6 +2138,9 @@ impl Life {
         self.wild_since.retain(|id, _| living.contains(id));
         self.families.trust.retain(|id, _| living.contains(id));
         self.families.pandas.retain(|id, _| living.contains(id));
+        self.families
+            .panda_meals
+            .retain(|id, _| living.contains(id));
         self.families
             .collars
             .retain(|id, _| living.contains(id) && self.environment.owner.contains_key(id));

@@ -24,6 +24,67 @@ fn keeper(owner: u64, x: i32) -> (Explorer, Player) {
 }
 
 #[test]
+fn clicking_a_wild_nautilus_keeps_only_that_animal_without_claiming_it() {
+    for body in [
+        Body::Creature(Nautilus),
+        Body::Young(Nautilus),
+        Body::Creature(Creature::ZombieNautilus),
+    ] {
+        for item in [None, Some(296), Some(420)] {
+            let (mut life, mut w) = pool();
+            let (mut a, p) = keeper(29, 0);
+            let kind = match body {
+                Body::Creature(k) | Body::Young(k) => k,
+                _ => unreachable!(),
+            };
+            for x in [0, 4] {
+                life.admit_natural(&w, point(x, -2), kind, 1);
+            }
+            life.entities[0].body = body;
+            w.set(0, Y + 1, -1, Block::Stone);
+            point_use(&mut life, &mut w, &mut a, &p);
+            assert_eq!(life.wild_since.len(), 2);
+            w.set(0, Y + 1, -1, Block::Water);
+
+            a.pack.items.belt[0] = item.map(Stack::one);
+            point_use(&mut life, &mut w, &mut a, &p);
+            assert!(!life.wild_since.contains_key(&1), "{body:?} {item:?}");
+            assert!(life.wild_since.contains_key(&2));
+            if item == Some(420) {
+                assert!(a.pack.items.belt[0].is_none());
+                assert_eq!(life.leads.len(), 1);
+                point_use(&mut life, &mut w, &mut a, &p);
+                assert!(life.leads.is_empty());
+            } else {
+                assert_eq!(a.pack.items.belt[0], item.map(Stack::one));
+            }
+            assert!(life.environment.owner.is_empty());
+            assert!(life.horses.is_empty());
+            life = reload(&life);
+            life.retire_wildlife(&w, &[Observer::at(point(150, 0))]);
+            assert!(life.entities.iter().any(|e| e.id == 1));
+            assert!(!life.entities.iter().any(|e| e.id == 2));
+        }
+    }
+}
+
+#[test]
+fn a_kept_nautilus_no_longer_uses_a_wild_water_slot() {
+    use spawn::{Area, Category};
+    let (mut life, mut w) = pool();
+    let (mut a, p) = keeper(29, 0);
+    let players = [p.feet];
+    let area = Area::new(&w, &players);
+    for x in 0..area.limit(Category::Squid) {
+        life.admit_natural(&w, point(x as i32, -2), Nautilus, 1);
+    }
+    let site = [0, Y, -5];
+    assert!(!area.room(&life, &w, site, Category::Squid));
+    point_use(&mut life, &mut w, &mut a, &p);
+    assert!(area.room(&life, &w, site, Category::Squid));
+}
+
+#[test]
 fn taming_requires_a_puffer_and_a_second_keeper_cannot_claim_the_shelled_pet() {
     let (mut life, mut w) = pool();
     life.entity(point(0, -2), Body::Creature(Nautilus), 15);

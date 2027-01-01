@@ -32,7 +32,20 @@ const GRAIN: [&[u8; 16]; 16] = [
 const OFF: [[u8; 3]; 4] = [[66, 11, 22], [94, 16, 25], [115, 21, 29], [146, 36, 38]];
 const ON: [[u8; 3]; 4] = [[191, 27, 26], [255, 46, 29], [255, 92, 40], [255, 183, 92]];
 
+// Four bits describe links. The single extra pattern is an isolated dot.
+const DOT: usize = 16;
+const PILE: [&[u8; 6]; 6] = [
+    b"..11..", b".2232.", b"122341", b"134221", b".2321.", b"..1...",
+];
+
 fn ink(links: usize, x: usize, z: usize) -> u8 {
+    if links == DOT {
+        return if (5..11).contains(&x) && (5..11).contains(&z) {
+            PILE[z - 5][x - 5].saturating_sub(b'0')
+        } else {
+            0
+        };
+    }
     // Leave an inset tip on the four arms of an isolated piece and on
     // the free end of a line. Only a real connection reaches a seam.
     let side = match (x, z) {
@@ -67,7 +80,7 @@ struct Span {
 
 // Merge adjacent grains once for each of the sixteen horizontal masks.
 fn spans(links: usize) -> &'static [Span] {
-    static CACHE: [OnceLock<Vec<Span>>; 16] = [const { OnceLock::new() }; 16];
+    static CACHE: [OnceLock<Vec<Span>>; DOT + 1] = [const { OnceLock::new() }; DOT + 1];
     CACHE[links].get_or_init(|| {
         let mut grid: [[u8; 16]; 16] =
             std::array::from_fn(|z| std::array::from_fn(|x| ink(links, x, z)));
@@ -135,8 +148,7 @@ fn direction(face: &shape::Bounds) -> usize {
 }
 
 fn bed(base: Block) -> f32 {
-    // Soul sand supports a trail two texels below the usual plane.
-    f32::from(shape::layer_height(base).unwrap_or(16)) / 16. - 1. + LIFT
+    LIFT - f32::from(shape::wire_recess(base)) / 16.
 }
 
 fn patch(out: &mut Vec<Vertex>, p: Vec3, u: Vec3, v: Vec3, color: [f32; 3]) {
@@ -153,6 +165,7 @@ pub(super) fn placed(
     out: &mut Vec<Vertex>,
     p: [f32; 3],
     powered: bool,
+    dot: bool,
     mut read: impl FnMut([i32; 3]) -> Block,
 ) {
     let palette = colors(powered);
@@ -166,9 +179,8 @@ pub(super) fn placed(
     for face in shape::wire_faces([0; 3], &mut read) {
         links |= 1 << direction(&face);
     }
-    // Match the visible sources in Machines::wire_end. Repeater
-    // direction lives only in the circuit node, so leave its ends free
-    // instead of guessing that a side face can transmit.
+    // Match the visible contacts in Machines::wire_end. Only repeaters
+    // with a saved facing can show which ends connect to the trail.
     for (i, [x, _, z]) in SIDES.into_iter().enumerate() {
         let side = read([x, 0, z]);
         let below = [x, -1, z];
@@ -177,13 +189,7 @@ pub(super) fn placed(
         } else if side.launch_id() == 55 {
             links |= 1 << i;
             rise[i] = (bed(read(below)) - height).max(0.);
-        } else if matches!(
-            side.circuit_id(),
-            28 | 69 | 70 | 72 | 75..=77 | 4276 | 4285 | 4287
-        ) || side.observer_face() == Some([x, 0, z])
-            || side
-                .comparator_output_face()
-                .is_some_and(|d| d == [x, 0, z] || d == [-x, 0, -z])
+        } else if side.wire_contact([x, 0, z])
             || read(below).launch_id() == 55
                 && shape::wire_faces(below, &mut read).any(|face| direction(&face) == (i ^ 1))
         {
@@ -197,7 +203,8 @@ pub(super) fn placed(
         16 if rise[side] > 0. => 1. - LIFT,
         _ => cell as f32 / 16.,
     };
-    for span in spans(links) {
+    let pattern = if dot && links == 0 { DOT } else { links };
+    for span in spans(pattern) {
         let x = edge(span.low[0], 0);
         let z = edge(span.low[1], 2);
         let width = edge(span.high[0], 0) - x;
@@ -222,5 +229,38 @@ pub(super) fn placed(
         patch(out, foot, up * 0.625, grain, palette[2]);
         patch(out, foot + up * 0.625, up * 0.375, grain, palette[1]);
         patch(out, foot + up - grain, dir * LIFT, grain * 2., palette[1]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dot_uses_distinct_grains_and_rejoins_at_the_seam() {
+        let draw = |wire, neighbor| {
+            let mut out = Vec::new();
+            crate::machine_art::device(&mut out, [0.; 3], wire, |p| match p {
+                [0, -1, 0] => Block::Stone,
+                [1, 0, 0] => neighbor,
+                _ => Block::Air,
+            });
+            out
+        };
+        let dot = draw(Block::RedstoneDot, Block::Air);
+        let lit = draw(Block::LitRedstoneDot, Block::Air);
+        assert!(!dot.is_empty());
+        assert!(dot.iter().all(|v| {
+            [v.pos[0], v.pos[2]]
+                .into_iter()
+                .all(|axis| (0.3..=0.7).contains(&axis))
+        }));
+        assert_eq!(dot.len(), lit.len());
+        assert_eq!(dot[0].pos, lit[0].pos);
+        assert_ne!(dot[0].color, lit[0].color);
+        let cross = draw(Block::RedstoneWire, Block::Air);
+        assert!(cross.iter().any(|v| v.pos[0] > 0.7));
+        let joined = draw(Block::RedstoneDot, Block::RedstoneWire);
+        assert!(joined.iter().any(|v| v.pos[0] == 1.));
     }
 }

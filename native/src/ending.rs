@@ -144,6 +144,24 @@ pub(crate) fn cage_dragon(v: &mut Vec<Vertex>, center: Vec3, tick: u64) {
 }
 
 #[test]
+fn an_inserted_eye_fits_between_the_frame_rim_and_the_top_of_the_cell() {
+    let mut vertices = Vec::new();
+    let view = View {
+        filled: vec![[8, 110, 8]],
+        ..View::default()
+    };
+    mesh(&mut vertices, &view, 44);
+    let mut bottom = f32::INFINITY;
+    let mut top = f32::NEG_INFINITY;
+    for v in vertices {
+        bottom = bottom.min(v.pos[1]);
+        top = top.max(v.pos[1]);
+    }
+    assert!((bottom - 110.8125).abs() < 0.0001, "{bottom}");
+    assert!((top - 111.).abs() < 0.0001, "{top}");
+}
+
+#[test]
 fn summoned_dragon_fits_a_cage_and_renders_outside_the_end() {
     {
         let mut v = Vec::new();
@@ -173,7 +191,8 @@ pub fn mesh(v: &mut Vec<Vertex>, view: &View, seed: u64) {
         projectiles::eye(v, p, false);
     }
     for &[x, y, z] in &view.filled {
-        projectiles::eye(v, [x as f32 + 0.5, y as f32 + 1., z as f32 + 0.5], true);
+        let center = (16. + f32::from(rustcraft_voxel::shape::END_FRAME_HEIGHT)) / 32.;
+        projectiles::eye(v, [x as f32 + 0.5, y as f32 + center, z as f32 + 0.5], true);
     }
     for &p in &view.rewards {
         reward(v, p);

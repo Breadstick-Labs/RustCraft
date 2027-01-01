@@ -23,6 +23,7 @@ pub(super) struct CameraUniform {
     material_frames: [f32; 4],
     pub(super) bells: super::BellSwings,
     obscurity: [f32; 4],
+    pub(super) pistons: super::PistonCells,
 }
 
 // Each axis has two half-length segments at nine grid points. XOR
@@ -61,11 +62,12 @@ fn gateway_frame(clock: u64) -> f32 {
 }
 
 // The rest of View is two independent ranges. Only write active
-// furnishings on a frame. The 32 masks are immutable after device setup.
+// furnishings on a frame. The pattern masks are immutable after device setup.
 const LIMIT: usize = 256;
 const START: u64 = std::mem::size_of::<CameraUniform>() as u64;
 pub(super) const MASK_START: u64 = START + (LIMIT * 16) as u64;
-pub(super) const VIEW_SIZE: u64 = MASK_START + 512 * 4;
+pub(super) const VIEW_SIZE: u64 =
+    MASK_START + std::mem::size_of_val(&crate::textures::pennants::masks::MASKS) as u64;
 
 pub(super) fn banners(
     out: &mut Vec<[u32; 4]>,
@@ -171,12 +173,14 @@ impl CameraUniform {
             let super::Selection {
                 cell,
                 bounds,
+                recess,
                 octants,
                 board,
             } = target;
             let origin = glam::Vec3::from(cell.map(|v| v as f32));
+            let anchor = origin - glam::Vec3::Y * (f32::from(recess) / 16.);
             let point = |p: [u8; 3]| {
-                (origin + glam::Vec3::from(p.map(f32::from)) / 16.)
+                (anchor + glam::Vec3::from(p.map(f32::from)) / 16.)
                     .extend(1.)
                     .to_array()
             };
@@ -193,11 +197,7 @@ impl CameraUniform {
                 let [x, _, z] = board.normal();
                 let [half, depth] = crate::field_art::board_trim(board.mount);
                 use rustcraft_voxel::signs::Mount;
-                let offset = if board.mount == Mount::Wall {
-                    -crate::field_art::WALL_INSET
-                } else {
-                    0.
-                };
+                let offset = -board.inset();
                 let top = if board.mount == Mount::Bracket {
                     origin.y + 0.875
                 } else {
@@ -226,6 +226,7 @@ impl CameraUniform {
             lids: [[[0.; 4]; 2]; 32],
             material_frames: material_frames(scene.clock),
             bells: Default::default(),
+            pistons: Default::default(),
             obscurity: obscurity(scene.vision, scene.radius as f32 * WIDTH as f32),
             player_offset: scene
                 .player_offset
@@ -367,12 +368,13 @@ mod tests {
         assert_eq!(offset_of!(CameraUniform, material_frames), 1280);
         assert_eq!(offset_of!(CameraUniform, bells), 1296);
         assert_eq!(offset_of!(CameraUniform, obscurity), 1552);
-        assert_eq!(size_of::<CameraUniform>(), 1568);
+        assert_eq!(offset_of!(CameraUniform, pistons), 1568);
+        assert_eq!(size_of::<CameraUniform>(), 1824);
         // The shader indexes dynamic banner records after the view effects, then
         // reads its static 16-by-32 array of loom masks from the same binding.
-        assert_eq!(super::START, 1568);
-        assert_eq!(super::MASK_START, 5664);
-        assert_eq!(super::VIEW_SIZE, 7712);
+        assert_eq!(super::START, 1824);
+        assert_eq!(super::MASK_START, 5920);
+        assert_eq!(super::VIEW_SIZE, 8992);
         assert_eq!(offset_of!(CameraUniform, view_proj), 0);
         assert_eq!(offset_of!(CameraUniform, sky_rays), 64);
         assert_eq!(offset_of!(CameraUniform, eye), 128);
@@ -479,6 +481,20 @@ mod tests {
             stair_edges(0x7f).map(|v| v as f32)
         );
         assert_eq!(stairs.realm[3], scene.damage);
+        for (height, top) in [(1, 1.9375), (16, 3.)] {
+            scene.target = Some(crate::renderer::Selection::wire(
+                [1, 2, -1],
+                rustcraft_voxel::shape::Bounds {
+                    min: [0; 3],
+                    max: [16, height, 16],
+                },
+                rustcraft_voxel::Block::SoulSand,
+            ));
+            let wire = CameraUniform::new(&scene, 0.);
+            assert_eq!(wire.selection, [1., 2., -1., 1.]);
+            assert_eq!(wire.box_min[1], 1.875);
+            assert_eq!(wire.box_max[1], top);
+        }
         use rustcraft_voxel::signs::Mount;
         let mut checked = 0;
         let mut furnishings = rustcraft_survival::furnishings::Furnishings::default();
@@ -503,7 +519,7 @@ mod tests {
                 [0.46, 0.043]
             };
             let offset = if board.mount == Mount::Wall {
-                -0.44
+                -0.4375
             } else {
                 0.
             };
@@ -522,8 +538,8 @@ mod tests {
         let east = furnishings.board(cell, rustcraft_voxel::Block::WallSign);
         scene.target = Some(crate::renderer::Selection::for_block(cell, bounds, east));
         let view = CameraUniform::new(&scene, 1.);
-        assert_eq!(view.box_min, [-0.46, -2., -0.44 - 0.043, 1.]);
-        assert_eq!(view.box_max, [0.46, -1., -0.44 + 0.043, 0.]);
+        assert_eq!(view.box_min, [-0.46, -2., -0.4375 - 0.043, 1.]);
+        assert_eq!(view.box_max, [0.46, -1., -0.4375 + 0.043, 0.]);
         scene.target = None;
         let camera = CameraUniform::new(&scene, 1.);
         assert_eq!(camera.selection, [0.; 4]);

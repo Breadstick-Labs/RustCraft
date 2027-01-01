@@ -88,6 +88,7 @@ impl Armor {
             return None;
         }
         let previous = match stack.id {
+            298..=301 => stack.leather_tint(),
             703 => stack.wolf_tint(),
             id if id == Self::Leather as u16 => Self::tint(stack),
             _ => return None,
@@ -134,7 +135,7 @@ impl TackSlot {
 
     // The payload alone is sufficient to validate a stored slot. A live
     // exchange must additionally check the actual kind via accepts_for.
-    pub(super) fn payload(stack: Stack) -> Option<Self> {
+    pub(in crate::life::wildlife) fn payload(stack: Stack) -> Option<Self> {
         Self::accepts(stack).or_else(|| {
             carpet_color(stack)
                 .or_else(|| harness_color(stack))

@@ -9,6 +9,7 @@ pub(crate) const TOP: u32 = 1712;
 pub(crate) const HEIGHT: u32 = 16;
 
 const PARENTS: [u32; 5] = [79, 79, 80, 79, 79];
+pub(crate) const SNOWY_SOIL: u32 = FIRST + PARENTS.len() as u32;
 
 fn material(id: u16) -> Option<usize> {
     match id {
@@ -26,8 +27,7 @@ pub(crate) fn selector(id: u16, _face: u32) -> Option<u32> {
 }
 
 pub(crate) fn index(tile: u32) -> Option<u32> {
-    tile.checked_sub(FIRST)
-        .filter(|&i| i < PARENTS.len() as u32)
+    tile.checked_sub(FIRST).filter(|_| tile <= SNOWY_SOIL)
 }
 
 pub(crate) fn source(id: u16, _face: u32) -> u32 {
@@ -195,6 +195,25 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
             }
         }
     }
+    // A short uneven lip crosses the soil face. Sample both installed
+    // parent tiles so resource packs keep their own snow and soil grain.
+    for x in 0..16 {
+        let edge = 3 + super::grain(80, x / 2, 0) % 3;
+        for y in 0..16 {
+            let id = if y < edge { 80 } else { 3 };
+            let slot = id * 3;
+            let pixel = pack[(slot % 16 * 16 + x, slot / 16 * 16 + y)];
+            let fallback = super::pixel(id, 0, x, y);
+            let alpha = u16::from(pixel[3]);
+            let mut color = [0, 0, 0, 255];
+            for c in 0..3 {
+                let value =
+                    (u16::from(pixel[c]) * alpha + u16::from(fallback[c]) * (255 - alpha)) / 255;
+                color[c] = if y == edge { value * 4 / 5 } else { value } as u8;
+            }
+            sheet[((SNOWY_SOIL - FIRST) * 16 + x, y)] = Rgba(color);
+        }
+    }
     sheet
 }
 
@@ -209,7 +228,8 @@ mod tests {
         assert_eq!(index(FIRST - 1), None);
         assert_eq!(selector(4170, 0), None);
         assert_eq!(selector(4173, 0), None);
-        assert_eq!(index(FIRST + 5), None);
+        assert_eq!(index(SNOWY_SOIL), Some(5));
+        assert_eq!(index(SNOWY_SOIL + 1), None);
         for (ids, slot, parent) in [
             (4154..=4154, 0, 79),
             (4155..=4158, 1, 79),
@@ -236,6 +256,8 @@ mod tests {
                 if x < 80 {
                     assert_eq!(pixel[3], 255);
                     assert!(pixel.0[..3].iter().all(|&c| c < 255));
+                } else if x < 96 {
+                    assert_eq!(pixel[3], 255);
                 } else {
                     assert_eq!(pixel[3], 0);
                 }
@@ -256,6 +278,27 @@ mod tests {
                 assert!(red(34, 7) + 15 < red(34, 2));
                 assert!(red(18, 3) + 40 < red(34, 3));
             }
+        }
+    }
+
+    #[test]
+    fn snowy_soil_uses_the_installed_snow_and_dirt_faces() {
+        let mut pack = Look::Classic.terrain();
+        let snow = Rgba([222, 242, 252, 255]);
+        let dirt = Rgba([115, 80, 65, 255]);
+        for (slot, color) in [(80 * 3, snow), (3 * 3, dirt)] {
+            for x in 0..16 {
+                for y in 0..16 {
+                    pack[(slot % 16 * 16 + x, slot / 16 * 16 + y)] = color;
+                }
+            }
+        }
+        let art = sheet(&pack);
+        for x in 80..96 {
+            let edge = (0..16).take_while(|&y| art[(x, y)] == snow).count() as u32;
+            assert!((3..=5).contains(&edge));
+            assert_eq!(art[(x, edge)], Rgba([92, 64, 52, 255]));
+            assert!((edge + 1..16).all(|y| art[(x, y)] == dirt));
         }
     }
 

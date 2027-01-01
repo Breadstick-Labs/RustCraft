@@ -297,7 +297,7 @@ impl Life {
             let Some((_, origin)) = players
                 .iter()
                 .filter(|p| p.active)
-                .map(|p| (p.owner, cell(w.after_push(p.feet))))
+                .map(|p| (p.owner, cell(p.pushed_body(w).feet)))
                 .filter(|&(_, [x, y, z])| {
                     in_village(&sites, [x, y, z])
                         && w.loaded_block([x, y, z]).is_some()

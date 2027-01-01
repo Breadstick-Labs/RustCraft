@@ -120,6 +120,24 @@ impl Brain {
         {
             return chase(prey, 0.21).until(s.now + 1);
         }
+        // Large adults leave room for the player to mount or feed them.
+        // A youngster follows the offer before looking for a parent.
+        if !s.ridden && matches!(me.kind, Camel | CamelHusk | Sniffer) {
+            let wants = |p: &Observer| p.offers(|item| me.kind.accepts_food_stack(item));
+            let player = if me.kind == Sniffer {
+                s.closest_player(10., wants)
+            } else {
+                attention::nearest(s, 10., |p| wants(&p))
+            };
+            if let Some(player) = player {
+                let gap: f32 = if me.young && me.kind != CamelHusk {
+                    2.5
+                } else {
+                    3.5
+                };
+                return Plan::go(Goal::Follow, player.feet, 0.085).within(gap.next_down());
+            }
+        }
         let farm_young = me.young
             && matches!(
                 me.kind,
@@ -132,15 +150,12 @@ impl Brain {
         {
             return Plan::go(Goal::Follow, parent.at, 0.095).within(1.25);
         }
-        if !s.ridden && me.kind != Pig {
+        if !s.ridden && !matches!(me.kind, Pig | Camel | CamelHusk | Sniffer) {
             let tempts = |p: &Observer| match me.kind {
-                kind if kind.horse_mount() => horses::temptation(kind, p.held),
+                kind if kind.horse_mount() => p.offers(|s| horses::temptation(kind, s.id)),
                 Fox => false,
-                Strider if p.fungus_rod => true,
-                _ => me.kind.accepts_food_stack(Stack {
-                    meta: p.held_meta,
-                    ..Stack::one(p.held)
-                }),
+                Strider if p.holds(707) => true,
+                _ => p.offers(|s| me.kind.accepts_food_stack(s)),
             };
             let player = if me.kind == ZombieHorse {
                 s.closest_player(10., tempts)

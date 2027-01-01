@@ -161,6 +161,50 @@ impl Life {
         feet: Point,
         cmd: Command,
     ) -> bool {
+        use crate::stonecutting::Target;
+        let paper_target = match cmd {
+            Command::TakeOutput(Slot::CraftResult) => Some(Target::Cursor),
+            Command::Click(Slot::CraftResult, _) | Command::QuickMove(Slot::CraftResult) => {
+                Some(Target::Inventory)
+            }
+            Command::MoveStack(Slot::CraftResult, to) => Some(Target::Slot(to)),
+            Command::SwapBelt(Slot::CraftResult, i) => Some(Target::Slot(Slot::Belt(i))),
+            _ => None,
+        };
+        if let Some(to) = paper_target
+            && (self.try_book_copy(world, actor, to) || self.try_extend_map(world, actor, to))
+        {
+            return true;
+        }
+        // Reuse the same guarded, live addresses for either direction of
+        // a bundle click. Station input filters still own specialized slots.
+        if let Command::Click(slot, right) | Command::PackClick { slot, right, .. } = cmd
+            && !matches!(actor.station, Station::Closed | Station::Sign(_))
+            && actor.vitals.health != 0
+            && actor.journey.ending != crate::encounter::Ending::Reading
+            && (matches!(
+                slot,
+                Slot::Belt(_) | Slot::Bag(_) | Slot::Chest(_) | Slot::Offhand
+            ) || matches!(slot, Slot::Grid(_))
+                && matches!(actor.station, Station::Pack | Station::Table(_)))
+            && let Some(before) = self.slot_value(actor, slot)
+            && Pack::bundle_gesture(actor.pack.cursor, before, right)
+        {
+            let mut dest = before;
+            self.bundles.click(
+                crate::travel::Dimension::of(world),
+                &mut actor.pack.cursor,
+                &mut dest,
+                right,
+            );
+            if before != dest {
+                self.set_slot(actor, slot, dest);
+                if shared(slot) {
+                    actor.journal.withdrawn(before, dest);
+                }
+            }
+            return true;
+        }
         let cmd = match cmd {
             // The sender can request a Creative gesture, never grant it.
             Command::Spread(targets) if targets.is_creative() && actor.mode != Mode::Creative => {
@@ -371,7 +415,8 @@ impl Life {
             (_, Slot::Bag(i)) => actor.pack.items.bag.get_mut(i as usize),
             (Station::Pack, Slot::Armor(i)) => actor.gear.armor.get_mut(i as usize),
             (Station::Pack, Slot::Offhand) => Some(&mut actor.gear.offhand),
-            (Station::Cartography(..) | Station::Loom(_), Slot::Grid(i @ 0..=1)) => {
+            (Station::Cartography(..), Slot::Grid(i @ 0..=1))
+            | (Station::Loom(_), Slot::Grid(i @ 0..=2)) => {
                 Some(&mut actor.pack.grid.slots[i as usize])
             }
             (Station::Workshop(_, kind), Slot::Grid(i)) if i < kind.inputs() => {

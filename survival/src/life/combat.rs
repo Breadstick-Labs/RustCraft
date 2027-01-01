@@ -1,6 +1,7 @@
 use super::*;
 
 pub const SHIELD: u16 = 700;
+pub const SPYGLASS: u16 = 840;
 pub const GUARD_DELAY: u8 = 5;
 pub const FIRST_GUARD_POSE: u8 = 22;
 pub const LAST_GUARD_POSE: u8 = FIRST_GUARD_POSE + GUARD_DELAY - 1;
@@ -34,15 +35,16 @@ impl WeaponUse {
 }
 
 pub fn holdable(item: u16) -> bool {
-    matches!(
-        crate::equipment(item).kind,
-        crate::EquipmentKind::Bow
-            | crate::EquipmentKind::Crossbow
-            | crate::EquipmentKind::Sword
-            | crate::EquipmentKind::Shield
-            | crate::EquipmentKind::Trident
-            | crate::EquipmentKind::Spear
-    )
+    item == SPYGLASS
+        || matches!(
+            crate::equipment(item).kind,
+            crate::EquipmentKind::Bow
+                | crate::EquipmentKind::Crossbow
+                | crate::EquipmentKind::Sword
+                | crate::EquipmentKind::Shield
+                | crate::EquipmentKind::Trident
+                | crate::EquipmentKind::Spear
+        )
 }
 
 mod attributes;
@@ -53,7 +55,7 @@ pub use attributes::{Attack, weapon};
 /// item's modifier, rounding once after Sharpness to a whole health point.
 pub(super) fn armed_hit(base: u8, item: Stack) -> u8 {
     let bonus = weapon(item.id).map_or(0., |a| a.damage - 1.);
-    let sharpness = item.spells().level(16);
+    let sharpness = item.active_spells().level(16);
     let enchant = if sharpness > 0 {
         (1. + f32::from(sharpness)) * 0.5
     } else {
@@ -93,7 +95,14 @@ impl Explorer {
     /// Commands run after the avatar tick. Reconcile a release or changed
     /// stack before observers receive this tick's hands and animation.
     pub fn sync_weapon(&mut self, now: u64, slot: usize) {
-        if self.weapon.is_some_and(|held| !held.matches(self, slot)) {
+        if self.weapon.is_some_and(|held| {
+            !held.matches(self, slot)
+                || held.item == SPYGLASS
+                    && (now.saturating_sub(held.since) >= 1200
+                        || self.vitals.health == 0
+                        || self.interaction.hand != held.hand
+                        || self.station != Station::Closed)
+        }) {
             self.weapon = None;
         }
         self.weapon_pose = self.weapon_progress(now);
@@ -198,6 +207,22 @@ impl Explorer {
         true
     }
 
+    fn held_rocket(&self, slot: usize) -> bool {
+        self.stack_in(self.acting.other(), slot)
+            .is_some_and(|s| s.id == crate::fireworks::ROCKET && s.valid())
+    }
+
+    fn crossbow_ammunition(&mut self, slot: usize) -> Option<Stack> {
+        if !self.held_rocket(slot) {
+            return self.ammunition(false);
+        }
+        let source = self.acting.other();
+        if self.mode == crate::progress::Mode::Creative {
+            return self.stack_in(source, slot).map(|s| Stack { count: 1, ..s });
+        }
+        crate::inventory::take_one(self.stack_in_mut(source, slot))
+    }
+
     pub fn melee_damage(&self, base: u8) -> u8 {
         if self.falling && !self.blocking() && !self.protected_from_falls() {
             base.saturating_add(base / 2)
@@ -218,7 +243,7 @@ impl Life {
             if actor
                 .held(held.slot)
                 .is_some_and(|s| s.id == 532 && s.loaded_arrow().is_none() && s.valid())
-                && let Some(arrow) = actor.ammunition(false)
+                && let Some(arrow) = actor.crossbow_ammunition(held.slot)
                 && let Some(tool) = actor.held_mut(held.slot)
             {
                 tool.load_arrow(arrow);
@@ -233,18 +258,31 @@ impl Life {
         }
         a.weapon = None;
         let creative = a.mode == crate::progress::Mode::Creative;
+        let height = a.eye_height(false);
         let slot = a.held_mut(aim.slot);
         if let Some(tool) = slot {
             tool.unload_arrow();
         }
-        if !creative {
-            crate::use_tool(slot, self.time);
-        }
         let mut origin = aim.feet;
-        origin[1] += a.eye_height(false) - 0.1;
+        origin[1] += height - 0.1;
+        if arrow.id == crate::fireworks::ROCKET {
+            if !creative {
+                crate::equipment::spend_tool_points(slot, 3, self.time);
+            }
+            let velocity = self.projectile_velocity(aim.direction, 1.6, 1., motion);
+            self.fire_rocket(arrow, origin, velocity, Some(a.owner));
+            a.journal.use_item(532);
+            return;
+        }
+        if !creative {
+            crate::use_tool(a.held_mut(aim.slot), self.time);
+        }
         let velocity = std::array::from_fn(|i| aim.direction[i] * 3.15 + motion[i]);
         let id = self.launch_projectile(origin, velocity, 262, Some(a.owner));
         self.drawn_arrows.insert(id, (true, !creative));
+        if creative {
+            self.arrow_flights.entry(id).or_default().creative_shot = true;
+        }
         if arrow.id != 262 {
             self.alchemy.payloads.insert(id, arrow);
         }
@@ -261,6 +299,16 @@ impl Life {
         let item = actor.held(aim.slot).map_or(0, |s| s.id);
         match cmd {
             Some(Command::Use) if holdable(item) => {
+                // A placement into air can still succeed on a later repeat.
+                // An offhand scope must agree with the owner's targeting hand.
+                if item == SPYGLASS
+                    && actor.acting == Hand::Off
+                    && actor
+                        .targeting_stack(aim.slot)
+                        .is_none_or(|s| s.id != SPYGLASS)
+                {
+                    return false;
+                }
                 if let Some(arrow) = actor.held(aim.slot).and_then(Stack::loaded_arrow) {
                     self.discharge(actor, aim, motion, arrow);
                     return true;
@@ -277,6 +325,7 @@ impl Life {
                     crate::equipment(item).kind,
                     crate::EquipmentKind::Bow | crate::EquipmentKind::Crossbow
                 ) && actor.mode != crate::progress::Mode::Creative
+                    && !(item == 532 && actor.held_rocket(aim.slot))
                     && actor.arrow_slot().is_none()
                 {
                     return true;
@@ -286,6 +335,9 @@ impl Life {
                         return true;
                     }
                     actor.guard_facing = [aim.direction[0], aim.direction[2]];
+                }
+                if item == SPYGLASS && actor.weapon.is_none() {
+                    actor.journal.use_item(SPYGLASS);
                 }
                 actor.weapon.get_or_insert(WeaponUse {
                     hand: actor.acting,
@@ -349,6 +401,9 @@ impl Life {
                 );
                 let physical = !(creative || infinity && ammo.id == 262);
                 self.drawn_arrows.insert(id, (ticks == 1., physical));
+                if creative {
+                    self.arrow_flights.entry(id).or_default().creative_shot = true;
+                }
                 if weapon.spells().0 != 0 {
                     self.arrow_flights.entry(id).or_default().bow =
                         arrows::flight::BowShot::capture(weapon, self.entities.last_mut().unwrap());

@@ -391,3 +391,19 @@ fn a_crowded_snapshot_caps_armor_in_visibility_order_then_indexes_by_id() {
     view.wolf_armor.insert(0, (first, plate(1)));
     assert!(!view.valid());
 }
+
+#[test]
+fn a_worn_wolf_plate_insulates_without_taking_frost_wear() {
+    let (mut l, mut w, mut a, id) = pen();
+    l.environment.sitting.insert(id);
+    assert_eq!(use_item(&mut l, &mut w, &mut a, plate(11)), None);
+    w.set(5, 111, 5, Block::PowderSnow);
+    for t in 0..160 {
+        if t == 140 {
+            l = load(&l);
+        }
+        l.tick(&mut w, &[LOOK.feet]);
+    }
+    assert_eq!(l.entities[0].health, 40);
+    assert_eq!(l.alchemy.wolf_armor[&id], plate(11));
+}

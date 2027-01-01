@@ -94,6 +94,50 @@ fn reload(l: &Life) -> Life {
     serde_json::from_slice(&serde_json::to_vec(l).unwrap()).unwrap()
 }
 
+fn legacy_map(life: &mut Life, world: &World) -> Stack {
+    let mut sheet = 0;
+    life.atlas.survey(world, &mut sheet, [0, 0]);
+    Stack::checked(358, u64::from(sheet), 1).unwrap()
+}
+
+#[test]
+fn a_walking_scavenger_binds_a_legacy_map_only_after_a_successful_crossing() {
+    use crate::travel::Dimension;
+    use rustcraft_voxel::portals;
+
+    let (mut w, mut src, mut guest) = fixture(Pigman);
+    guest.young = true;
+    src.entities[0].body = Body::Young(Pigman);
+    src.entities[0].kit = src.entities[0].kit.with_weapon(Weapon::Bare);
+    let map = legacy_map(&mut src, &w);
+    assert!(offer(&mut w, &mut src, guest, map));
+    let mut src = reload(&src);
+    portals::build_gate(&mut w, cell(P));
+    let mut dest = Life::default();
+    let mut other = World::with_generator(w.seed(), w.generator().nether());
+    // Both atlases own the same sheet number. An untagged copy would
+    // silently switch to the Nether survey the first time it was held.
+    assert_eq!(legacy_map(&mut dest, &other), map);
+    for linked in [false, true] {
+        if linked {
+            dest.gates.push(portals::build_gate(&mut other, cell(P)));
+        }
+        src.guest_steps(&w, &[(0, guest)]);
+        let group = src.walking_guests(&w).pop().unwrap();
+        group.arrive_loaded(&mut src, &mut dest, &mut other, &[]);
+        if !linked {
+            assert_eq!(src.recovery.worn_hand(guest.id), Some(map));
+            assert!(dest.entities.is_empty());
+        }
+    }
+    assert!(src.entities.is_empty());
+    let dest = reload(&dest);
+    assert_eq!(
+        dest.recovery.worn_hand(dest.next_id),
+        Some(Stack::chart(map.meta as u16, Dimension::Overworld))
+    );
+}
+
 #[test]
 fn a_scavenged_container_and_its_contents_cross_the_gate_together() {
     use crate::travel::{Dimension, Travel};
@@ -104,8 +148,18 @@ fn a_scavenged_container_and_its_contents_cross_the_gate_together() {
     assert_eq!(src.entities[0].weapon(), Weapon::GoldenSword);
     src.entities[0].kit = src.entities[0].kit.with_weapon(Weapon::Bare);
     let p = cell(P);
+    let map = legacy_map(&mut src, &w);
+    let mut bundle = Some(Stack::one(780));
+    let mut input = Some(map);
+    assert!(
+        src.bundles
+            .click(Dimension::Overworld, &mut bundle, &mut input, false)
+    );
+    assert!(input.is_none());
     src.register_shulker(&w, p, Block::ShulkerBox);
-    src.environment.chests.get_mut(&p).unwrap()[1] = Some(Stack::one(264));
+    let slots = src.environment.chests.get_mut(&p).unwrap();
+    slots[0] = bundle;
+    slots[1] = Some(Stack::one(264));
     src.detach_shulker(p, Block::Air, p);
     let Body::Drop(item) = src.entities.pop().unwrap().body else {
         panic!()
@@ -129,7 +183,13 @@ fn a_scavenged_container_and_its_contents_cross_the_gate_together() {
     assert!(src.shulkers.packed.is_empty());
     assert_eq!(dest.entities.len(), 2);
     assert_eq!(dest.recovery.worn_hand(dest.next_id), Some(item));
+    assert_eq!(dest.shulkers.packed[&item.meta][0], bundle);
     assert_eq!(dest.shulkers.packed[&item.meta][1], Some(Stack::one(264)));
+    assert!(
+        dest.bundles
+            .stacks()
+            .eq([Stack::chart(map.meta as u16, Dimension::Overworld)])
+    );
     Life::check_custody(
         [(Dimension::Overworld, &src), (travel.dest, &dest)].into_iter(),
         [&owner].into_iter(),
@@ -350,6 +410,10 @@ fn held_tools_hit_once_and_prevent_an_empty_hand_hunger_attack() {
         (663, 0, 7),
         (275, 0, 8),
         (666, 0, 9),
+        (761, 3, 6),
+        (762, 0, 2),
+        (763, 0, 3),
+        (764, 0, 8),
         (531, 0, 8),
         (256, 0, 4),
         (270, 0, 1),
@@ -391,14 +455,15 @@ fn tools_compare_by_attack_attribute_including_fractional_shovels() {
         &[1, 293, 261, 533],
         &[270],
         &[269],
-        &[536],
+        &[536, 762],
+        &[763],
         &[256],
-        &[278, 539],
+        &[278, 539, 761],
         &[267, 678],
         &[665],
         &[286],
         &[663],
-        &[275, 258, 531],
+        &[275, 258, 531, 764],
         &[666],
     ];
     for (i, a) in tiers.iter().enumerate() {
@@ -607,7 +672,7 @@ fn observers_see_the_equipped_shape_and_shimmer_without_the_inventory() {
 fn worn_trim_is_visible_only_on_the_carrier_that_picked_it_up() {
     let (mut w, life, mob) = fixture(Zombie);
     let plate = Stack::one(311);
-    let gold = plate.with_trim(Stack::one(266)).unwrap();
+    let gold = plate.with_trim(crate::trim::TIDE, Stack::one(266)).unwrap();
     let scene = |l: &Life| l.village_view(P, 53, &l.resident_views());
     let mut plain = reload(&life);
     assert!(offer(&mut w, &mut plain, mob, plate));
@@ -657,7 +722,9 @@ fn worn_trim_is_visible_only_on_the_carrier_that_picked_it_up() {
 #[test]
 fn worn_trim_leaves_with_the_replaced_piece() {
     let (mut w, mut l, mob) = fixture(Skeleton);
-    let iron = Stack::one(307).with_trim(Stack::one(266)).unwrap();
+    let iron = Stack::one(307)
+        .with_trim(crate::trim::TIDE, Stack::one(266))
+        .unwrap();
     assert!(offer(&mut w, &mut l, mob, iron));
     let old = l.village_view(P, 53, &l.resident_views());
     assert_eq!(old.trims_for(mob.id)[1], iron.worn_appearance());
@@ -691,7 +758,7 @@ fn worn_trim_and_sheen_roundtrip_in_each_ordinary_and_patient_slot() {
         let mut words = [0; 4];
         for (i, metal) in [266, 605, 654, 388].into_iter().enumerate() {
             let mut piece = Stack::one(725 + i as u16)
-                .with_trim(Stack::one(metal))
+                .with_trim(crate::trim::TIDE, Stack::one(metal))
                 .unwrap();
             if i % 2 == 0 {
                 let mut spells = crate::enchant::Enchantments::default();
@@ -757,4 +824,46 @@ fn retiring_a_carrier_keeps_acquisitions_and_rejects_orphaned_records() {
     assert!(l.entities.is_empty());
     assert!(!l.recovery.scavengers.contains_key(&m.id));
     check(&reload(&l)).unwrap();
+}
+
+#[test]
+fn dyed_leather_round_trips_as_an_item_and_only_projects_its_worn_color() {
+    let (mut w, mut l, mob) = fixture(Skeleton);
+    let tunic = Stack::one(299).with_armor_tint([61, 68, 169]).unwrap();
+    assert!(offer(&mut w, &mut l, mob, tunic));
+    let mut loaded = reload(&l);
+    let views = loaded.resident_views();
+    let shown = loaded.village_view(P, 53, &views);
+    let word = shown.trims_for(mob.id)[1];
+    assert!(shown.valid() && shown.equipment_matches(&views));
+    assert_eq!(crate::trim::worn_dye(word), Some([60, 68, 170]));
+    assert_eq!(crate::trim::worn_piece(word), (299, None));
+    assert!(offer(&mut w, &mut loaded, mob, Stack::one(311)));
+    assert!(
+        loaded
+            .entities
+            .iter()
+            .any(|e| matches!(e.body, Body::Drop(s) if s==tunic))
+    );
+}
+
+#[test]
+fn mob_griefing_pauses_scavenging_without_losing_the_pickup_or_its_claim() {
+    let (mut w, mut l, m) = fixture(Zombie);
+    let item = Stack::one(1);
+    l.rules.mob_griefing = false;
+    assert!(!offer(&mut w, &mut l, m, item));
+    assert!(l.wild_since.contains_key(&m.id));
+    assert_eq!(l.physical_stacks().collect::<Vec<_>>(), [item]);
+    let drop = l.entities[1].id;
+    let mut collected = BTreeSet::new();
+    l.rules.mob_griefing = true;
+    l.scavenge(&mut w, &[(0, m)], &mut collected);
+    assert_eq!(collected, BTreeSet::from([drop]));
+    assert_eq!(l.entities[1].health, 0);
+    l.entities.remove(1);
+    l.rules.mob_griefing = false;
+    let l = reload(&l);
+    assert_eq!(l.physical_stacks().collect::<Vec<_>>(), [item]);
+    assert!(!l.wild_since.contains_key(&m.id));
 }

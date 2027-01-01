@@ -3,15 +3,29 @@
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod command_cart;
+mod debug_stick;
 mod game_test;
+pub use command_cart::CartStatus;
+use command_cart::{CartEdit, CartProgram};
+pub use debug_stick::notice as debug_notice;
 
 const MAX_COMMANDS: usize = 64;
 const SIDE: i32 = 4;
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum Effect {
     Day,
     Night,
+}
+
+impl Effect {
+    fn hour(self) -> u64 {
+        match self {
+            Self::Day => 1000,
+            Self::Night => 13000,
+        }
+    }
 }
 
 /// Validated before the host resolves the target. Never an executable command string.
@@ -21,12 +35,16 @@ pub struct Edit(Action);
 #[derive(Clone, Copy, Debug)]
 enum Action {
     Command(Block, bool, bool, Option<Effect>),
+    Cart(CartEdit),
     Mode(Block),
     Save(Cell),
     Detect,
     Load,
     Connect,
     SummonKillerRabbit,
+    SummonMonster(Creature),
+    SummonMannequin(form::DisplayPose),
+    SummonSpawnerCart(Option<u16>),
     Inspect,
     Test(game_test::Action),
 }
@@ -35,10 +53,16 @@ impl Edit {
     pub fn help(input: &str) -> Option<&'static str> {
         match input {
             "" | "help" => Some(
-                "/logic command impulse|repeat|chain unconditional|conditional power|always day|night|clear · mode data|save|load|corner · save X Y Z (1–4 above) · detect|load|connect|inspect · summon rabbit killer · help items. Empty-hand Use cycles settings.",
+                "/logic command | cart | mode data|save|load|corner | save X Y Z (1–4 above) | detect | load | connect | inspect | summon. Empty-hand Use cycles settings. Try /logic help command, /logic help summon or /logic help items.",
+            ),
+            "help command" => Some(
+                "/logic command impulse|repeat|chain unconditional|conditional power|always day|night|clear. For a minecart use /logic cart day|night|clear|inspect. Re-enter commands after reload.",
+            ),
+            "help summon" => Some(
+                "/logic summon rabbit killer | giant | illusioner | mannequin [standing|crouching|waving|striding] | spawner_minecart [species]. Aim at a clear floor for a creature or mannequin. Aim at a rail for a cart.",
             ),
             "help items" => Some(
-                "Creative ops use /give Name ID (solo /give @s ID). Barrier 4389, Light 4390 or 4390:0–15, Structure Void 4391. Impulse 4394, Chain 4395, Repeat 4396, Jigsaw 4397, Structure 4398, Test 4399–4400. No pick for logic. Re-enter commands after reload.",
+                "Use /give Name ID (solo /give @s ID). Barrier 4389, Light 4390 or 4390:0–15, Structure Void 4391, Impulse 4394, Chain 4395, Repeat 4396, Jigsaw 4397, Structure 4398, Test 4399–4400, Cart 836, Stick 837, Book 846:SPYGLASS. No pick for logic.",
             ),
             _ => None,
         }
@@ -78,6 +102,13 @@ impl Edit {
                     _ => return None,
                 },
             ),
+            ["cart", edit] => Action::Cart(match *edit {
+                "day" => CartEdit::Set(Effect::Day),
+                "night" => CartEdit::Set(Effect::Night),
+                "clear" => CartEdit::Clear,
+                "inspect" => CartEdit::Inspect,
+                _ => return None,
+            }),
             ["mode", mode] => Action::Mode(match *mode {
                 "save" => Block::StructureSave,
                 "load" => Block::StructureLoad,
@@ -90,6 +121,24 @@ impl Edit {
             ["load"] => Action::Load,
             ["connect"] => Action::Connect,
             ["summon", "rabbit", "killer"] => Action::SummonKillerRabbit,
+            ["summon", "giant"] => Action::SummonMonster(Creature::Giant),
+            ["summon", "illusioner"] => Action::SummonMonster(Creature::Illusioner),
+            ["summon", "spawner_minecart"] => Action::SummonSpawnerCart(None),
+            ["summon", "spawner_minecart", key] => {
+                use crate::eggs;
+                let egg = match *key {
+                    "ender_dragon" => eggs::DRAGON,
+                    "tadpole" => eggs::TADPOLE.meta,
+                    "zombie_villager" => eggs::ZOMBIE_VILLAGER.meta,
+                    _ => Creature::from_key(key)?.egg()?.meta,
+                };
+                Action::SummonSpawnerCart(Some(egg))
+            }
+            ["summon", "mannequin"] => Action::SummonMannequin(form::DisplayPose::Standing),
+            ["summon", "mannequin", pose] => {
+                let i = form::DisplayPose::NAMES.iter().position(|p| p == pose)?;
+                Action::SummonMannequin(form::DisplayPose::ALL[i])
+            }
             ["inspect"] => Action::Inspect,
             _ => return None,
         }))
@@ -123,6 +172,13 @@ pub(super) struct Logic {
     piece: Vec<(Cell, u16)>,
     #[serde(default, skip_serializing_if = "game_test::Tests::empty")]
     tests: game_test::Tests,
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        serialize_with = "crate::environment::entries::serialize",
+        deserialize_with = "command_cart::restore"
+    )]
+    carts: BTreeMap<u64, CartProgram>,
 }
 
 fn restore<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<Cell, Program>, D::Error> {
@@ -187,7 +243,10 @@ fn shift(a: Cell, b: Cell, sign: i32) -> Cell {
 
 impl Logic {
     pub(super) fn empty(&self) -> bool {
-        self.programs.is_empty() && self.piece.is_empty() && self.tests.empty()
+        self.programs.is_empty()
+            && self.carts.is_empty()
+            && self.piece.is_empty()
+            && self.tests.empty()
     }
 
     pub(super) fn forget(&mut self, p: Cell) {
@@ -233,13 +292,15 @@ impl Life {
         let rest = rest.trim();
         match verb {
             "/help" | "/?" => Ok(
-                "Use /give @s ID for Barrier 4389, Light 4390 (default 15, try 4390:8), Structure Void 4391, Command Block 4394, Wither Spawn Egg 383:190, Ender Dragon Spawn Egg 383:191 or Lantern Moth Spawn Egg 383:192. See /logic help, /logic help items and /test help."
+                "Use /give @s ID for Command Minecart 836, Debug Stick 837, Knowledge Book 846:SPYGLASS, Barrier 4389, Light 4390:8, Structure Void 4391 or a spawn egg (Wither 383:190, Dragon 383:191, Lantern Moth 383:192). Try /logic help items or /test help."
                     .into(),
             ),
             "/give" => {
-                const USAGE: &str = "Use /give @s with ID 4389–4391 or 4394–4400, a light level like 4390:8, or a special egg like 383:192";
+                const USAGE: &str = "Use /give @s with ID 836, 837, 846:SPYGLASS, 4389–4391 or 4394–4400, a light level like 4390:8, or a special egg like 383:192";
                 let token = rest.strip_prefix("@s ").ok_or(USAGE)?;
-                let item = if let Some(number) = token.strip_prefix("4390:") {
+                let item = if let Some(keys)=token.strip_prefix("846:") {
+                    Stack::knowledge_book(keys).ok_or("Use one or two recipe keys, like /give @s 846:SPYGLASS")?
+                } else if let Some(number) = token.strip_prefix("4390:") {
                     let level = number
                         .parse::<u8>()
                         .ok()
@@ -342,16 +403,37 @@ impl Life {
         if !can_edit(actor) {
             return Err("Use Creative mode while alive, dismounted and out of menus");
         }
+        if let Action::Cart(edit) = edit.0 {
+            return self.edit_cart(w, player, edit);
+        }
         let hit = player.target(w).ok_or("Aim at a block")?;
-        if matches!(edit.0, Action::SummonKillerRabbit) {
+        if let Action::SummonSpawnerCart(egg) = edit.0 {
+            let kind = rustcraft_voxel::vehicles::VehicleKind::SpawnerCart { egg };
+            return self
+                .fleet
+                .launch(w, kind, hit.cell.to_array(), player.forward().to_array())
+                .map(|_| "Summoned a spawner minecart".into())
+                .ok_or("Aim at an unoccupied rail");
+        }
+        if matches!(
+            edit.0,
+            Action::SummonKillerRabbit | Action::SummonMonster(_) | Action::SummonMannequin(_)
+        ) {
             if hit.previous.y != hit.cell.y + 1 {
                 return Err("Aim at the top of a block");
             }
-            return self.summon_killer_rabbit(
-                w,
-                hit.previous.to_array(),
-                std::iter::once(player.feet).chain(players.iter().copied()),
-            );
+            let site = hit.previous.to_array();
+            let visitors = std::iter::once(player.feet).chain(players.iter().copied());
+            if let Action::SummonMonster(kind) = edit.0 {
+                return self.summon_monster(w, site, kind, visitors);
+            }
+            if let Action::SummonMannequin(pose) = edit.0 {
+                return self
+                    .place_display(w, site, Creature::Mannequin, pose, player.yaw, visitors)
+                    .then(|| "Summoned Mannequin. Use with an empty hand to change pose.".into())
+                    .ok_or("Aim at a flat block with room for a mannequin");
+            }
+            return self.summon_killer_rabbit(w, site, visitors);
         }
         let p = hit.cell.to_array();
         let b = at(w, p);
@@ -503,7 +585,7 @@ impl Life {
             || self.earthen_signal(p).is_some()
             || self.library.positions().any(|q| q == p)
             || self.furnishings.records.contains_key(&p)
-            || self.furnishings.paintings.contains_key(&p)
+            || self.furnishings.occupied(p)
             || self.furnishings.attachments.contains_key(&p)
             || self.furnishings.signs.contains_key(&p)
             || self.furnishings.banners.contains_key(&p)
@@ -539,7 +621,7 @@ impl Life {
                 if !(neighbor == Block::Air
                     || neighbor == Block::StructureLoad
                     || building_material(neighbor))
-                    || self.furnishings.paintings.contains_key(&q)
+                    || self.furnishings.occupied(q)
                     || self.furnishings.attachments.get(&q) == Some(&p)
                 {
                     return false;
@@ -685,10 +767,7 @@ impl Life {
         let c = self.logic.programs.get_mut(&p).unwrap();
         c.success = success;
         if success {
-            let hour = match c.effect {
-                Effect::Day => 1000,
-                Effect::Night => 13000,
-            };
+            let hour = c.effect.hour();
             self.set_world_time(hour);
         }
     }

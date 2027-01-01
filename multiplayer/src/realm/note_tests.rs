@@ -203,3 +203,25 @@ fn only_nearby_listeners_receive_the_door_and_its_motion_is_not_replayed_after_r
     assert_eq!(f.devices[0].sound, DeviceSound::WoodDoor(false));
     Ok(())
 }
+
+#[test]
+fn a_head_above_the_block_overrides_its_material_for_both_listeners() -> Result<()> {
+    use rustcraft_voxel::machines::HeadSound;
+    let dir = tempfile::tempdir()?;
+    let mut r = setup(dir.path())?;
+    r.layers
+        .get_mut(&Dimension::Overworld)
+        .unwrap()
+        .world
+        .set(15, 117, 0, Block::PiglinHead);
+    press(&mut r, A, Command::Use)?;
+    r.step();
+    let frame = snapshot(&r, B)?;
+    assert_eq!(frame.notes.len(), 1);
+    assert_eq!(
+        frame.notes[0].instrument,
+        Instrument::Imitate(HeadSound::Piglin)
+    );
+    assert_eq!(snapshot(&r, A)?.notes, frame.notes);
+    Ok(())
+}

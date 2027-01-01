@@ -205,6 +205,108 @@ fn pose(l: &Life, id: u64) -> MobSignal {
         .mob_signal()
 }
 
+fn ram_arena(kind: Creature) -> (Life, World, Explorer, Player, u64, u64) {
+    let (mut l, mut w) = arena();
+    let id = ready(&mut l, false, false);
+    assert!(l.place_display(
+        &mut w,
+        [7, Y, 0],
+        kind,
+        form::DisplayPose::Waving,
+        0.,
+        std::iter::empty(),
+    ));
+    let display = l.next_id;
+    assert!(l.dispense_resident(&w, [7, Y, 0], Stack::one(310)));
+    let (mut a, p) = player(5, -3);
+    a.mode = crate::progress::Mode::Creative;
+    (l, w, a, p, id, display)
+}
+
+#[test]
+fn ramming_a_stand_moves_its_gear_without_a_tap_or_a_pass_through_stone() {
+    for wall in [false, true] {
+        let (mut l, mut w, a, p, goat, stand) = ram_arena(Creature::ArmorStand);
+        if wall {
+            for y in Y..=Y + 3 {
+                w.set(9, y, 0, Block::Stone);
+            }
+        }
+        let form = mob(&l, stand).form;
+        let mut impact = None;
+        let mut lifted = false;
+        for t in 1..=55 {
+            l.tick_players(&mut w, [(&a, &p)]);
+            let signal = pose(&l, goat);
+            if t == 1 {
+                assert_eq!(signal, MobSignal::Draw(0));
+            }
+            if signal == MobSignal::Strike(0) {
+                assert!(impact.replace(t).is_none());
+            }
+            if t == 11 || impact.is_some_and(|first| t == first + 2) {
+                l = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+            }
+            let e = mob(&l, stand);
+            assert_eq!(e.health, Creature::ArmorStand.max_hp());
+            assert_eq!(e.form, form);
+            assert_eq!(l.tap_age(stand), None);
+            assert_eq!(
+                l.displays[&stand].stacks().collect::<Vec<_>>(),
+                [Stack::one(310)]
+            );
+            assert!(!l.brains.contains_key(&stand));
+            lifted |= e.at[1] > Y as f32;
+            assert!(!wall || e.at[0] < 9.);
+        }
+        let landed = mob(&l, stand).at;
+        assert!(impact.is_some() && lifted);
+        assert_eq!(landed[1], Y as f32);
+        assert_eq!(landed[2], 0.5);
+        if !wall {
+            assert!(landed[0] > 10.);
+        }
+        assert_eq!(l.entities.len(), 2);
+    }
+}
+
+#[test]
+fn goats_ignore_mannequins_and_require_sight_and_griefing_for_stands() {
+    for reason in ["mannequin", "wall", "disabled", "prepare", "charge"] {
+        let kind = if reason == "mannequin" {
+            Creature::Mannequin
+        } else {
+            Creature::ArmorStand
+        };
+        let (mut l, mut w, a, p, goat, display) = ram_arena(kind);
+        if reason == "wall" {
+            for y in Y..=Y + 1 {
+                w.set(3, y, 0, Block::Stone);
+            }
+        }
+        l.rules.mob_griefing = reason != "disabled";
+        for t in 1..=50 {
+            if matches!((reason, t), ("prepare", 10) | ("charge", 24)) {
+                assert!(matches!(pose(&l, goat), MobSignal::Draw(_)));
+                l.rules.mob_griefing = false;
+            }
+            l.tick_players(&mut w, [(&a, &p)]);
+            if t == 1 {
+                assert_eq!(
+                    pose(&l, goat) == MobSignal::Draw(0),
+                    matches!(reason, "prepare" | "charge"),
+                    "{reason}",
+                );
+            }
+            if reason == "prepare" && t == 10 {
+                assert!(!matches!(pose(&l, goat), MobSignal::Draw(_)));
+            }
+            assert_eq!(mob(&l, display).at, point(7, 0), "{reason} at {t}");
+            assert_eq!(mob(&l, display).health, kind.max_hp());
+        }
+    }
+}
+
 #[test]
 fn ram_prepares_for_twenty_ticks_then_hits_only_one_player_and_saves_the_cooldown() {
     for (young, screaming) in [(false, false), (false, true), (true, false)] {

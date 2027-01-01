@@ -36,9 +36,7 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 55
             | 59
             | 65
-            | 69
-            | 70
-            | 72
+            | 69..=72
             | 75..=78
             | 81
             | 83
@@ -66,7 +64,8 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 4229
             | 4233
             | 4235..=4239
-            | 4253..=4256
+            | 4249
+            | 4252..=4256
             | 4273
             | 4274
             | 4278..=4284
@@ -84,8 +83,10 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 4367..=4371
             | 4374
             | 4376
+            | 4379
             | 4385
             | 4387
+            | 4388
             | 4390
             | 4391 => ("displace", PistonHeadEast, Air, Air),
             7
@@ -103,7 +104,6 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 4294
             | 4295
             | 68
-            | 71
             | 84
             | 90
             | 116
@@ -176,8 +176,21 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             assert!(effects.is_empty(), "{b:?}");
         }
         resume(&mut m);
-        assert!(m.interact(&mut w, switch, 1));
-        m.tick(&mut w, 1);
+        // This matrix checks a full stroke including the return trip.
+        assert!(m.interact(&mut w, switch, 3));
+        m.tick(&mut w, 3);
+        if let Some((sensor, strength)) = sensor_two_blocks_away(b) {
+            // The first lever click reaches a resting sensor during the stroke.
+            // It must stay in place through its pulse and cooldown.
+            assert_eq!(read(&mut w, head), sensor, "{b:?}");
+            assert_eq!(m.signal(head), strength, "{b:?}");
+            assert_eq!(m.sculk_frequency(head), 10, "{b:?}");
+            assert_eq!(read(&mut w, end), Air, "{b:?}");
+            let cooldown = 3 + if b.launch_id() == 4329 { 10 } else { 30 };
+            m.tick(&mut w, cooldown);
+            assert_eq!(m.signal(head), 0, "{b:?}");
+            m.tick(&mut w, cooldown + 10);
+        }
         assert_eq!(
             (read(&mut w, head), read(&mut w, end)),
             (restored, if response == "push_only" { b } else { Air }),
@@ -460,8 +473,8 @@ fn moving_a_banner_anchor_drops_the_original_pose_exactly_once() {
                 banner: None
             }]
         );
-        assert!(circuits.interact(&mut world, cell(-2), 1));
-        circuits.tick(&mut world, 1);
+        assert!(circuits.interact(&mut world, cell(-2), 3));
+        circuits.tick(&mut world, 3);
         assert_eq!(read(&mut world, cell(0)), Block::Stone);
         assert!(circuits.take_effects().is_empty());
         for i in [-2, -1] {
@@ -478,37 +491,126 @@ fn wild_growth_piston_releases_a_large_shelf_and_exposes_new_stem_contacts() {
         life::{Body, Life},
     };
     use Block::*;
-    let mut w = World::new(53);
-    let mut life = Life::default();
-    life.rules.spawn_animals = false;
-    life.rules.spawn_monsters = false;
-    let switch = [14, 116, 0];
-    w.set(14, 115, 0, Stone);
-    place(&mut w, &mut life.machines, switch, Lever, EAST);
-    place(&mut w, &mut life.machines, [15, 116, 0], StickyPiston, EAST);
-    w.set(16, 116, 0, MushroomStem);
-    w.set(16, 116, 1, Block::shelf_mushroom(2, true));
-    w.set(17, 116, 1, MushroomStem);
-    assert!(life.machines.interact(&mut w, switch, 0));
-    for _ in 0..3 {
-        life.tick(&mut w, &[[15.5, 116., -3.5]]);
+    for fresh in [
+        MushroomStem,
+        BrownMushroomBlock.placed(),
+        RedMushroomBlock.placed(),
+    ] {
+        let mut w = World::new(53);
+        let mut life = Life::default();
+        life.rules.spawn_animals = false;
+        life.rules.spawn_monsters = false;
+        let switch = [14, 116, 0];
+        w.set(14, 115, 0, Stone);
+        place(&mut w, &mut life.machines, switch, Lever, EAST);
+        place(&mut w, &mut life.machines, [15, 116, 0], StickyPiston, EAST);
+        w.set(16, 116, 0, fresh);
+        w.set(16, 116, 1, Block::shelf_mushroom(2, true));
+        w.set(17, 116, 1, fresh);
+        assert!(life.machines.interact(&mut w, switch, 0));
+        for _ in 0..3 {
+            life.tick(&mut w, &[[15.5, 116., -3.5]]);
+        }
+        assert_eq!(w.get(16, 116, 1), Air);
+        assert_eq!(w.get(17, 116, 0).mushroom_pores(), Some(32));
+        assert_eq!(w.get(17, 116, 1).mushroom_pores(), Some(16));
+        let drops: Vec<_> = life
+            .entities
+            .iter()
+            .filter_map(|e| match e.body {
+                Body::Drop(s) => Some(s),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            drops,
+            [Stack {
+                count: 2,
+                ..Stack::one(4304)
+            }]
+        );
     }
-    assert_eq!(w.get(16, 116, 1), Air);
-    assert_eq!(w.get(17, 116, 0).stem_pores(), Some(32));
-    assert_eq!(w.get(17, 116, 1).stem_pores(), Some(16));
-    let drops: Vec<_> = life
-        .entities
-        .iter()
-        .filter_map(|e| match e.body {
-            Body::Drop(s) => Some(s),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        drops,
-        [Stack {
-            count: 2,
-            ..Stack::one(4304)
-        }]
-    );
+}
+
+#[test]
+fn sticky_payloads_stay_forward_for_one_or_two_ticks_then_pull_after_settling() {
+    use Block::*;
+    let mut w = World::new(37);
+    for d in [EAST, [-1, 0, 0], DOWN, [0, 1, 0], [0, 0, 1], [0, 0, -1]] {
+        let at = |i| [15 + d[0] * i, 110 + d[1] * i, 15 + d[2] * i];
+        for motor in [Piston, StickyPiston] {
+            for width in [1, 2, 3, 80] {
+                let mut m = Machines::default();
+                place(&mut w, &mut m, at(2), Air, d);
+                place(&mut w, &mut m, at(1), Stone, d);
+                place(&mut w, &mut m, at(0), motor, d);
+                place(&mut w, &mut m, at(-1), Lever, d);
+                assert!(m.interact(&mut w, at(-1), 41));
+                m.tick(&mut w, 41);
+                assert_eq!(read(&mut w, at(1)), Block::piston_head(d));
+                assert_eq!(read(&mut w, at(2)), Stone);
+                resume(&mut m);
+                let end = 41 + width;
+                assert!(m.interact(&mut w, at(-1), end));
+                m.tick(&mut w, end);
+                let pull = motor == StickyPiston && width >= 3;
+                let expected = if pull { [Stone, Air] } else { [Air, Stone] };
+                assert_eq!(
+                    [read(&mut w, at(1)), read(&mut w, at(2))],
+                    expected,
+                    "{motor:?} {d:?} width {width}"
+                );
+                assert_eq!(m.signal(at(0)), 0);
+                assert!(m.take_effects().is_empty());
+                resume(&mut m);
+                m.tick(&mut w, end + 5);
+                assert_eq!([read(&mut w, at(1)), read(&mut w, at(2))], expected);
+            }
+        }
+    }
+}
+
+#[test]
+fn early_release_requires_a_matching_push_and_older_saves_are_settled() {
+    use Block::*;
+    let mut w = World::new(38);
+    let [lever, base, head, end] = [13, 14, 15, 16].map(|x| [x, 110, 8]);
+    for (start, replacement, legacy, expected) in [
+        (Air, Some(Dirt), false, Dirt),
+        (Stone, Some(Dirt), false, Dirt),
+        (Stone, None, true, Stone),
+    ] {
+        let mut m = Machines::default();
+        for (at, block) in [
+            (end, Air),
+            (head, start),
+            (base, StickyPiston),
+            (lever, Lever),
+        ] {
+            place(&mut w, &mut m, at, block, EAST);
+        }
+        assert!(m.interact(&mut w, lever, 7));
+        m.tick(&mut w, 7);
+        assert_eq!(read(&mut w, head), PistonHeadEast);
+        if let Some(block) = replacement {
+            place(&mut w, &mut m, end, block, EAST);
+        }
+        if legacy {
+            // An older checkpoint contains the extended node and head, but
+            // no record of a recently pushed payload.
+            let mut saved = serde_json::to_value(&m).unwrap();
+            assert!(
+                saved["nodes"]
+                    .as_array_mut()
+                    .unwrap()
+                    .iter_mut()
+                    .any(|entry| { entry[1].as_object_mut().unwrap().remove("pushed").is_some() })
+            );
+            m = serde_json::from_value(saved).unwrap();
+        }
+        assert!(m.interact(&mut w, lever, 8));
+        m.tick(&mut w, 8);
+        assert_eq!(read(&mut w, head), expected);
+        assert_eq!(read(&mut w, end), Air);
+    }
 }

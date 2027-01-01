@@ -313,7 +313,7 @@ impl GateGuests {
             if source.sentries.residents.remove(&id) {
                 dest.sentries.residents.insert(new);
             }
-            source.transfer_gear(id, dest, new);
+            source.transfer_gear(self.source, id, dest, new);
         }
     }
 }

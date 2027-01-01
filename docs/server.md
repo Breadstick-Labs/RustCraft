@@ -131,9 +131,20 @@ On a dedicated server or in Host Game, an operator can use `/cheats off` or `/ch
 | Private Creative owner with cheats | Also `/give @s <operator-item-id>`, `/logic`, `/test` |
 | Dedicated operators, Host Game's operator and server console | Multiplayer commands plus `/cheats on\|off`, `/say <message>`, `/time [set] day\|night\|<ticks>`, `/tp <player> <destination-player>`, `/give <player> <item-id> [count]`, `/logic`, `/test`, `/op`, `/deop`, `/kick`, `/ban`, `/pardon`, `/whitelist` or `/allowlist`, `/save-all` and `/stop` |
 
-Use a unique single-word name or a full identity key from `/list`. Use the key for names containing spaces or matching multiple people. For example, `/time set night` sets the clock to 13000 and `/give Pat 272 1` grants a stone sword. Logic blocks require an operator recipient. To manage admission use `whitelist on`, `off`, `list`, `add <player>` or `remove <player>` after the command name. Use a full key to manage an offline player. The server checkpoints on `stop`.
+Use a unique single-word name or a full identity key from `/list`. Use the key for names containing spaces or matching multiple people. For example, `/time set night` sets the clock to 13000 and `/give Pat 272 1` grants a stone sword. An operator can grant a specific enchanted book by its catalog key. For example, `/give Pat enchanted_book_unbreaking_3` gives Pat one Unbreaking III book. Logic blocks require an operator recipient. To manage admission use `whitelist on`, `off`, `list`, `add <player>` or `remove <player>` after the command name. Use a full key to manage an offline player. The server checkpoints on `stop`.
 
 RustCraft uses numeric IDs and its own aimed block editor and test actions. Try `/logic help items` or `/test help`. The console can show help for these actions. Editing requires a player facing the block. Sharing an existing solo world grants no server operator powers. Agent sessions stay restricted.
+
+In Creative with the appropriate operator permissions, try the following in a spare world.
+
+| Command | What to try |
+| --- | --- |
+| `/give @s 837` | With the debug stick, press Mine to choose a supported property and Use to change it. Sneak to reverse the direction. |
+| `/give @s 836` | Place the command minecart on a rail. Aim at it and run `/logic cart day`. Send it across a powered activator rail. Use `/logic cart clear` to remove the command. |
+| `/logic summon giant` or `/logic summon illusioner` | Aim at clear ground. Allow room above the target for the whole creature. Both need a difficulty that permits monsters. |
+| `/logic summon mannequin waving` | Aim at a clear floor to pose a mannequin for a display. |
+| `/logic summon spawner_minecart pig` | Aim at a rail to put a pig spawner on a moving cart. |
+| `/give @s 846:SPYGLASS+C043` | Use the knowledge book to learn the spyglass and golden apple recipes. Open **Learned recipes** in the guide to see them. |
 
 A Creative owner with cheats or a Creative operator can aim at the top of a clear, flat block and run `/logic summon rabbit killer`. Animal spawning must be enabled. The Killer Bunny hunts wolves and attacks Survival players outside Peaceful. The hostile coat can pass to offspring. Naming a rabbit `Toast` changes only its appearance.
 

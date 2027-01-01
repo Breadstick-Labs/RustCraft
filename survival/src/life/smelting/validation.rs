@@ -92,7 +92,9 @@ fn full_batches_accrue_only_at_completion_and_split_between_collectors() {
         .chain([2; 3]) // nautilus armor
         .chain([2; 3]) // copper, iron and golden spears
         .chain([2]) // copper hoe
-        .chain([2; 4]); // copper armor
+        .chain([2; 4]) // copper armor
+        .chain([2; 4]) // copper sword, pickaxe, shovel and axe
+        .chain([2; 23]); // remaining iron, chain and gold equipment
     assert_eq!(SMELTING.len(), rates.clone().count());
     for (&(input, output), rate) in SMELTING.iter().zip(rates) {
         // Equipment cannot stack. Feed each piece as the prior one
@@ -112,9 +114,9 @@ fn full_batches_accrue_only_at_completion_and_split_between_collectors() {
             assert_eq!(
                 output,
                 Stack::one(match input.stack.id {
-                    418 | 528 | 537 => 371,
-                    513 | 526 | 535 | 722 | 725..=728 => 606,
-                    527 | 536 => 452,
+                    283..=286 | 294 | 314..=317 | 418 | 528 | 537 => 371,
+                    513 | 526 | 535 | 722 | 725..=728 | 761..=764 => 606,
+                    256..=258 | 267 | 292 | 302..=309 | 417 | 527 | 536 => 452,
                     _ => panic!("unexpected single-item recipe {input:?}"),
                 })
             );
@@ -290,6 +292,36 @@ fn all_six_routes_pay_only_for_accepted_items_and_break_releases_the_balance_onc
 }
 
 #[test]
+fn partial_claims_keep_legacy_lapis_dye_and_its_remaining_credit_separate() {
+    let (mut life, mut world, mut first, mut second) = start(Stack::one(21), Stack::one(263));
+    let dye = Stack::dye(4).unwrap();
+    life.forge(SITE).output = Some(Stack { count: 10, ..dye });
+    life.furnace_xp.insert(SITE, 40);
+    life = reload(&life);
+    first.pack.cursor = Some(Stack { count: 59, ..dye });
+    click(
+        &mut life,
+        &mut world,
+        &mut first,
+        Command::TakeOutput(Slot::SmeltResult),
+    );
+    assert_eq!(first.pack.cursor, Some(Stack { count: 64, ..dye }));
+    assert_eq!(xp(&first), 1);
+    assert_eq!(life.furnace_xp.get(&SITE), Some(&20));
+    click(
+        &mut life,
+        &mut world,
+        &mut second,
+        Command::QuickMove(Slot::SmeltResult),
+    );
+    assert_eq!(second.pack.items.belt[0], Some(Stack { count: 5, ..dye }));
+    assert_eq!(xp(&second), 1);
+    assert!(life.furnace_xp.is_empty());
+    advance(&mut life, &mut world, 200);
+    assert_eq!(life.forge(SITE).output, Some(Stack::one(775)));
+}
+
+#[test]
 fn a_legacy_stack_has_no_retroactive_payout_even_if_new_items_are_appended() {
     let (mut l, mut w, mut a, mut b) = start(stack(14, 2), Stack::one(263));
     advance(&mut l, &mut w, 199);
@@ -349,7 +381,7 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
         })
         .collect();
     // Four charcoal groups, twelve ordinary leaves and two azalea entries.
-    assert_eq!(inputs.len(), 136);
+    assert_eq!(inputs.len(), 163);
     assert!(inputs.iter().all(|(input, _)| input.valid()));
     for route in ["left", "right", "drag", "key", "quick", "spread"] {
         // A secondary click is a single deposit. Only an explicit
@@ -448,7 +480,7 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
         // Equipment cannot top up. Replacements keep
         // progress for identical inputs and within each shared recipe.
         let pairs = inputs.len().pow(2);
-        let stackable = inputs.len() - 13;
+        let stackable = inputs.len() - 40;
         let compatible = inputs.len() + 4 * 10 * 9 + 12 * 11;
         assert_eq!(
             (reset, kept, rejected),
@@ -605,12 +637,20 @@ fn specialized_partition_checks_every_smelting_key_and_variant() {
                     | 142
                     | 143
                     | 218
-                    | 418
+                    | 256..=258
+                    | 267
+                    | 283..=286
+                    | 292
+                    | 294
+                    | 302..=309
+                    | 314..=317
+                    | 417..=418
                     | 513
                     | 526..=528
                     | 535..=537
                     | 722
                     | 725..=728
+                    | 761..=764
                     | 604
                     | 645
                     | 646
@@ -633,11 +673,8 @@ fn specialized_partition_checks_every_smelting_key_and_variant() {
                     (kind == expected).then_some(product),
                     "{block:?} {input:?}"
                 );
-                let time = if matches!(id, 418 | 513 | 526..=528 | 535..=537 | 722 | 725..=728) {
-                    200
-                } else {
-                    100
-                };
+                let time = 100;
+                assert_eq!(f.recipe_ticks(block), time);
                 for _ in 1..time {
                     f.tick_at(block);
                 }
@@ -658,7 +695,7 @@ fn specialized_partition_checks_every_smelting_key_and_variant() {
             }
         }
     }
-    assert_eq!(totals, [35, 9, 92]);
+    assert_eq!(totals, [62, 9, 92]);
 }
 
 #[test]
@@ -692,31 +729,47 @@ fn spear_recycling_discards_wear_and_enchantments_only_for_valid_equipment() {
 }
 
 #[test]
-fn specialized_recycling_accepts_wear_and_rejects_invalid_inputs() {
-    for id in (256..=258)
-        .chain([267, 292, 417])
-        .chain(302..=309)
-        .chain(283..=286)
-        .chain([294])
-        .chain(314..=317)
-    {
-        let input = Stack {
-            meta: u64::from(id != 417),
-            ..Stack::one(id)
+fn recycling_accepts_wear_and_rejects_invalid_inputs_in_both_furnaces() {
+    let mut metals = [0; 3];
+    for &(ingredient, product) in SMELTING {
+        let metal = match product.id {
+            371 => 0,
+            452 => 1,
+            606 => 2,
+            _ => continue,
         };
-        let product = Stack::one(if matches!(id,283..=286|294|314..=317) {
-            371
-        } else {
-            452
-        });
-        assert_eq!(
-            Furnace::result_at(Block::BlastFurnace, input),
-            Some(product),
-            "{id}"
-        );
+        metals[metal] += 1;
+        let mut input = ingredient.stack;
+        let limit = u64::from(crate::item(input.id).unwrap().wear);
+        if limit > 0 {
+            input.meta = limit - 1;
+            let mut ranks = crate::enchant::Enchantments::default();
+            ranks.add(34, 2);
+            input.enchant(ranks);
+            if input.trimmable() {
+                input = input.with_trim(crate::trim::BOLT, Stack::one(775)).unwrap();
+            }
+            assert_eq!(input.spells().level(34), 2);
+        }
+        assert!(input.valid(), "{input:?}");
+        for block in [Block::Furnace, Block::BlastFurnace] {
+            assert_eq!(Furnace::result_at(block, input), Some(product), "{input:?}");
+            for invalid in [
+                Stack { count: 2, ..input },
+                Stack {
+                    meta: limit.max(1),
+                    ..ingredient.stack
+                },
+            ] {
+                assert!(!invalid.valid(), "{invalid:?}");
+                assert_eq!(Furnace::result_at(block, invalid), None);
+            }
+        }
+        assert_eq!(product, Stack::one(product.id));
         assert_eq!(value(product, 1), 2);
         assert_eq!(Furnace::result_at(Block::Smoker, input), None);
     }
+    assert_eq!(metals, [12, 16, 12]);
     for input in [
         Stack::one(278),
         Stack::one(650),
@@ -1063,18 +1116,75 @@ fn recycling_preserves_wear_through_restart_and_burns_blast_fuel_at_double_rate(
             fuel: Some(Stack::one(263)),
             ..Default::default()
         };
-        for _ in 0..199 {
+        for _ in 0..99 {
             f.tick_at(Block::BlastFurnace);
         }
         let mut f: Furnace = reload(&f);
         assert_eq!(
             (f.input, f.cook_ticks, f.output, f.burn_left),
-            (Some(input), 199, None, 602)
+            (Some(input), 99, None, 702)
         );
         f.tick_at(Block::LitBlastFurnaceEast);
         assert_eq!(
             (f.input, f.cook_ticks, f.output, f.burn_left),
-            (None, 0, Some(Stack::one(nugget)), 601)
+            (None, 0, Some(Stack::one(nugget)), 701)
         );
     }
+}
+
+#[test]
+fn legacy_blast_jobs_finish_exactly_once_then_use_the_new_duration() {
+    let block = Block::LitBlastFurnaceWest;
+    for (id, nugget) in [(722, 606), (292, 452), (294, 371)] {
+        for elapsed in [0, 1, 99, 100, 150, 199] {
+            let mut f = reload(&Furnace {
+                input: Some(Stack::one(id)),
+                output: Some(stack(nugget, 2)),
+                fuel: None,
+                burn_left: 801 - elapsed,
+                burn_total: 0,
+                cook_ticks: elapsed,
+            });
+            let deadline = if elapsed >= 100 { 200 } else { 100 };
+            assert_eq!(f.recipe_ticks(block), deadline);
+            for _ in elapsed..deadline - 1 {
+                f.tick_at(block);
+            }
+            assert_eq!(f.output, Some(stack(nugget, 2)));
+            f = reload(&f);
+            f.tick_at(block);
+            assert_eq!(f.input, None);
+            assert_eq!(f.output, Some(stack(nugget, 3)));
+            assert_eq!((f.cook_ticks, f.burn_left), (0, 801 - deadline));
+            f.input = Some(Stack::one(id));
+            assert_eq!(f.recipe_ticks(block), 100);
+            for _ in 0..100 {
+                f.tick_at(block);
+            }
+            assert_eq!(f.output, Some(stack(nugget, 4)));
+            assert_eq!(f.input, None);
+        }
+    }
+}
+
+#[test]
+fn cooling_a_legacy_blast_job_preserves_the_fraction_on_reignition() {
+    let block = Block::BlastFurnace;
+    let mut f = Furnace {
+        input: Some(Stack::one(256)),
+        cook_ticks: 102,
+        ..Default::default()
+    };
+    f.tick_at(block);
+    assert_eq!((f.cook_ticks, f.recipe_ticks(block)), (100, 200));
+    f.tick_at(block);
+    assert_eq!((f.cook_ticks, f.recipe_ticks(block)), (49, 100));
+    f = reload(&f);
+    f.fuel = Some(Stack::one(263));
+    for _ in 0..50 {
+        f.tick_at(block);
+    }
+    assert_eq!(f.output, None);
+    f.tick_at(block);
+    assert_eq!(f.output, Some(Stack::one(452)));
 }

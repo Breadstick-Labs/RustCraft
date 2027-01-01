@@ -1,5 +1,6 @@
 //! Render continuous controls independently from the send cadence. Match the
 //! simulated step, retire its samples and replay only unresolved movement.
+use super::super::play::STEPS_PER_TICK;
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use rustcraft_net::{Input, TICK_DURATION};
 use rustcraft_survival::{alchemy::Effect, life::Explorer};
@@ -93,7 +94,10 @@ impl Path {
             return;
         }
         let [x, y, z] = self.to.feet;
-        if !rustcraft_voxel::player::can_occupy_loaded(world, [x + lead.x, y, z + lead.y]) {
+        if !self
+            .to
+            .can_occupy_loaded_at(world, [x + lead.x, y, z + lead.y])
+        {
             self.correction.x = 0.;
             self.correction.z = 0.;
         }
@@ -177,6 +181,7 @@ pub(super) struct Motion {
     path: Option<Path>,
     confirmed: Vec3,
     host: Option<Player>,
+    rocket_boost: u8,
     held: Input,
     sampled_at: Option<u64>,
     held_since: u64,
@@ -237,8 +242,19 @@ impl Motion {
         path.discard_preview(now, draft);
     }
 
+    pub fn predicted_player(&self) -> Option<Player> {
+        self.path.as_ref().map(|path| path.to)
+    }
+
+    #[cfg(test)]
     pub fn predicted_feet(&self) -> Option<[f32; 3]> {
-        self.path.as_ref().map(|path| path.to.feet)
+        self.predicted_player().map(|p| p.feet)
+    }
+
+    // A peer mesh is built while processing the snapshot, before the
+    // camera records the frame. Reading it must not advance the draw clock.
+    pub fn preview_position(&self, now: Instant) -> Option<Vec3> {
+        self.path.as_ref().map(|path| path.position(now))
     }
 
     pub fn position(&mut self, now: Instant) -> Option<Vec3> {
@@ -453,6 +469,9 @@ impl Motion {
                     sample.input
                 };
                 self.host.and_then(|mut host| {
+                    // The reply's timer is already past these strides. Start
+                    // with the boost that belonged to the old host position.
+                    let mut boost = self.rocket_boost;
                     for step in self.tick + 1..=tick {
                         let (held, since) = if step == sampled {
                             (applied, sampled)
@@ -471,7 +490,12 @@ impl Motion {
                         } else {
                             held
                         };
-                        host = preview(host, controls, actor, world, 0)?;
+                        host = preview_step(host, controls, actor, world, 0, boost)?;
+                        boost = if host.gliding() {
+                            boost.saturating_sub(STEPS_PER_TICK as u8)
+                        } else {
+                            0
+                        };
                     }
                     Some(host)
                 })
@@ -497,7 +521,9 @@ impl Motion {
         let retired = self.pending.len().saturating_sub(pending);
         let gap = tick.saturating_sub(self.tick);
         let expected = self.retire(tick, retired, actor, world);
+        let stood_up = self.host.is_some_and(|old| old.prone()) && !confirmed.prone();
         self.host = Some(confirmed);
+        self.rocket_boost = actor.rocket_boost;
         // An exit onto the platform can be shorter than the warp threshold.
         // Retain the input queue but never ease a walk from a seat or vice versa.
         let craft = match actor.mount {
@@ -573,9 +599,10 @@ impl Motion {
         // A stroke can have replaced the previously drawn position with a
         // solid. A late patch can arrive after the position correction.
         let embedded = || {
-            let mut shown = confirmed;
+            let mut shown = if end.prone() { end } else { confirmed };
             shown.feet = path.position(now).to_array();
             shown.obstructed_by_edit(world)
+                || stood_up && !end.prone() && !shown.can_occupy_loaded_at(world, shown.feet)
         };
         if impulse
             || gap > crate::connection::MAX_PENDING as u64
@@ -650,11 +677,28 @@ fn movement_only(input: Input) -> Input {
 }
 
 fn preview(
+    player: Player,
+    input: Input,
+    actor: &Explorer,
+    world: &mut World,
+    elapsed: usize,
+) -> Option<Player> {
+    let boost = if player.gliding() {
+        let steps = elapsed * STEPS_PER_TICK as usize;
+        usize::from(actor.rocket_boost).saturating_sub(steps) as u8
+    } else {
+        0
+    };
+    preview_step(player, input, actor, world, elapsed, boost)
+}
+
+fn preview_step(
     mut player: Player,
     input: Input,
     actor: &Explorer,
     world: &mut World,
     elapsed: usize,
+    boost: u8,
 ) -> Option<Player> {
     // Reduced movement depends on private action state. In that case, or
     // while nearby terrain streams in, blend confirmed poses only.
@@ -686,13 +730,17 @@ fn preview(
             )
     };
     let mut predicted;
-    let actor = if actor.gear.effects.iter().any(expired) {
-        predicted = actor.clone();
-        predicted.gear.effects.retain(|d| !expired(d));
-        &predicted
-    } else {
-        actor
-    };
+    // The host samples thrust once for all three strides before it
+    // applies effort. A changing, still-active timer needs no copy.
+    let actor =
+        if (boost == 0) != (actor.rocket_boost == 0) || actor.gear.effects.iter().any(expired) {
+            predicted = actor.clone();
+            predicted.rocket_boost = boost;
+            predicted.gear.effects.retain(|d| !expired(d));
+            &predicted
+        } else {
+            actor
+        };
     input.step_player(world, &mut player, actor)?;
     // Only the server can confirm a relocation after a void fall.
     (at.distance_squared(player.feet.into()) <= 4.).then_some(player)

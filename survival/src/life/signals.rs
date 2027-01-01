@@ -349,6 +349,14 @@ impl ActorView {
         self.pose.bonded && self.bond_kind().is_some()
     }
 
+    /// The public posture discloses neither the kind nor the size of the meal.
+    pub fn panda_chewing(&self) -> bool {
+        self.health > 0
+            && self.pose.posture == Posture::Sitting
+            && self.pose.signal == MobSignal::Rest
+            && matches!(self.body, Body::Creature(Creature::Panda))
+    }
+
     pub fn panda_pose(&self) -> Option<PandaPose> {
         if self.health > 0
             && matches!(
@@ -467,7 +475,7 @@ impl ActorView {
                         }
                 }
                 Posture::Asleep => self.fox_sleeping() || self.villager_sleeping(),
-                Posture::Sitting => self.fox_sitting(),
+                Posture::Sitting => self.fox_sitting() || self.panda_chewing(),
                 Posture::Seated => self.seated(),
             }
     }
@@ -649,6 +657,24 @@ impl Life {
             e.kit = self.recovery.patient_kit(e.id, e.kit);
         }
         let burning = e.health > 0 && self.burning.get(&e.id).is_some_and(|&end| end > self.time);
+        if matches!(e.body, Body::Creature(k) if k.is_display()) && e.health > 0 {
+            let mut yaw = match e.form {
+                Form::Display { yaw, .. } => f32::from(yaw) * std::f32::consts::TAU / 256.,
+                _ => 0.,
+            };
+            if matches!(e.body, Body::Creature(Creature::ArmorStand))
+                && let Some(age) = self.tap_age(e.id)
+            {
+                yaw += [0.14, -0.12, 0.10, -0.08, 0.04, 0.][age];
+            }
+            e.set_pose(MobSignal::Rest, Some((yaw, 0.)), burning);
+            if let Some(state) = self.displays.get(&e.id)
+                && state.stacks().next().is_some()
+            {
+                e.pose.detail = Detail::Display(state.appearance());
+            }
+            return;
+        }
         let brain = self.brains.get(&e.id);
         if e.health > 0
             && e.villager().is_some()
@@ -755,6 +781,13 @@ impl Life {
         } else {
             false
         };
+        let chewing = matches!(e.body, Body::Creature(Creature::Panda))
+            && self
+                .families
+                .panda_meals
+                .get(&e.id)
+                .and_then(|m| m.food())
+                .is_some();
         let (signal, target) = if e.health == 0 {
             let Some(until) = defeated_until else {
                 return;
@@ -779,7 +812,7 @@ impl Life {
             (MobSignal::Fuse(0), e.at)
         } else if self.affection.contains_key(&e.id) {
             (MobSignal::Affection, e.at)
-        } else if seated || brain.and_then(wildlife::Brain::panda_pose).is_some() {
+        } else if seated || chewing || brain.and_then(wildlife::Brain::panda_pose).is_some() {
             (MobSignal::Rest, e.at)
         } else if let Some(action) = brain.and_then(|b| b.signal(self.time)) {
             action
@@ -832,7 +865,9 @@ impl Life {
             gaze.or(aim)
         };
         e.set_pose(signal, aim, burning);
-        if signal == MobSignal::Rest
+        if signal == MobSignal::Rest && chewing {
+            e.pose.posture = Posture::Sitting;
+        } else if signal == MobSignal::Rest
             && let Some(pose) = brain.and_then(wildlife::Brain::panda_pose)
         {
             e.pose.posture = Posture::Panda(pose);

@@ -96,6 +96,10 @@ impl Life {
                 if harvest.count > 0 {
                     self.drop_stack(center(site), harvest);
                 }
+            } else if plant.berries() {
+                // A cave vine releases one loose berry. Even a fox with
+                // an empty mouth must pick it up like any other find.
+                self.drop_stack(center(site), Stack::one(199));
             }
             self.machines.vibrate(w, site, self.time, 8, false);
         }

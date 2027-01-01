@@ -2,6 +2,7 @@
 
 | Read next | What it answers |
 | --- | --- |
+| [Fishing and furnishings](fieldcraft.md) | How do I pack a bundle, follow a chart, copy a book, seat a friend or launch a firework? |
 | [Creature behavior](mob-behavior.md) | What does each creature do, and how can I check its behavior in solo and multiplayer worlds? |
 | [Copper Lake build and performance](lantern.md) | What changed in the native game since the published preview, and how did the movement and crowd tests perform? |
 | [Held items and block feedback](creative-visuals.md) | How do I check the grip, swing, block selection, break effects and pickup lighting? |

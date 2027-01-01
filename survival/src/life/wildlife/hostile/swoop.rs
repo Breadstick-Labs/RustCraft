@@ -27,16 +27,24 @@ enum Flight {
 }
 
 fn choose(w: &mut World, s: &Senses, locked: Option<u64>) -> Option<Observer> {
-    let [x, _, z] = s.me.at;
+    let [x, y, z] = s.me.at;
+    let reach = 16. + 2. * s.me.radius();
     s.players
         .iter()
         .copied()
         .filter(|p| {
-            p.active
-                && p.vulnerable
-                && locked.is_none_or(|o| o == p.owner)
-                && (p.feet[0] - x).abs().max((p.feet[2] - z).abs()) <= 16.
-                && dist(s.me.at, p.feet) <= (64. * p.target_visibility).max(2.).powi(2)
+            if !p.active || !p.vulnerable || locked.is_some_and(|o| o != p.owner) {
+                return false;
+            }
+            // The scan is a box, including its high corners. A dive can
+            // follow its original mark sideways within the active radius.
+            // Stealth still shortens detection in either phase.
+            let in_scan = (p.feet[0] - x).abs().max((p.feet[2] - z).abs()) <= reach
+                && (p.feet[1] - y).abs() <= ACTIVE_RADIUS;
+            let detectable =
+                dist(s.me.at, p.feet) <= (ACTIVE_RADIUS * p.target_visibility).max(2.).powi(2);
+            (in_scan || locked.is_some())
+                && (detectable || in_scan && p.target_visibility >= 1.)
                 && attention::Mark::player(*p).visible(w, s.me)
         })
         .max_by(|a, b| {
@@ -86,6 +94,21 @@ fn advance(w: &mut World, e: &mut Entity, me: Mob, to: Point, limit: f32) -> boo
 }
 
 impl Brain {
+    /// The target can take cover after the flier moves. A missed bite
+    /// ends this pass without announcing a strike or spending a shield.
+    pub(in crate::life::wildlife) fn sweep_sight(
+        &mut self,
+        w: &mut World,
+        e: &Entity,
+        eye: Point,
+    ) -> bool {
+        if terrain::archer_sight(w, above(e.at, e.gaze_height()), eye) {
+            return true;
+        }
+        self.plan = Plan::wait(Goal::Rest, e.at);
+        false
+    }
+
     pub(super) fn in_sweep(&self, e: &Entity, feet: Point, now: u64) -> bool {
         let [x, y, z] = e.at;
         self.flight
@@ -150,6 +173,8 @@ impl Brain {
         {
             let elapsed = now.saturating_sub(since);
             if !interrupted
+                // The first step sets the focus. A blocked bite clears it.
+                && (elapsed == 0 || self.plan.focus == Some(Focus::Player(owner)))
                 && difficulty != Difficulty::Peaceful
                 && elapsed < duration.saturating_add(16)
                 && self.release.is_none_or(|(t, _)| t < since)

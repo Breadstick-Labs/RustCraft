@@ -1,7 +1,11 @@
 //! Inventory/world translations shared by Creative picking, repeated
 //! placement and authoritative use. Transient machine states stay in-world.
 use crate::Stack;
-use rustcraft_voxel::{Block, World, machines::PressureBody, player::Player, shape};
+use rustcraft_voxel::{
+    Block, World,
+    player::{Player, PlayerBody},
+    shape,
+};
 
 mod joinery;
 mod walls;
@@ -41,6 +45,20 @@ pub(crate) fn add_candle(cluster: Block, item: Block) -> Option<Block> {
     cluster.with_candles(count + 1, lit, cluster.is_waterlogged())
 }
 
+pub(crate) fn add_ground_cover(old: Block, item: Block) -> Option<Block> {
+    if old.launch_id() != item.launch_id() {
+        return None;
+    }
+    let turn = old.plant_turn()?;
+    if let Some(count @ 1..=3) = old.flower_count() {
+        Some(old.flower_patch(turn, count + 1))
+    } else if let Some(count @ 1..=3) = old.litter_count() {
+        Some(Block::litter(turn, count + 1))
+    } else {
+        None
+    }
+}
+
 /// Resolve direct fills and pours before checking a recipient's view.
 /// An empty bucket draws from the hit cell. Water can also enter a dry
 /// fitting there. Other pours act on the neighboring cell, even when a
@@ -58,10 +76,31 @@ pub fn bucket_target(id: u16, face: Block, (hit, adjacent): (Cell, Cell)) -> Opt
 }
 
 pub fn replaceable(b: Block) -> bool {
-    matches!(
-        b.launch_id(),
-        0 | 8..=11 | 31 | 32 | 51 | 78 | 106 | 4189 | 4193 | 4195 | 4197 | 4198 | 4229 | 4233
-    ) || matches!(b.launch_id(), 4282 | 4283 | 4390..=4393)
+    b == Block::SnowLayer
+        || (b.launch_id() == 106 && b.vine_faces().count_ones() < 5)
+        || matches!(
+            b.launch_id(),
+            0 | 8..=11 | 31 | 32 | 51 | 4189 | 4193 | 4195 | 4197 | 4198 | 4229 | 4233
+        )
+        || matches!(b.launch_id(), 4282 | 4283 | 4390..=4393)
+}
+
+/// Only a top hit builds up the selected drift. A side hit may add to a
+/// different drift in the neighboring cell. Keep the original face in Aim.
+pub(crate) fn snow_destination(base: Block, hit: Cell, adjacent: Cell) -> Cell {
+    if matches!(base.snow_layers(), Some(1..=7)) && adjacent[1] > hit[1] {
+        hit
+    } else {
+        adjacent
+    }
+}
+
+pub(crate) fn add_snow(old: Block) -> Option<Block> {
+    if let Some(count) = old.snow_layers() {
+        Block::snow_layer(count + 1)
+    } else {
+        replaceable(old).then_some(Block::SnowLayer)
+    }
 }
 #[derive(Clone, Copy)]
 pub(crate) struct SlabEdit {
@@ -201,13 +240,19 @@ impl Target {
     }
 
     pub fn clear_of(self, player: &Player) -> bool {
+        self.clear_of_body(player.body())
+    }
+
+    pub fn clear_of_body(self, player: PlayerBody) -> bool {
         if let Some(edit) = self.edit {
             return !edit.blocked(self.destination, |p, s| {
-                PressureBody::Player.intersects_shape(player.feet, p, s)
+                player.pressure_body().intersects_shape(player.feet, p, s)
             });
         }
         if let Some(cluster) = self.cluster {
-            return !PressureBody::Player.intersects(player.feet, self.destination, cluster);
+            return !player
+                .pressure_body()
+                .intersects(player.feet, self.destination, cluster);
         }
         if self.boat_top.is_some_and(|top| player.feet[1] >= top) {
             return true;
@@ -221,7 +266,9 @@ impl Target {
 pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Target> {
     let building = held.and_then(block);
     let mut height = 0.;
-    let ray = if building.is_some_and(|b| b.launch_id() == 4390) {
+    let inspect_light =
+        building.is_some_and(|b| b.launch_id() == 4390) || held.is_some_and(|s| s.id == 837);
+    let ray = if inspect_light {
         player.target_light(w)
     } else if building == Some(Block::Scaffolding) {
         player.target_scaffold(w)
@@ -252,10 +299,13 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
         || building == Some(Block::Frogspawn) && material.water_material().is_water_source()
     {
         adjacent = [x, y + 1, z];
-    } else if building.is_some() && replaceable(material)
-        || building.is_some_and(|b| {
-            b.launch_id() == material.launch_id() && matches!(material.flower_count(), Some(1..=3))
-        })
+    } else if building.is_some()
+        && replaceable(material)
+        && !(building == Some(Block::SnowLayer) && material == Block::SnowLayer)
+        || !player.sneaking
+            && building
+                .and_then(|b| add_ground_cover(material, b))
+                .is_some()
         || !player.sneaking
             && building == Some(Block::SeaPickle)
             && matches!(material.pickle_count(), Some(1..=3))
@@ -263,7 +313,6 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
             && building == Some(Block::TurtleEgg)
             && matches!(material.turtle_eggs(), Some((1..=3, _)))
         || !player.sneaking && building.and_then(|b| add_candle(material, b)).is_some()
-        || building == Some(Block::LeafLitter) && matches!(material.litter_count(), Some(1..=3))
     {
         adjacent = cell;
     }
@@ -278,7 +327,9 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
     let boat_top = (held.is_some_and(|s| matches!(s.id, 333 | 621..=641))
         && rustcraft_voxel::vehicles::boat_surface(material))
     .then(|| rustcraft_voxel::vehicles::boat_position(w, cell)[1] + 0.4);
-    let destination = if building == Some(Block::Scaffolding) {
+    let destination = if building == Some(Block::SnowLayer) {
+        snow_destination(material, cell, adjacent)
+    } else if building == Some(Block::Scaffolding) {
         scaffold_edit(w, (cell, adjacent), player.forward().into(), Some(player))
             .map_or(adjacent, |(p, _)| p)
     } else if let Some(Edit::Slab(slab)) = edit {
@@ -306,12 +357,21 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
         .filter(|b| {
             b.candle().is_some()
                 || matches!(b.launch_id(), 4390 | 4391)
-                || matches!(b, Block::SeaPickle | Block::TurtleEgg | Block::Scaffolding)
+                || matches!(
+                    b,
+                    Block::SeaPickle
+                        | Block::TurtleEgg
+                        | Block::Scaffolding
+                        | Block::SnowLayer
+                        | Block::Vines
+                )
         })
         .map(|item| {
             let [x, y, z] = destination;
             let old = w.get(x, y, z);
-            if item == Block::TurtleEgg {
+            if item == Block::SnowLayer {
+                add_snow(old).unwrap_or(old)
+            } else if item == Block::TurtleEgg {
                 let (count, stage) = old.turtle_eggs().unwrap_or_default();
                 Block::turtle_egg((count + 1).min(4), stage)
             } else if item == Block::SeaPickle {
@@ -374,9 +434,15 @@ fn piston_diagonals_use_the_nearest_face_without_turning_other_devices() {
     }
 }
 
-/// Bases that reject snow even when a player can select their top face.
-pub(crate) fn rejects_snow_layer(base: Block) -> bool {
-    matches!(base, Block::PowderSnow | Block::Barrier | Block::WetBarrier)
+/// The same surface test for fallen snow, golem trails and player placement.
+pub(crate) fn supports_snow(base: Block) -> bool {
+    !matches!(
+        base,
+        Block::Ice | Block::PowderSnow | Block::Barrier | Block::WetBarrier
+    ) && (matches!(
+        base,
+        Block::SoulSand | Block::HoneyBlock | Block::Mud | Block::SnowLayer8
+    ) || shape::full_face(base, support::FLOOR))
 }
 
 /// Resolve direction and attachment before the world or inventory is changed.
@@ -393,7 +459,6 @@ pub(crate) fn prepare(
             b.launch_id(),
             59 | 104 | 105 | 115 | 180 | 4255 | 4367 | 4368 | 4371
         )
-        || (b == Block::SnowLayer && rejects_snow_layer(w.get(at[0], at[1] - 1, at[2])))
         || (b == Block::Frogspawn
             && (at != [hit[0], hit[1] + 1, hit[2]]
                 || !w
@@ -447,9 +512,22 @@ pub(crate) fn prepare(
         }
         // An old lit furnace item carries no fuel. Heat belongs to a running station.
         62 => b.furnace_state(false).facing(direction),
+        106 => crate::environment::attach_vine(w, at, offset, direction)?,
+        201 => {
+            let below = w.get(at[0], at[1] - 1, at[2]);
+            if below.tilt().is_some() {
+                Block::big_leaf(
+                    below.plant_turn().unwrap(),
+                    rustcraft_voxel::Tilt::Flat,
+                    false,
+                )
+            } else {
+                b.facing(direction)
+            }
+        }
         210 => Block::hopper(offset, true),
         27 | 28 | 66 | 211 => rustcraft_voxel::vehicles::RailPath::place(w, at, b, direction),
-        64 | 228 => joinery::hinged(w, b, at, direction, local),
+        64 | 71 | 228 => joinery::hinged(w, b, at, direction, local),
         96 | 229 | 4275 => {
             let hatch = b.facing(direction).attached(offset)?;
             if offset[1] == 0 && local[1] > 0.5 {
@@ -506,6 +584,10 @@ pub(crate) fn prepare(
 /// A removed attachment returns the entire cluster. Creative pick always
 /// supplies a single item, even for a shared cell.
 pub(crate) fn detached(block: Block) -> Option<Stack> {
+    if matches!(block.launch_id(), 78 | 106) {
+        // Only a shovel or shears can recover these attachments.
+        return None;
+    }
     let mut stack = pick(block)?;
     if let Some((count, _)) = block.candle() {
         stack.count = count;

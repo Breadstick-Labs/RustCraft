@@ -6,6 +6,7 @@ mod garden;
 mod signs;
 mod statue;
 mod walls;
+pub use garden::{moss_edges, moss_supports};
 pub use walls::{WallForm, WallGrowth, wall_stack};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -176,6 +177,36 @@ pub fn horizontal([x, y, z]: [i32; 3], mut read: impl FnMut([i32; 3]) -> Block) 
     [[x - 1, y, z], [x + 1, y, z], [x, y, z - 1], [x, y, z + 1]].map(&mut read)
 }
 
+/// Normal fire clings to adjacent fuel above an open floor. Zero means
+/// the usual crossed flame. Read offsets relative to the fire cell.
+pub fn fire_faces(mut neighbor: impl FnMut([i32; 3]) -> Block) -> u8 {
+    let down = [0, -1, 0];
+    let floor = neighbor(down);
+    if floor.feeds_fire() || full_face(floor, down) {
+        return 0;
+    }
+    let mut faces = 0;
+    for (i, offset) in Block::FACE_OFFSETS.into_iter().enumerate() {
+        if offset != down && neighbor(offset).feeds_fire() {
+            faces |= 1 << i;
+        }
+    }
+    faces
+}
+
+fn face_panels(faces: u8) -> Shape {
+    let mut shape = Shape::empty();
+    for (i, offset) in Block::FACE_OFFSETS.into_iter().enumerate() {
+        if faces & (1 << i) != 0 {
+            shape.add(
+                offset.map(|v| if v > 0 { 15 } else { 0 }),
+                offset.map(|v| if v < 0 { 1 } else { 16 }),
+            );
+        }
+    }
+    shape
+}
+
 /// World and projected placement shapes share the same connection rules.
 /// Posts see a neighboring stair as a wall only on its resolved full faces.
 pub fn resolve(
@@ -186,6 +217,20 @@ pub fn resolve(
 ) -> Shape {
     if !collision && block == Block::WallSign {
         return signs::original_wall(horizontal(cell, read));
+    }
+    if !collision && block.fire_age().is_some() {
+        let faces = fire_faces(|d| read(std::array::from_fn(|i| cell[i] + d[i])));
+        if faces != 0 {
+            return face_panels(faces);
+        }
+    }
+    if block.launch_id() == 189 {
+        let edges = if collision {
+            [0; 4]
+        } else {
+            moss_edges(block, cell, read)
+        };
+        return garden::carpet(block, edges);
     }
     if block == Block::ChorusPlant {
         let [x, y, z] = cell;
@@ -350,12 +395,26 @@ pub const fn layer_height(block: Block) -> Option<u8> {
     match block.launch_id() {
         4329 | 4332 | 4333 => Some(8),
         60 | 185 => Some(15),
-        78 | 171 | 188 => Some(1),
+        // The eighth layer is drawn as a full cube so buried faces are culled.
+        78 if !matches!(block, Block::SnowLayer8) => Some(2 * block.snow_layers().unwrap()),
+        171 | 188 => Some(1),
         189 if matches!(block, Block::PaleMossCarpet) => Some(1),
         88 | 156 => Some(14),
-        116 | 120 => Some(12),
+        116 => Some(12),
+        120 => Some(END_FRAME_HEIGHT),
         _ => None,
     }
+}
+
+pub const END_FRAME_HEIGHT: u8 = 13;
+
+/// The inserted Eye rises from the middle of the socket. The rim
+/// stays at frame height so it is still possible to stand on an edge.
+pub(crate) fn filled_frame() -> Shape {
+    let mut shape = Shape::empty();
+    shape.add([0; 3], [16, END_FRAME_HEIGHT, 16]);
+    shape.add([4, END_FRAME_HEIGHT, 4], [12, 16, 12]);
+    shape
 }
 
 /// The contained water is visible and pickable through the opening.
@@ -426,19 +485,30 @@ pub fn supports_trail(base: Block, part: Block) -> bool {
         }
 }
 
-/// The same rule for passive signal transmission, dust steps and bat roosts.
-/// Barriers conduct despite being transparent to light.
-/// Glowstone and sea lanterns block skylight but behave like glass in a circuit.
+/// Distance in sixteenths that dust sits below its saved cell. Only
+/// these two recessed surfaces can support a redstone trail.
+pub const fn wire_recess(base: Block) -> u8 {
+    match base {
+        Block::SoulSand | Block::Mud => 16 - layer_height(base).unwrap(),
+        _ => 0,
+    }
+}
+
+/// Passive signal transmission, dust steps and bat roosts use the same
+/// resting shape. Machines additionally check for an open shulker lid.
 pub fn conducts_redstone(b: Block) -> bool {
-    b.is_solid()
-        && b.launch_id() != 4286
-        && b.copper_bulb().is_none()
-        && !matches!(
-            b,
-            Block::Glowstone | Block::SeaLantern | Block::TintedGlass | Block::RedstoneBlock
-        )
-        && (matches!(b, Block::Barrier | Block::WetBarrier) || crate::lighting::opacity(b) == 15)
-        && at(b, [Block::Air; 4], true).full()
+    use Block::*;
+    match b {
+        // Both recessed floors carry power in either direction.
+        SoulSand | Mud => true,
+        // Transparent conductors, including every spawner, vault and test pose.
+        SlimeBlock | MangroveRoots | WetMangroveRoots | Barrier | WetBarrier => true,
+        _ if b.is_shulker_box() || matches!(b.launch_id(), 52 | 4318 | 4319 | 4400) => true,
+        Glowstone | SeaLantern | TintedGlass | RedstoneBlock | MovingPiston | DragonEgg => false,
+        // Pistons, TNT and observers keep this rule in every orientation and state.
+        _ if matches!(b.launch_id(), 29 | 33 | 46 | 4286) || b.copper_bulb().is_some() => false,
+        _ => b.is_solid() && crate::lighting::opacity(b) == 15 && at(b, [Air; 4], true).full(),
+    }
 }
 
 /// Does dust bridge this one-block step? A transparent riser can carry
@@ -507,7 +577,15 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         shape.add([5; 3], [11; 3]);
         return shape;
     }
-    if !block.is_solid() && collision && !matches!(id, 64 | 71 | 78 | 96 | 111 | 228 | 229 | 4275) {
+    // Feet sink through the top layer. The selection and rendered faces
+    // continue to reach the full depth, including for a single layer.
+    if collision && let Some(count) = block.snow_layers() {
+        if count > 1 {
+            shape.add([0; 3], [16, 2 * (count - 1), 16]);
+        }
+        return shape;
+    }
+    if !block.is_solid() && collision && !matches!(id, 64 | 71 | 96 | 111 | 228 | 229 | 4275) {
         return shape;
     }
     if block == Block::ChorusPlant {
@@ -861,17 +939,23 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         // Selection rounds up to sixteenths. Entity contact uses the exact 5/32 top.
         248 if block.tripwire_attached() => shape.add([0, 1, 0], [16, 3, 16]),
         248 => shape.add([0, 0, 0], [16, 8, 16]),
+        69 if block.mounted_control() => match block.support().unwrap()[1] {
+            -1 => shape.add([4, 0, 3], [12, 10, 13]),
+            1 => shape.add([4, 6, 3], [12, 16, 13]),
+            _ => shape.add([4, 3, 6], [12, 13, 16]),
+        },
         69 => shape.add([4, 0, 4], [12, 10, 12]),
         70 | 72 | 179 | 207 | 208 => shape.add([1, 0, 1], [15, 1, 15]),
-        178 | 206 => {
-            let depth = if block.pressed_button() { 1 } else { 2 };
+        77 if !block.mounted_control() => shape.add([5, 0, 5], [11, 2, 11]),
+        77 | 178 | 206 => {
+            let depth = if block.control_powered() { 1 } else { 2 };
             match block.support().unwrap()[1] {
                 -1 => shape.add([5, 0, 6], [11, depth, 10]),
                 1 => shape.add([5, 16 - depth, 6], [11, 16, 10]),
                 _ => shape.add([5, 6, 16 - depth], [11, 10, 16]),
             }
         }
-        77 => shape.add([5, 0, 5], [11, 2, 11]),
+        55 if block.is_wire_dot() => shape.add([3, 0, 3], [13, 1, 13]),
         111 | 55 => shape.add([0, 0, 0], [16, 1, 16]),
         81 => shape.add([1, 0, 1], [15, 16, 15]),
         203 if block == Block::BambooShoot => shape.add([4, 0, 4], [12, 12, 12]),
@@ -1035,19 +1119,8 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         4192 | 4199 => shape.add([0, 0, 0], [16, 3, 16]),
         4193 | 4195 => shape.add([2, 0, 2], [14, 8, 14]),
         4189..=4191 | 4194 | 4196..=4198 => shape.add([2, 0, 2], [14, 16, 14]),
-        4308 => {
-            for (i, offset) in Block::RESIN_SUPPORTS.into_iter().enumerate() {
-                if block.resin_faces() & (1 << i) != 0 {
-                    let mut min = [0; 3];
-                    let mut max = [16; 3];
-                    if offset[i / 2] < 0 {
-                        max[i / 2] = 1;
-                    } else {
-                        min[i / 2] = 15;
-                    }
-                    shape.add(min, max);
-                }
-            }
+        106 | 4308 if block != Block::Vines => {
+            return face_panels(block.resin_faces() | block.vine_faces());
         }
         250 | 4305 | 4306 | 4370 => shape.add([5, 0, 5], [11, 10, 11]),
         4354..=4366 => shape.add([0, 0, 11], [16, 16, 16]),
@@ -1215,6 +1288,38 @@ fn copper_lattice_support_and_conduction_are_independent() {
                 assert_eq!(supports_trail(b, Rail), id != 226, "{b:?}");
             }
         }
+    }
+}
+
+#[test]
+fn dust_can_descend_conductive_risers_in_their_placed_poses() {
+    use Block::*;
+    for (riser, descends) in [
+        (SoulSand, true),
+        (Mud, true),
+        (SlimeBlock, true),
+        (WetMangroveRoots, true),
+        (TrialBreezeSpawner, true),
+        (OminousCustomTrialCooldown, true),
+        (OminousEjectingVaultWest, true),
+        (ShulkerBoxWest, true),
+        (TestOptionalFailed, true),
+        (PistonNorth, false),
+        (StickyPistonEast, false),
+        (UnstableTnt, false),
+        (Glass, false),
+    ] {
+        let step = |p: [i32; 3]| match p {
+            [0, 0, 0] => Stone,
+            [1, 1, 0] => riser,
+            _ => Air,
+        };
+        assert!(wire_step([0, 1, 0], [1, 2, 0], false, step), "{riser:?}");
+        assert_eq!(
+            wire_step([0, 1, 0], [1, 2, 0], true, step),
+            descends,
+            "{riser:?}"
+        );
     }
 }
 

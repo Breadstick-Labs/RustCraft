@@ -370,7 +370,7 @@ fn temptation_stops_during_defense_and_uses_a_separate_retry_deadline() {
     for young in [false, true] {
         let (mut l, mut w, id) = pen(young);
         let mut p = runner(6.);
-        p.held = 375;
+        p.hands[0] = Some(Stack::one(375));
         p.startling = false;
         step(&mut l, &mut w, &p);
         assert_eq!(l.brains[&id].plan.goal, Goal::Follow);

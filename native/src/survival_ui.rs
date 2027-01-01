@@ -189,6 +189,7 @@ fn draw_button(
     button
 }
 
+#[cfg(test)]
 fn interact(
     response: egui::Response,
     value: Option<Stack>,

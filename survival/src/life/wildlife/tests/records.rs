@@ -5,7 +5,7 @@ fn discs(l: &Life) -> Vec<u16> {
     l.entities
         .iter()
         .filter_map(|e| match e.body {
-            Body::Drop(s) if (2256..=2269).contains(&s.id) => {
+            Body::Drop(s) if crate::furnishings::Record::DISCS.contains(&s.id) => {
                 assert_eq!(s.count, 1);
                 assert!(s.valid());
                 Some(s.id)
@@ -89,7 +89,20 @@ fn only_a_skeleton_family_killing_blow_earns_one_record() {
 
 #[test]
 fn special_records_validate_as_singles_and_set_jukebox_signals() {
-    for (disc, level) in [(2267, 12), (2268, 10), (2269, 9)] {
+    for (disc, level) in [
+        (2267, 12),
+        (2268, 10),
+        (2269, 9),
+        (2270, 15),
+        (2271, 8),
+        (2272, 12),
+        (2273, 11),
+        (2274, 7),
+        (2275, 14),
+        (2276, 13),
+        (2277, 13),
+        (2278, 14),
+    ] {
         let stack = Stack::one(disc);
         assert!(stack.requires_block_palette() && stack.valid_for_transfer());
         assert!(!Stack { count: 2, ..stack }.valid_for_transfer());

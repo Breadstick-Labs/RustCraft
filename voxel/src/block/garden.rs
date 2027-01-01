@@ -103,6 +103,29 @@ impl Block {
         matches!(self.launch_id(), FIRST..=LAST)
     }
 
+    /// West, east, north, south, in the same order as shape::horizontal.
+    pub const MOSS_SIDES: [[i32; 3]; 4] = [[-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]];
+
+    /// Upper pale moss remembers which edges grew. The original fringe
+    /// allows every supported side until the next neighbor update.
+    pub const fn moss_fringe(mask: u8) -> Option<Self> {
+        match mask {
+            1..=14 => Some(Self::PaleMossCarpet.at_pose(Self::PaleMossFringe1, mask)),
+            15 => Some(Self::PaleMossFringe),
+            _ => None,
+        }
+    }
+
+    pub const fn moss_fringe_mask(self) -> u8 {
+        if matches!(self, Self::PaleMossFringe) {
+            15
+        } else if self.launch_id() == 189 {
+            self.pose(Self::PaleMossFringe1)
+        } else {
+            0
+        }
+    }
+
     pub const fn garden(self) -> Option<&'static GardenMaterial> {
         if self.is_garden() {
             Some(&MATERIALS[(self.launch_id() - FIRST) as usize])
@@ -203,6 +226,15 @@ impl Block {
     /// Clockwise quarter turns from north.
     pub const fn plant_turn(self) -> Option<u8> {
         let second = match self.launch_id() {
+            // The original lantern always had its face on the south side.
+            91 => {
+                return Some(match self {
+                    Self::JackOLanternNorth => 0,
+                    Self::JackOLanternEast => 1,
+                    Self::JackOLantern => 2,
+                    _ => 3,
+                });
+            }
             4256 => Self::CarvedPumpkinEast,
             4273 => Self::AttachedMelonStemEast,
             4274 => Self::AttachedPumpkinStemEast,
@@ -219,6 +251,15 @@ impl Block {
 
     pub const fn carved_pumpkin(turn: u8) -> Self {
         Self::CarvedPumpkin.at_pose(Self::CarvedPumpkinEast, turn % 4)
+    }
+
+    pub const fn jack_o_lantern(turn: u8) -> Self {
+        [
+            Self::JackOLanternNorth,
+            Self::JackOLanternEast,
+            Self::JackOLantern,
+            Self::JackOLanternWest,
+        ][(turn % 4) as usize]
     }
 
     /// Point a mature stem at its fruit, clockwise from north.

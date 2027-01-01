@@ -101,7 +101,7 @@ impl Choice {
         let piece = rustcraft_voxel::templates::get(name).unwrap();
         let [w, h, d] = piece.size();
         let mut blocks = Vec::new();
-        piece.visit(variant as u64, 0, |[x, y, z], b| {
+        piece.preview(variant as u64, 0, |[x, y, z], b| {
             if b != Block::Air {
                 blocks.push(([x - w / 2, y, z - d / 2], b));
             }

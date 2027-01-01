@@ -19,11 +19,15 @@ pub(in crate::life) struct Bounds {
 }
 
 impl Bounds {
-    pub(super) fn player(feet: Point, owner: Option<u64>) -> Self {
+    pub(in crate::life) fn player(
+        feet: Point,
+        observer: Option<&wildlife::Observer>,
+        owner: Option<u64>,
+    ) -> Self {
         Self {
             feet,
             radius: 0.3,
-            height: 1.8,
+            height: observer.map_or(rustcraft_voxel::player::HEIGHT, |o| o.height),
             riders: [None; 4],
             reflector: None,
             target: Target::Player(owner),
@@ -74,7 +78,7 @@ impl Life {
                 matches!(
                     e.body,
                     Body::Thrown {
-                        item: 332 | 344 | 368,
+                        item: 332 | 344 | 368 | 841 | crate::fireworks::ROCKET,
                         ..
                     }
                 )
@@ -118,7 +122,7 @@ impl Life {
         let (power, spread) = if owner.is_some() {
             let (sin, cos) = 20.0_f32.to_radians().sin_cos();
             direction[1] = direction[1] * cos + direction[0].hypot(direction[2]) * sin;
-            (0.5, 1.)
+            (if source.id == 841 { 0.7 } else { 0.5 }, 1.)
         } else {
             (1.375, 3.)
         };
@@ -130,7 +134,11 @@ impl Life {
             .max(0.001);
         let velocity =
             self.projectile_velocity(direction.map(|x| x / length), power, spread, motion);
-        self.launch_bottle(at, velocity, source, owner);
+        if source.id == 841 {
+            self.launch_projectile(at, velocity, source.id, owner);
+        } else {
+            self.launch_bottle(at, velocity, source, owner);
+        }
     }
 
     pub(super) fn launch_bottle(
@@ -211,18 +219,11 @@ pub(in crate::life) fn contact(
     start: Point,
     velocity: Point,
     targets: impl Iterator<Item = Bounds>,
-    people: impl Iterator<Item = Point>,
+    people: impl Iterator<Item = Bounds>,
     shooter: Option<u64>,
     lingering: bool,
 ) -> Option<Contact> {
-    let (at, direct) = sweep(
-        world,
-        start,
-        velocity,
-        targets,
-        people.map(|p| Bounds::player(p, None)),
-        shooter,
-    )?;
+    let (at, direct) = sweep(world, start, velocity, targets, people, shooter)?;
     // An intact projectile reverses at the contact point. A cloud
     // starts at the target's feet even for a head shot.
     let creature = match direct {

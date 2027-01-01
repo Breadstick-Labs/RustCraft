@@ -145,7 +145,7 @@ impl Magic {
             let d = dist(p.feet, me.at);
             let planar = horizontal(p.feet, me.at);
             let touching =
-                planar < 0.75 && p.feet[1] < me.at[1] + 2.9 && p.feet[1] + 1.8 > me.at[1];
+                planar < 0.75 && p.feet[1] < me.at[1] + 2.9 && p.feet[1] + p.height > me.at[1];
             let walking = !p.quiet && dist(m.feet, p.feet) > 0.0001 && d < 225.;
             m.feet = p.feet;
             if touching && s.now >= m.touched {
@@ -212,10 +212,14 @@ impl Brain {
             .flatten()
         else {
             cast.focus = None;
-            return if water(at(w, cell(me.at))) {
-                self.squid(w, s)
-            } else {
+            return if !water(at(w, cell(me.at))) {
                 Plan::wait(Goal::Rest, me.at)
+            } else if me.kind == ElderGuardian && dist(me.at, self.home) >= 16. * 16. {
+                // Keep the saved patrol center even after being displaced.
+                // Reconsider it every tick without reading distant terrain.
+                Plan::go(Goal::Swim, self.home, 0.08).until(s.now + 1)
+            } else {
+                self.squid(w, s)
             };
         };
         cast.aim(m, s.now);
@@ -240,11 +244,19 @@ impl Brain {
         actions: &mut Vec<Action>,
     ) -> Plan {
         let me = s.me;
+        // A Creative player cannot bank a hit for a later switch to Survival.
+        if let Some(alarm) = self.alarm
+            && s.player(alarm.owner).is_some_and(|p| !p.vulnerable)
+        {
+            self.alarm = None;
+        }
         let provoked = self
             .alarm
             .and_then(|a| Mark::within(s, Focus::Player(a.owner), 24.));
+        // Alternating hits must not restart the sonic windup. Keep the
+        // other attacker in memory in case the current target leaves.
         let retained = cast.focus.and_then(|f| Mark::within(s, f, 24.));
-        let Some(m) = provoked.or(retained).or_else(|| cast.listen(s)) else {
+        let Some(m) = retained.or(provoked).or_else(|| cast.listen(s)) else {
             cast.focus = None;
             return self.roam(w, s, 0.04, 8.);
         };

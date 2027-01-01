@@ -1,4 +1,4 @@
-use rustcraft_voxel::{Block, Generator, World, portals};
+use rustcraft_voxel::{Generator, World, portals};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -42,7 +42,7 @@ impl PortalEyes {
         }
         eyes
     }
-    pub(crate) fn for_world(w: &World) -> Self {
+    pub(crate) fn for_world(w: &mut World) -> Self {
         let mut eyes = if w.generator().structures() {
             Self::generate(w.generator(), w.seed())
         } else {
@@ -50,18 +50,20 @@ impl PortalEyes {
         };
         // A placed frame does not inherit the generated socket at that coordinate.
         eyes.inserted.retain(|&p| w.edited_block(p).is_none());
+        w.set_frame_eyes(eyes.positions().copied());
         eyes.checked = true;
         eyes
     }
 
-    pub(crate) fn reconcile(&mut self, w: &World) {
+    pub(crate) fn reconcile(&mut self, w: &mut World) {
         if !self.checked {
             // Older saves can still show an eye over air. Inspect persisted
             // edits once without loading remote strongholds.
             self.inserted.retain(|&p| match w.edited_block(p) {
-                Some(block) => block == Block::EndPortalFrame,
+                Some(block) => block.launch_id() == 120,
                 None => w.generator().structures(),
             });
+            w.set_frame_eyes(self.positions().copied());
             self.checked = true;
         }
     }
@@ -77,22 +79,27 @@ impl PortalEyes {
         self.inserted.contains(&pos)
     }
     pub fn insert(&mut self, w: &mut World, p: Pos) -> InsertResult {
-        if w.get(p[0], p[1], p[2]) != Block::EndPortalFrame {
+        let result = self.fill_frame(w, p);
+        if let InsertResult::Opened(center) = result {
+            portals::open_end(w, center);
+        }
+        result
+    }
+
+    /// Record the eye and identify the opening before changing its terrain.
+    /// During play Life needs the original blocks to release their contents.
+    pub(crate) fn fill_frame(&mut self, w: &mut World, p: Pos) -> InsertResult {
+        if w.get(p[0], p[1], p[2]).launch_id() != 120 {
             return InsertResult::Invalid;
         }
+        self.reconcile(w);
         if !self.inserted.insert(p) {
             return InsertResult::Duplicate;
         }
-        if let Some((center, frames)) = portals::end_frame(w, p)
-            && frames.iter().all(|cell| self.inserted.contains(cell))
-        {
-            portals::open_end(w, center);
-            // The field replaces nine cells directly, bypassing Life::change.
-            let [x, y, z] = center;
-            for dx in -1..=1 {
-                for dz in -1..=1 {
-                    self.forget([x + dx, y, z + dz]);
-                }
+        w.insert_frame_eye(p);
+        if let Some((center, _)) = portals::end_frame_where(w, p, |cell| self.filled(cell)) {
+            for cell in portals::end_interior(center) {
+                self.forget(cell);
             }
             return InsertResult::Opened(center);
         }
@@ -162,6 +169,7 @@ impl FlyingEye {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rustcraft_voxel::Block;
     #[test]
     fn locator_and_prefilled_frames_follow_the_saved_generator() {
         let seed = 3905553;
@@ -179,8 +187,8 @@ mod tests {
                 .iter()
                 .all(|p| w.get(p[0], p[1], p[2]) == Block::EndPortalFrame)
         );
-        let modern = PortalEyes::for_world(&w);
-        let old = PortalEyes::for_world(&World::with_generator(seed, Generator::Trials));
+        let modern = PortalEyes::for_world(&mut w);
+        let old = PortalEyes::for_world(&mut World::with_generator(seed, Generator::Trials));
         // The frame rolls stay in layout order even where a new ring
         // rotates. Check each original socket at both world positions.
         assert!(!old.inserted.is_empty());
@@ -207,10 +215,134 @@ mod tests {
             Generator::CopperVeinsWilderness,
         ] {
             assert!(
-                PortalEyes::for_world(&World::with_generator(seed, generator))
+                PortalEyes::for_world(&mut World::with_generator(seed, generator))
                     .inserted
                     .is_empty()
             );
+        }
+    }
+
+    #[test]
+    fn end_frame_alignment_survives_reload_and_rejects_mixed_and_sideways_rings() {
+        let center = [-16, 115, 15];
+        let mut w = World::with_generator(1, Generator::Void);
+        for inward in [true, false] {
+            for wrong in [None, Some(1), Some(2)] {
+                let mut eyes = PortalEyes::default();
+                w.set(-16, 115, 15, Block::Air);
+                for i in 0..12 {
+                    let side = i / 3;
+                    let offset = i % 3 - 1;
+                    let [x, z] =
+                        [[offset, -2], [2, offset], [offset, 2], [-2, offset]][side as usize];
+                    let p = [center[0] + x, center[1], center[2] + z];
+                    let turn = (side
+                        + if inward { 2 } else { 0 }
+                        + if i == 5 { wrong.unwrap_or(0) } else { 0 })
+                        % 4;
+                    let [dx, dz] = [[0., 1.], [-1., 0.], [0., -1.], [1., 0.]][turn as usize];
+                    let b = Block::EndPortalFrame.facing([dx, 0., dz]);
+                    assert_eq!(b.end_frame_turn(), Some(turn as u8));
+                    assert_eq!(b.emission(), 1);
+                    assert_eq!(crate::placement::pick(b), Some(crate::Stack::one(120)));
+                    w.set(p[0], p[1], p[2], b);
+                    let expected = if i == 11 && wrong.is_none() {
+                        InsertResult::Opened(center)
+                    } else {
+                        InsertResult::Added
+                    };
+                    assert_eq!(eyes.insert(&mut w, p), expected);
+                    if i == 10 {
+                        let mut bytes = Vec::new();
+                        w.snapshot().write_to(&mut bytes).unwrap();
+                        w = World::from_bytes(&bytes).unwrap();
+                        eyes = serde_json::from_slice(&serde_json::to_vec(&eyes).unwrap()).unwrap();
+                        eyes.reconcile(&mut w);
+                        assert_eq!(eyes.positions().count(), 11);
+                    }
+                }
+                assert_eq!(w.get(-16, 115, 15) == Block::EndPortal, wrong.is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn filling_a_socket_raises_only_the_center_and_restores_it_on_reload() {
+        use rustcraft_voxel::player::{Player, selection_bounds, standing_on};
+        let mut world = World::with_generator(1, Generator::Void);
+        let socket = [8, 110, 8];
+        let frame = Block::EndPortalFrameEast;
+        world.set(8, 110, 8, frame);
+        let mut eyes = PortalEyes::default();
+        let top = |w: &mut World| selection_bounds(w, socket).unwrap().max[1];
+        let rim = [8.5, 110.8125, 8.5];
+        assert_eq!(top(&mut world), 13);
+        assert_eq!(standing_on(&mut world, socket), Some(rim));
+        // A player saved on the old three-quarter rim rises before
+        // moving. A foot touching only the rim stays there after filling.
+        let mut center = Player::from_pose([8.5, 110.75, 8.5], 0., 0., 0);
+        center.step(&mut world, Default::default(), false, 1. / 60.);
+        assert_eq!(center.feet, rim);
+        assert_eq!(eyes.insert(&mut world, socket), InsertResult::Added);
+        assert_eq!(top(&mut world), 16);
+        assert!(center.obstructed_by_edit(&world));
+        assert!(!center.can_occupy_loaded_at(&world, rim));
+        let mut edge = center;
+        edge.feet[0] = 7.94;
+        assert!(!edge.obstructed_by_edit(&world));
+        edge.step(&mut world, Default::default(), false, 1. / 60.);
+        assert_eq!(edge.feet[1], rim[1]);
+        center.step(&mut world, Default::default(), false, 1. / 60.);
+        assert_eq!(center.feet, [8.5, 111., 8.5]);
+        assert!(center.grounded());
+        assert_eq!(standing_on(&mut world, socket), Some(center.feet));
+        assert_eq!(world.edited_block(socket), Some(frame));
+
+        let mut bytes = Vec::new();
+        world.snapshot().write_to(&mut bytes).unwrap();
+        let mut world = World::from_bytes(&bytes).unwrap();
+        let mut loaded: PortalEyes =
+            serde_json::from_slice(&serde_json::to_vec(&eyes).unwrap()).unwrap();
+        loaded.reconcile(&mut world);
+        assert_eq!(top(&mut world), 16);
+        assert_eq!(standing_on(&mut world, socket), Some(center.feet));
+        world.set(8, 110, 8, Block::Air);
+        world.set(8, 110, 8, frame);
+        assert_eq!(top(&mut world), 13);
+        world.set_frame_eyes([socket]);
+        assert_eq!(top(&mut world), 16);
+        world.set_frame_eyes([]);
+        assert_eq!(top(&mut world), 13);
+    }
+
+    #[test]
+    fn a_shared_frame_opens_the_ring_with_all_twelve_eyes() {
+        use Block::*;
+
+        let mut w = World::with_generator(1, Generator::Void);
+        let mut eyes = PortalEyes::default();
+        // The west ring faces out and the east ring faces in.
+        for offset in -1..=1 {
+            w.set(-2, 100, offset, EndPortalFrameWest);
+            w.set(offset, 100, -2, EndPortalFrameNorth);
+            w.set(offset, 100, 2, EndPortalFrameSouth);
+            w.set(2, 100, offset, EndPortalFrameEast);
+            w.set(4 + offset, 100, -2, EndPortalFrameSouth);
+            w.set(4 + offset, 100, 2, EndPortalFrameNorth);
+            w.set(6, 100, offset, EndPortalFrameWest);
+        }
+        let shared = [2, 100, 0];
+        let (west, _) = portals::end_frame(&mut w, [-2, 100, 0]).unwrap();
+        let (east, frames) = portals::end_frame(&mut w, [6, 100, 0]).unwrap();
+        for p in frames.into_iter().filter(|&p| p != shared) {
+            assert_eq!(eyes.insert(&mut w, p), InsertResult::Added);
+        }
+        assert_eq!(eyes.insert(&mut w, shared), InsertResult::Opened(east));
+        assert_eq!(eyes.insert(&mut w, shared), InsertResult::Duplicate);
+        for (center, expected) in [(west, Air), (east, EndPortal)] {
+            for [x, y, z] in portals::end_interior(center) {
+                assert_eq!(w.get(x, y, z), expected);
+            }
         }
     }
 

@@ -151,7 +151,18 @@ fn breaking_the_visible_head_replicates_both_columns_and_one_survival_drop() -> 
             .player
             .relocate([19.5, 111., 15.5]);
         game.explorers.get_mut(&DRIVER).unwrap().pack.items.belt[0] = Some(Stack::one(278));
-        for _ in 0..3 {
+        // Relocation clears footing. Mine the head at the grounded rate
+        // for the sticky piston it belongs to, across the chunk boundary.
+        let swings = if mode == Mode::Survival {
+            game.step();
+            assert!(game.online[&DRIVER].player.grounded());
+            rustcraft_survival::harvest(29, 278, false, true)
+                .unwrap()
+                .ticks
+        } else {
+            1
+        };
+        for swing in 1..=swings {
             game.input(
                 &DRIVER,
                 Input {
@@ -162,6 +173,11 @@ fn breaking_the_visible_head_replicates_both_columns_and_one_survival_drop() -> 
                 },
             )?;
             game.step();
+            if swing < swings {
+                observe(&game, &mut view, &mut remote)?;
+                assert_eq!(remote.get(15, 111, 15), Block::StickyPistonEast);
+                assert_eq!(remote.get(16, 111, 15), Block::PistonHeadEast);
+            }
         }
         observe(&game, &mut view, &mut remote)?;
         for x in [15, 16] {

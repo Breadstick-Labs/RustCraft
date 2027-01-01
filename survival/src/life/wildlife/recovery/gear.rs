@@ -17,11 +17,13 @@ pub(super) struct Worn {
 impl Life {
     pub(in crate::life::wildlife) fn transfer_gear(
         &mut self,
+        source: crate::travel::Dimension,
         id: u64,
         dest: &mut Self,
         new_id: u64,
     ) {
-        if let Some(gear) = self.recovery.scavengers.remove(&id) {
+        if let Some(mut gear) = self.recovery.scavengers.remove(&id) {
+            self.bind_departing_maps(source, gear.items.iter_mut().flatten());
             dest.bring_cargo(self.take_cargo(|| gear.items.into_iter().flatten()));
             dest.recovery.scavengers.insert(new_id, gear);
         }
@@ -39,10 +41,10 @@ fn weapon(id: u16) -> u8 {
         276 => 7,
         663 => 8,
         267 | 279 => 6,
-        272 | 258 | 278 => 5,
-        268 | 283 | 275 | 257 | 277 => 4,
-        271 | 286 | 274 | 256 => 3,
-        270 | 285 | 273 => 2,
+        272 | 258 | 278 | 761 => 5,
+        268 | 283 | 275 | 257 | 277 | 764 => 4,
+        271 | 286 | 274 | 256 | 762 => 3,
+        270 | 285 | 273 | 763 => 2,
         269 | 284 => 1,
         _ => 0,
     }
@@ -73,7 +75,7 @@ impl Worn {
         let hand = self.items[0]
             .filter(|_| bare)
             .map_or(0, |item| match item.id {
-                256..=258 | 267..=279 | 283..=286 | 663..=667 | 678 => item.id,
+                256..=258 | 267..=279 | 283..=286 | 663..=667 | 678 | 761..=764 => item.id,
                 _ => 1,
             });
         let mut sheen = 0;
@@ -93,7 +95,7 @@ impl Worn {
     pub(super) fn trims(&self) -> [u16; 4] {
         std::array::from_fn(|i| {
             self.items[i + 1]
-                .filter(|s| s.trim().is_some())
+                .filter(|s| s.trim().is_some() || s.leather_tint().is_some())
                 .map_or(0, Stack::worn_appearance)
         })
     }
@@ -143,6 +145,29 @@ impl Worn {
             }
         }
         gear
+    }
+
+    // Generated gear is excluded from physical custody. It may only
+    // contain equipment that could have come from a spawn roll.
+    fn valid_patient(&self) -> bool {
+        self.remainder < 25
+            && self.taken <= 31
+            && !self.generated_only
+            && self.items.iter().enumerate().all(|(i, item)| {
+                let acquired = self.taken & (1 << i) != 0;
+                let Some(piece) = item else {
+                    // Older worlds kept the bit after sunlight broke a helmet.
+                    return !acquired || i == 1;
+                };
+                slot(piece.id) == Some(i)
+                    && (piece.valid() || piece.opaque_legacy_bottle())
+                    && (acquired
+                        || if i == 0 {
+                            matches!(piece.id, 256 | 267 | 536)
+                        } else {
+                            material(piece.id) != ArmorMaterial::None
+                        })
+            })
     }
 
     fn take(&mut self, s: Stack) -> Option<Option<Stack>> {
@@ -214,12 +239,8 @@ impl Recovery {
     /// materials a second time. Recover old unspent 25ths once.
     pub(in crate::life) fn defense(&self, e: &Entity) -> (u8, u8, u8, u8) {
         let patient = e.zombie_villager().is_some();
-        let kit = if patient {
-            self.patient_kit(e.id, MobKit::default())
-        } else {
-            e.kit
-        };
-        let (points, hard) = e.armor_stats(kit);
+        let kit = if patient { MobKit::default() } else { e.kit };
+        let (mut points, mut hard) = e.armor_stats(kit);
         let worn = if patient {
             self.patients.get(&e.id).map(|p| &p.gear)
         } else {
@@ -230,6 +251,17 @@ impl Recovery {
         };
         let mut gear = equipment::Gear::default();
         gear.armor.copy_from_slice(&worn.items[1..]);
+        if patient {
+            // Shells have no material in the public kit. Count every actual
+            // piece once, on top of the zombie's natural two armor points.
+            points += gear.armor_points();
+            hard += gear
+                .armor
+                .iter()
+                .flatten()
+                .map(|s| s.armor_toughness())
+                .sum::<u8>();
+        }
         (
             points,
             hard,
@@ -306,6 +338,9 @@ impl Recovery {
         }
         if wear {
             wear_tool(helmet, 1);
+            if helmet.is_none() {
+                p.gear.taken &= !2;
+            }
         }
         true
     }
@@ -319,7 +354,7 @@ impl Life {
         if patients.is_empty() {
             return true;
         }
-        if patients.values().any(|p| p.gear.remainder >= 25) {
+        if patients.values().any(|p| !p.gear.valid_patient()) {
             return false;
         }
         let mut seen = BTreeSet::new();
@@ -336,24 +371,31 @@ impl Life {
         seen.len() == patients.len()
     }
 
+    fn patient_can_pick_up(&self, seed: u64, id: u64) -> bool {
+        let chance = match self.rules.difficulty {
+            Difficulty::Hard => 55,
+            Difficulty::Normal => 25,
+            _ => return false,
+        };
+        mix(seed ^ id.rotate_left(33) ^ 0x2805) % 100 < chance
+    }
+
     pub(in crate::life::wildlife) fn scavenge(
         &mut self,
         w: &mut World,
         mobs: &[(usize, Mob)],
         collected: &mut BTreeSet<u64>,
     ) {
+        if !self.rules.mob_griefing {
+            return;
+        }
         self.equip_scavengers(w, mobs, collected);
-        let chance = match self.rules.difficulty {
-            Difficulty::Hard => 55,
-            Difficulty::Normal => 25,
-            _ => return,
-        };
         if !mobs.iter().any(|(_, m)| m.infected) {
             return;
         }
         let mut replaced = Vec::new();
         for &(index, m) in mobs {
-            if !m.infected || mix(w.seed() ^ m.id.rotate_left(33) ^ 0x2805) % 100 >= chance {
+            if !m.infected || !self.patient_can_pick_up(w.seed(), m.id) {
                 continue;
             }
             let feet = self.entities[index].at;

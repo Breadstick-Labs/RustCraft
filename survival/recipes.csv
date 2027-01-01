@@ -637,6 +637,12 @@ JD09,shaped,2,3,324:9:3,Poplar Door,5:9:1 | 5:9:1 / 5:9:1 | 5:9:1 / 5:9:1 | 5:9:
 JD10,shaped,2,3,324:10:3,Crimson Door,5:10:1 | 5:10:1 / 5:10:1 | 5:10:1 / 5:10:1 | 5:10:1,Crimson Planks | Crimson Planks / Crimson Planks | Crimson Planks / Crimson Planks | Crimson Planks
 JD11,shaped,2,3,324:11:3,Warped Door,5:11:1 | 5:11:1 / 5:11:1 | 5:11:1 / 5:11:1 | 5:11:1,Warped Planks | Warped Planks / Warped Planks | Warped Planks / Warped Planks | Warped Planks
 JD12,shaped,2,3,324:12:3,Bamboo Door,5:12:1 | 5:12:1 / 5:12:1 | 5:12:1 / 5:12:1 | 5:12:1,Bamboo Planks | Bamboo Planks / Bamboo Planks | Bamboo Planks / Bamboo Planks | Bamboo Planks
+C029,shaped,3,3,65:0:3,Ladder,280:0:1 | - | 280:0:1 / 280:0:1 | 280:0:1 | 280:0:1 / 280:0:1 | - | 280:0:1,Stick | _ | Stick / Stick | Stick | Stick / Stick | _ | Stick
+C077,shaped,2,3,330:0:3,Iron Door,265:0:1 | 265:0:1 / 265:0:1 | 265:0:1 / 265:0:1 | 265:0:1,Iron Ingot | Iron Ingot / Iron Ingot | Iron Ingot / Iron Ingot | Iron Ingot
+C095,shapeless,,,259:0:1,Flint and Steel,265:0:1 + 318:0:1,Iron Ingot + Flint
+C109,shapeless,,,340:0:1,Book,339:0:1 + 339:0:1 + 339:0:1 + 334:0:1,Paper + Paper + Paper + Leather
+C125,shapeless,,,77:0:1,Stone Button,1:0:1,Stone
+C172,shapeless,,,351:11:1,Yellow Dye,37:0:1,Dandelion
 C076,shaped,3,2,96:0:2,Oak Trapdoor,5:0:1 | 5:0:1 | 5:0:1 / 5:0:1 | 5:0:1 | 5:0:1,Oak Planks | Oak Planks | Oak Planks / Oak Planks | Oak Planks | Oak Planks
 JT01,shaped,3,2,96:1:2,Spruce Trapdoor,5:1:1 | 5:1:1 | 5:1:1 / 5:1:1 | 5:1:1 | 5:1:1,Spruce Planks | Spruce Planks | Spruce Planks / Spruce Planks | Spruce Planks | Spruce Planks
 JT02,shaped,3,2,96:2:2,Birch Trapdoor,5:2:1 | 5:2:1 | 5:2:1 / 5:2:1 | 5:2:1 | 5:2:1,Birch Planks | Birch Planks | Birch Planks / Birch Planks | Birch Planks | Birch Planks
@@ -907,7 +913,7 @@ OR002,furnace,,,263:0:1,Coal,4104:0:1,Deepslate Coal Ore
 OR003,furnace,,,264:0:1,Diamond,4105:0:1,Deepslate Diamond Ore
 OR004,furnace,,,266:0:1,Gold Ingot,4106:0:1,Deepslate Gold Ore
 OR005,furnace,,,265:0:1,Iron Ingot,4107:0:1,Deepslate Iron Ore
-OR006,furnace,,,351:4:1,Lapis Lazuli,4108:0:1,Deepslate Lapis Lazuli Ore
+OR006,furnace,,,775:0:1,Lapis Lazuli,4108:0:1,Deepslate Lapis Lazuli Ore
 OR007,furnace,,,331:0:1,Redstone Dust,4109:0:1,Deepslate Redstone Ore
 OR008,furnace,,,266:0:1,Gold Ingot,4110:0:1,Nether Gold Ore
 OR009,shapeless,,,644:0:1,Netherite Ingot,647:0:1 + 647:0:1 + 647:0:1 + 647:0:1 + 266:0:1 + 266:0:1 + 266:0:1 + 266:0:1,Netherite Scrap + Netherite Scrap + Netherite Scrap + Netherite Scrap + Gold Ingot + Gold Ingot + Gold Ingot + Gold Ingot
@@ -1276,7 +1282,7 @@ GH013,shaped,3,2,708:12:1,Brown Harness,334:0:1 | 334:0:1 | 334:0:1 / 20:0:1 | 3
 GH014,shaped,3,2,708:13:1,Green Harness,334:0:1 | 334:0:1 | 334:0:1 / 20:0:1 | 35:13:1 | 20:0:1,Leather | Leather | Leather / Glass | Green Wool | Glass
 GH015,shaped,3,2,708:14:1,Red Harness,334:0:1 | 334:0:1 | 334:0:1 / 20:0:1 | 35:14:1 | 20:0:1,Leather | Leather | Leather / Glass | Red Wool | Glass
 GH016,shaped,3,2,708:15:1,Black Harness,334:0:1 | 334:0:1 | 334:0:1 / 20:0:1 | 35:15:1 | 20:0:1,Leather | Leather | Leather / Glass | Black Wool | Glass
-GH017,shapeless,,,708:0:1,White Harness,708:-1:1 + 351:15:1,Other Harness + White Dye
+GH017,shapeless,,,708:0:1,White Harness,708:-1:1 + 721:0:1,Other Harness + White Dye
 GH018,shapeless,,,708:1:1,Orange Harness,708:-1:1 + 351:14:1,Other Harness + Orange Dye
 GH019,shapeless,,,708:2:1,Magenta Harness,708:-1:1 + 351:13:1,Other Harness + Magenta Dye
 GH020,shapeless,,,708:3:1,Light Blue Harness,708:-1:1 + 351:12:1,Other Harness + Light Blue Dye
@@ -1303,3 +1309,90 @@ CUPLATE7,furnace,,,606:0:1,Copper Nugget,727:0:1,Copper Leggings
 CUPLATE4,shaped,3,2,728:0:1,Copper Boots,605:0:1 | - | 605:0:1 / 605:0:1 | - | 605:0:1,Copper Ingot | _ | Copper Ingot / Copper Ingot | _ | Copper Ingot
 CUPLATE8,furnace,,,606:0:1,Copper Nugget,728:0:1,Copper Boots
 TIDE001,shaped,3,3,729:0:2,Tide Armor Trim Smithing Template,264:0:1 | 729:0:1 | 264:0:1 / 264:0:1 | 4111:0:1 | 264:0:1 / 264:0:1 | 264:0:1 | 264:0:1,Diamonds + Tide Armor Trim Smithing Template + Prismarine
+BUNDLE001,shaped,1,2,780:0:1,Bundle,287:0:1 / 334:0:1,String / Leather
+RECOVERY01,shaped,3,3,2270:0:1,Music disc 5,817:0:1 | 817:0:1 | 817:0:1 / 817:0:1 | 817:0:1 | 817:0:1 / 817:0:1 | 817:0:1 | 817:0:1,Disc Fragment 5 | Disc Fragment 5 | Disc Fragment 5 / Disc Fragment 5 | Disc Fragment 5 | Disc Fragment 5 / Disc Fragment 5 | Disc Fragment 5 | Disc Fragment 5
+RECOVERY02,shaped,3,3,819:0:1,Recovery Compass,818:0:1 | 818:0:1 | 818:0:1 / 818:0:1 | 345:0:1 | 818:0:1 / 818:0:1 | 818:0:1 | 818:0:1,Echo Shard | Echo Shard | Echo Shard / Echo Shard | Compass | Echo Shard / Echo Shard | Echo Shard | Echo Shard
+SEAT01,shaped,3,1,800:0:1,White Cushion,147:0:1 | 147:0:1 | 147:0:1,White Wool Slab | White Wool Slab | White Wool Slab
+SEAT02,shaped,3,1,801:0:1,Orange Cushion,147:1:1 | 147:1:1 | 147:1:1,Orange Wool Slab | Orange Wool Slab | Orange Wool Slab
+SEAT03,shaped,3,1,802:0:1,Magenta Cushion,147:2:1 | 147:2:1 | 147:2:1,Magenta Wool Slab | Magenta Wool Slab | Magenta Wool Slab
+SEAT04,shaped,3,1,803:0:1,Light Blue Cushion,147:3:1 | 147:3:1 | 147:3:1,Light Blue Wool Slab | Light Blue Wool Slab | Light Blue Wool Slab
+SEAT05,shaped,3,1,804:0:1,Yellow Cushion,147:4:1 | 147:4:1 | 147:4:1,Yellow Wool Slab | Yellow Wool Slab | Yellow Wool Slab
+SEAT06,shaped,3,1,805:0:1,Lime Cushion,147:5:1 | 147:5:1 | 147:5:1,Lime Wool Slab | Lime Wool Slab | Lime Wool Slab
+SEAT07,shaped,3,1,806:0:1,Pink Cushion,147:6:1 | 147:6:1 | 147:6:1,Pink Wool Slab | Pink Wool Slab | Pink Wool Slab
+SEAT08,shaped,3,1,807:0:1,Gray Cushion,147:7:1 | 147:7:1 | 147:7:1,Gray Wool Slab | Gray Wool Slab | Gray Wool Slab
+SEAT09,shaped,3,1,808:0:1,Light Gray Cushion,147:8:1 | 147:8:1 | 147:8:1,Light Gray Wool Slab | Light Gray Wool Slab | Light Gray Wool Slab
+SEAT10,shaped,3,1,809:0:1,Cyan Cushion,147:9:1 | 147:9:1 | 147:9:1,Cyan Wool Slab | Cyan Wool Slab | Cyan Wool Slab
+SEAT11,shaped,3,1,810:0:1,Purple Cushion,147:10:1 | 147:10:1 | 147:10:1,Purple Wool Slab | Purple Wool Slab | Purple Wool Slab
+SEAT12,shaped,3,1,811:0:1,Blue Cushion,147:11:1 | 147:11:1 | 147:11:1,Blue Wool Slab | Blue Wool Slab | Blue Wool Slab
+SEAT13,shaped,3,1,812:0:1,Brown Cushion,147:12:1 | 147:12:1 | 147:12:1,Brown Wool Slab | Brown Wool Slab | Brown Wool Slab
+SEAT14,shaped,3,1,813:0:1,Green Cushion,147:13:1 | 147:13:1 | 147:13:1,Green Wool Slab | Green Wool Slab | Green Wool Slab
+SEAT15,shaped,3,1,814:0:1,Red Cushion,147:14:1 | 147:14:1 | 147:14:1,Red Wool Slab | Red Wool Slab | Red Wool Slab
+SEAT16,shaped,3,1,815:0:1,Black Cushion,147:15:1 | 147:15:1 | 147:15:1,Black Wool Slab | Black Wool Slab | Black Wool Slab
+FRAME01,shaped,3,3,838:0:1,Item Frame,280:0:1 | 280:0:1 | 280:0:1 / 280:0:1 | 334:0:1 | 280:0:1 / 280:0:1 | 280:0:1 | 280:0:1,Stick | Stick | Stick / Stick | Leather | Stick / Stick | Stick | Stick
+FRAME02,shapeless,,,839:0:1,Glow Item Frame,838:0:1 + 602:0:1,Item Frame + Glow Ink Sac
+STAND001,shaped,3,3,816:0:1,Armor Stand,280:0:1 | 280:0:1 | 280:0:1 / - | 280:0:1 | - / 280:0:1 | 137:6:1 | 280:0:1,Stick | Stick | Stick / _ | Stick | _ / Stick | Smooth Stone Slab | Stick
+SPYGLASS,shaped,1,3,840:0:1,Spyglass,655:0:1 / 605:0:1 / 605:0:1,Amethyst Shard / Copper Ingot / Copper Ingot
+TRIM001,shaped,3,3,744:0:2,Bolt Armor Trim Smithing Template,264:0:1 | 744:0:1 | 264:0:1 / 264:0:1 | 219:0:1 | 264:0:1 / 264:0:1 | 264:0:1 | 264:0:1,Diamonds + Bolt Armor Trim Smithing Template + Copper Block
+TRIM002,shaped,3,3,745:0:2,Coast Armor Trim Smithing Template,264:0:1 | 745:0:1 | 264:0:1 / 264:0:1 | 4:0:1 | 264:0:1 / 264:0:1 | 264:0:1 | 264:0:1,Diamonds + Coast Armor Trim Smithing Template + Cobblestone
+TRIM003,shaped,3,3,746:0:2,Dune Armor Trim Smithing Template,264:0:1 | 746:0:1 | 264:0:1 / 264:0:1 | 24:0:1 | 264:0:1 / 264:0:1 | 264:0:1 | 264:0:1,Diamonds + Dune Armor Trim Smithing Template + Sandstone
+TRIM004,shaped,3,3,747:0:2,Eye Armor Trim Smithing Template,264:0:1 | 747:0:1 | 264:0:1 / 264:0:1 | 121:0:1 | 264:0:1 / 264:0:1 | 264:0:1 | 264:0:1,Diamonds + Eye Armor Trim Smithing Template + End Stone
+TRIM005,shaped,3,3,748:0:2,Flow Armor Trim Smithing Template,264:0:1 | 748:0:1 | 264:0:1 / 264:0:1 | 591:0:1 | 264:0:1 / 264:0:1 | 264:0:1 | 264:0:1,Diamonds + Flow Armor Trim Smithing Template + Breeze Rod
+TRIM006,shaped,3,3,749:0:2,Host Armor Trim Smithing Template,264:0:1 | 749:0:1 | 264:0:1 / 264:0:1 | 172:0:1 | 264:0:1 / 264:0:1 | 264:0:1 | 264:0:1,Diamonds + Host Armor Trim Smithing Template + Terracotta
+TRIM007,shaped,3,3,750:0:2,Raiser Armor Trim Smithing Template,264:0:1 | 750:0:1 | 264:0:1 / 264:0:1 | 172:0:1 | 264:0:1 / 264:0:1 | 264:0:1 | 264:0:1,Diamonds + Raiser Armor Trim Smithing Template + Terracotta
+TRIM008,shaped,3,3,751:0:2,Rib Armor Trim Smithing Template,264:0:1 | 751:0:1 | 264:0:1 / 264:0:1 | 87:0:1 | 264:0:1 / 264:0:1 | 264:0:1 | 264:0:1,Diamonds + Rib Armor Trim Smithing Template + Netherrack
+TRIM009,shaped,3,3,752:0:2,Sentry Armor Trim Smithing Template,264:0:1 | 752:0:1 | 264:0:1 / 264:0:1 | 4:0:1 | 264:0:1 / 264:0:1 | 264:0:1 | 264:0:1,Diamonds + Sentry Armor Trim Smithing Template + Cobblestone
+TRIM010,shaped,3,3,753:0:2,Shaper Armor Trim Smithing Template,264:0:1 | 753:0:1 | 264:0:1 / 264:0:1 | 172:0:1 | 264:0:1 / 264:0:1 | 264:0:1 | 264:0:1,Diamonds + Shaper Armor Trim Smithing Template + Terracotta
+TRIM011,shaped,3,3,754:0:2,Silence Armor Trim Smithing Template,264:0:1 | 754:0:1 | 264:0:1 / 264:0:1 | 167:1:1 | 264:0:1 / 264:0:1 | 264:0:1 | 264:0:1,Diamonds + Silence Armor Trim Smithing Template + Cobbled Deepslate
+TRIM012,shaped,3,3,755:0:2,Snout Armor Trim Smithing Template,264:0:1 | 755:0:1 | 264:0:1 / 264:0:1 | 174:3:1 | 264:0:1 / 264:0:1 | 264:0:1 | 264:0:1,Diamonds + Snout Armor Trim Smithing Template + Blackstone
+TRIM013,shaped,3,3,756:0:2,Spire Armor Trim Smithing Template,264:0:1 | 756:0:1 | 264:0:1 / 264:0:1 | 4148:0:1 | 264:0:1 / 264:0:1 | 264:0:1 | 264:0:1,Diamonds + Spire Armor Trim Smithing Template + Purpur Block
+TRIM014,shaped,3,3,757:0:2,Vex Armor Trim Smithing Template,264:0:1 | 757:0:1 | 264:0:1 / 264:0:1 | 4:0:1 | 264:0:1 / 264:0:1 | 264:0:1 | 264:0:1,Diamonds + Vex Armor Trim Smithing Template + Cobblestone
+TRIM015,shaped,3,3,758:0:2,Ward Armor Trim Smithing Template,264:0:1 | 758:0:1 | 264:0:1 / 264:0:1 | 167:1:1 | 264:0:1 / 264:0:1 | 264:0:1 | 264:0:1,Diamonds + Ward Armor Trim Smithing Template + Cobbled Deepslate
+TRIM016,shaped,3,3,759:0:2,Wayfinder Armor Trim Smithing Template,264:0:1 | 759:0:1 | 264:0:1 / 264:0:1 | 172:0:1 | 264:0:1 / 264:0:1 | 264:0:1 | 264:0:1,Diamonds + Wayfinder Armor Trim Smithing Template + Terracotta
+TRIM017,shaped,3,3,760:0:2,Wild Armor Trim Smithing Template,264:0:1 | 760:0:1 | 264:0:1 / 264:0:1 | 48:0:1 | 264:0:1 / 264:0:1 | 264:0:1 | 264:0:1,Diamonds + Wild Armor Trim Smithing Template + Mossy Cobblestone
+COPPERTOOL1,shaped,1,3,761:0:1,Copper Sword,605:0:1 / 605:0:1 / 280:0:1,Copper Ingot / Copper Ingot / Stick
+COPPERSCRAP1,furnace,,,606:0:1,Copper Nugget,761:-1:1,Copper Sword
+COPPERTOOL2,shaped,3,3,762:0:1,Copper Pickaxe,605:0:1 | 605:0:1 | 605:0:1 / - | 280:0:1 | - / - | 280:0:1 | -,Copper Ingot | Copper Ingot | Copper Ingot / _ | Stick | _ / _ | Stick | _
+COPPERSCRAP2,furnace,,,606:0:1,Copper Nugget,762:-1:1,Copper Pickaxe
+COPPERTOOL3,shaped,1,3,763:0:1,Copper Shovel,605:0:1 / 280:0:1 / 280:0:1,Copper Ingot / Stick / Stick
+COPPERSCRAP3,furnace,,,606:0:1,Copper Nugget,763:-1:1,Copper Shovel
+COPPERTOOL4,shaped,2,3,764:0:1,Copper Axe,605:0:1 | 605:0:1 / 605:0:1 | 280:0:1 / - | 280:0:1,Copper Ingot | Copper Ingot / Copper Ingot | Stick / _ | Stick
+COPPERSCRAP4,furnace,,,606:0:1,Copper Nugget,764:-1:1,Copper Axe
+STENCIL1,shapeless,,,765:0:1,Bordure Indented Banner Pattern,339:0:1 + 106:0:1,Paper + Vines
+STENCIL2,shapeless,,,766:0:1,Creeper Charge Banner Pattern,339:0:1 + 4320:0:1,Paper + Creeper Head
+STENCIL3,shapeless,,,767:0:1,Field Masoned Banner Pattern,339:0:1 + 45:0:1,Paper + Bricks
+STENCIL5,shapeless,,,769:0:1,Flower Charge Banner Pattern,339:0:1 + 250:7:1,Paper + Oxeye Daisy
+STENCIL8,shapeless,,,772:0:1,Thing Banner Pattern,339:0:1 + 701:0:1,Paper + Enchanted Golden Apple
+STENCIL10,shapeless,,,774:0:1,Skull Charge Banner Pattern,339:0:1 + 4325:0:1,Paper + Wither Skeleton Skull
+C010,shaped,3,3,22:0:1,Lapis Lazuli Block,775:0:1 | 775:0:1 | 775:0:1 / 775:0:1 | 775:0:1 | 775:0:1 / 775:0:1 | 775:0:1 | 775:0:1,Lapis Lazuli | Lapis Lazuli | Lapis Lazuli / Lapis Lazuli | Lapis Lazuli | Lapis Lazuli / Lapis Lazuli | Lapis Lazuli | Lapis Lazuli
+C132,shaped,1,1,775:0:9,Lapis Lazuli,22:-1:1,Lapis Lazuli Block
+F07,furnace,,,775:0:1,Lapis Lazuli,21:-1:1,Lapis Lazuli Ore
+LAPISDYE,shapeless,,,351:4:1,Blue Dye,775:0:1,Lapis Lazuli
+SNOWLAYER,shaped,3,1,78:0:6,Snow Layer,80:0:1 | 80:0:1 | 80:0:1,Snow Block | Snow Block | Snow Block
+ROCKET1,shapeless,,,844:0:3,Firework Rocket,339:0:1 + 289:0:1,Paper + Gunpowder
+ROCKET2,shapeless,,,844:1:3,Firework Rocket,339:0:1 + 289:0:1 + 289:0:1,Paper + Gunpowder + Gunpowder
+ROCKET3,shapeless,,,844:2:3,Firework Rocket,339:0:1 + 289:0:1 + 289:0:1 + 289:0:1,Paper + Gunpowder + Gunpowder + Gunpowder
+IRONSCRAP01,furnace,,,452:0:1,Iron Nugget,256:-1:1,Iron Shovel
+IRONSCRAP02,furnace,,,452:0:1,Iron Nugget,257:-1:1,Iron Pickaxe
+IRONSCRAP03,furnace,,,452:0:1,Iron Nugget,258:-1:1,Iron Axe
+IRONSCRAP04,furnace,,,452:0:1,Iron Nugget,267:-1:1,Iron Sword
+IRONSCRAP05,furnace,,,452:0:1,Iron Nugget,292:-1:1,Iron Hoe
+IRONSCRAP06,furnace,,,452:0:1,Iron Nugget,302:-1:1,Chain Helmet
+IRONSCRAP07,furnace,,,452:0:1,Iron Nugget,303:-1:1,Chain Chestplate
+IRONSCRAP08,furnace,,,452:0:1,Iron Nugget,304:-1:1,Chain Leggings
+IRONSCRAP09,furnace,,,452:0:1,Iron Nugget,305:-1:1,Chain Boots
+IRONSCRAP10,furnace,,,452:0:1,Iron Nugget,306:-1:1,Iron Helmet
+IRONSCRAP11,furnace,,,452:0:1,Iron Nugget,307:-1:1,Iron Chestplate
+IRONSCRAP12,furnace,,,452:0:1,Iron Nugget,308:-1:1,Iron Leggings
+IRONSCRAP13,furnace,,,452:0:1,Iron Nugget,309:-1:1,Iron Boots
+IRONSCRAP14,furnace,,,452:0:1,Iron Nugget,417:0:1,Iron Horse Armor
+GOLDSCRAP01,furnace,,,371:0:1,Gold Nugget,283:-1:1,Golden Sword
+GOLDSCRAP02,furnace,,,371:0:1,Gold Nugget,284:-1:1,Golden Shovel
+GOLDSCRAP03,furnace,,,371:0:1,Gold Nugget,285:-1:1,Golden Pickaxe
+GOLDSCRAP04,furnace,,,371:0:1,Gold Nugget,286:-1:1,Golden Axe
+GOLDSCRAP05,furnace,,,371:0:1,Gold Nugget,294:-1:1,Golden Hoe
+GOLDSCRAP06,furnace,,,371:0:1,Gold Nugget,314:-1:1,Golden Helmet
+GOLDSCRAP07,furnace,,,371:0:1,Gold Nugget,315:-1:1,Golden Chestplate
+GOLDSCRAP08,furnace,,,371:0:1,Gold Nugget,316:-1:1,Golden Leggings
+GOLDSCRAP09,furnace,,,371:0:1,Gold Nugget,317:-1:1,Golden Boots
+MS09,shapeless,,,48:0:1,Mossy Cobblestone,4:0:1 + 186:0:1,Cobblestone + Moss Block
+MS10,shapeless,,,98:1:1,Mossy Stone Bricks,98:0:1 + 186:0:1,Stone Bricks + Moss Block

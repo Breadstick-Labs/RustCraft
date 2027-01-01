@@ -264,6 +264,7 @@ fn sleeping_herd_shares_terrain_once_and_forgets_it_when_freezing_ends() {
 fn infested_hit_rolls_once_before_armor_and_spawns_in_the_heading() {
     let mut w = arena();
     let mut rolls = [0usize; 3];
+    let mut seen = [false; 2];
     for owner in 1..=2500 {
         let mut a = Explorer {
             owner,
@@ -273,6 +274,8 @@ fn infested_hit_rolls_once_before_armor_and_spawns_in_the_heading() {
         let mut l = Life::default();
         a.hurt(1, 0, false);
         a = reload(&a);
+        let crawling = owner.is_multiple_of(2);
+        a.interaction.crawling = crawling;
         l.alchemy.avatar(&mut a, AIM.feet, false);
         l = reload(&l);
         let mut observer = wildlife::Observer::at(AIM.feet);
@@ -282,18 +285,67 @@ fn infested_hit_rolls_once_before_armor_and_spawns_in_the_heading() {
         rolls[l.entities.len()] += 1;
         for e in &l.entities {
             assert!(matches!(e.body, Body::Creature(Creature::Silverfish)));
-            assert!(e.at[0] > AIM.feet[0] && e.at[1] > AIM.feet[1]);
+            assert!(e.at[0] > AIM.feet[0]);
+            assert_eq!(e.at[1], AIM.feet[1] + if crawling { 0.3 } else { 0.9 });
+            seen[usize::from(crawling)] = true;
         }
         let before = l.entities.len();
         l.reactions(&mut w, &[observer]);
         assert_eq!(l.entities.len(), before);
     }
+    assert_eq!(seen, [true, true]);
     assert!((2170..2340).contains(&rolls[0]) && rolls[1].min(rolls[2]) > 60);
     record(
         "elixir_behavior",
         "Infested",
         json!({"hits":2500,"rolls":rolls,"facing":true,"saved":true}),
     );
+}
+
+#[test]
+fn wind_charged_keeps_the_crawling_midpoint_after_death_and_reload() {
+    use Block::{LitTwoRedCandle, TwoRedCandle};
+
+    // The floor candle is on the two-block boundary for a crawling player.
+    // The raised candle is one block sideways, in reach only when standing.
+    for (crawling, floor, raised) in [
+        (true, TwoRedCandle, LitTwoRedCandle),
+        (false, LitTwoRedCandle, TwoRedCandle),
+    ] {
+        let mut w = arena();
+        let mut l = Life::default();
+        let mut a = Explorer::default();
+        a.interaction.crawling = crawling;
+        give(&mut a, Kind::WindCharging, Grade::Base);
+        w.set(-2, 112, 0, LitTwoRedCandle);
+        w.set(0, 113, 1, Block::Stone);
+        w.set(0, 114, 1, LitTwoRedCandle);
+
+        l.hit_player(&mut a, AIM.feet, 40, false);
+        assert_eq!(a.vitals.health, 0);
+        l = reload(&l);
+        l.reactions(&mut w, &[]);
+        assert_eq!(w.get(-2, 112, 0), floor, "crawling={crawling}");
+        assert_eq!(w.get(0, 114, 1), raised, "crawling={crawling}");
+    }
+}
+
+#[test]
+fn wind_charged_checks_each_players_midpoint_at_shared_feet() {
+    let mut standing = wildlife::Observer::at(AIM.feet);
+    standing.owner = 1;
+    let mut prone = standing;
+    prone.owner = 2;
+    prone.height = rustcraft_voxel::player::PRONE_HEIGHT;
+
+    // The burst reaches the standing midpoint 3.1 blocks below it.
+    // The prone midpoint is 3.7 blocks away, outside the 3.5 block radius.
+    for observers in [[standing, prone], [prone, standing]] {
+        let mut w = arena();
+        Life::default().burst(&mut w, [0.5, 116., 0.5], &observers);
+        assert!(w.pushed_feet(standing.body())[1] > AIM.feet[1]);
+        assert_eq!(w.pushed_feet(prone.body()), AIM.feet);
+    }
 }
 
 #[test]

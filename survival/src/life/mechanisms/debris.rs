@@ -2,7 +2,6 @@
 //! damage first. A subsequent explosion can still destroy the new piles.
 use super::*;
 use crate::environment::mix;
-use crate::mining::{HarvestRoll, blast_drop, extra_drop};
 use rustcraft_voxel::machines::Blast;
 
 pub(super) struct Debris {
@@ -30,7 +29,7 @@ impl Debris {
     }
 
     pub(super) fn collect(&mut self, life: &Life, seed: u64, p: Cell, b: Block) {
-        if b == Block::Tnt
+        if b.is_tnt()
             || b.is_piston_head()
             || b.is_upper_door()
             || b.meadow_half() == Some(true)
@@ -38,21 +37,7 @@ impl Debris {
         {
             return;
         }
-        let mut add = |stack| self.push(p, stack);
-        if b.is_leaves() {
-            for s in crate::environment::leaf_drops(seed, life.time, p, b) {
-                add(s);
-            }
-            return;
-        }
-        let age = life.environment.crop_age(p, b);
-        let roll = HarvestRoll::new(seed, life.time, p);
-        if let Some(stack) = extra_drop(b, age, roll) {
-            add(stack);
-        }
-        if let Some(stack) = roll.product(b, age, Default::default(), blast_drop(b)) {
-            add(stack);
-        }
+        life.collect_block_drops(seed, p, b, |stack| self.push(p, stack));
     }
 
     fn push(&mut self, p: Cell, mut stack: Stack) {

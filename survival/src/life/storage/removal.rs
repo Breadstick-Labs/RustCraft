@@ -27,17 +27,7 @@ impl Life {
         self.reconcile_station(p, at(w, p));
     }
 
-    pub(in crate::life) fn reconcile_station(&mut self, p: Cell, block: Block) {
-        self.release_book(p, block);
-        if self.automation.get(&p).is_some_and(|d| !d.matches(block))
-            && let Some(device) = self.automation.remove(&p)
-        {
-            self.windows.ids.remove(&p);
-            for stack in device.slots.into_iter().flatten() {
-                self.drop_stack(center(p), stack);
-            }
-        }
-        self.retire_earthen(p, block);
+    pub(in crate::life) fn release_shelf(&mut self, p: Cell, block: Block) {
         if self
             .furnishings
             .shelves
@@ -49,6 +39,20 @@ impl Life {
                 self.drop_stack(center(p), stack);
             }
         }
+    }
+
+    pub(in crate::life) fn reconcile_station(&mut self, p: Cell, block: Block) {
+        self.release_book(p, block);
+        if self.automation.get(&p).is_some_and(|d| !d.matches(block))
+            && let Some(device) = self.automation.remove(&p)
+        {
+            self.windows.ids.remove(&p);
+            for stack in device.slots.into_iter().flatten() {
+                self.drop_stack(center(p), stack);
+            }
+        }
+        self.retire_earthen(p, block);
+        self.release_shelf(p, block);
         self.machines.reconcile_storage(p, block);
         self.drop_machine_contents();
         // Windows without shared storage also expire on replacement.
@@ -116,10 +120,11 @@ impl Life {
             self.furnishings.signs.remove(&p);
             self.furnishings.attachments.remove(&p);
         }
-        if block != Block::Jukebox
-            && let Some(record) = self.furnishings.records.remove(&p)
-        {
-            self.drop_stack(center(p), Stack::one(record.disc));
+        if block != Block::Jukebox {
+            self.playlists.remove(&p);
+            if let Some(record) = self.furnishings.records.remove(&p) {
+                self.drop_stack(center(p), Stack::one(record.disc));
+            }
         }
     }
 
@@ -146,6 +151,19 @@ impl Life {
             }
             self.drop_machine_contents();
             for &p in self.environment.chests.keys() {
+                // Viewers don't survive a reload. A previously active
+                // trapped chest can leave a saved line powered below it.
+                if w.loaded_block(p)
+                    .or_else(|| w.edited_block(p))
+                    .is_some_and(|b| b.launch_id() == 239)
+                {
+                    self.machines.trapped_chest_changed(p);
+                }
+                // Recover a silent jukebox under an existing chest in
+                // worlds from before playlist positions were saved.
+                if let Some(q) = playlists::jukebox_below(w, p) {
+                    self.playlists.entry(q).or_default();
+                }
                 // An unedited structure chest is still a valid inventory.
                 if let Some(b) = w.edited_block(p)
                     && !b.is_chest()
@@ -168,6 +186,7 @@ impl Life {
                 }
             }
             for &p in self.furnishings.records.keys() {
+                self.playlists.entry(p).or_default();
                 if let Some(b) = w.edited_block(p)
                     && b != Block::Jukebox
                 {

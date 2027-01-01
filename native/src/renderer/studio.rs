@@ -723,8 +723,12 @@ impl Exhibit {
                 [0, -1, 0],
             );
         }
-        if block == Block::PaleMossFringe {
-            world.set(8, y, 7, Block::Stone);
+        let moss_walls = Block::MOSS_SIDES
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, d)| (block.moss_fringe_mask() & (1 << i) != 0).then_some(d));
+        for [dx, _, dz] in moss_walls.clone() {
+            world.set(8 + dx, y, 8 + dz, Block::Stone);
         }
         // Give a single wall deposit a real support. Leave multi-face
         // samples open so surrounding logs cannot conceal their contents.
@@ -824,8 +828,8 @@ impl Exhibit {
         if let Some(([x, y, z], _)) = partner {
             world.set(x, y, z, Block::Air);
         }
-        if block == Block::PaleMossFringe {
-            world.set(8, y, 7, Block::Air);
+        for [dx, _, dz] in moss_walls {
+            world.set(8 + dx, y, 8 + dz, Block::Air);
         }
         for [x, z] in bell_walls {
             world.set(8 + x, y, 8 + z, Block::Air);
@@ -1079,6 +1083,10 @@ impl Stage {
                 fish: None,
                 elixirs: None,
                 notes: &life.notes,
+                devices: life
+                    .machines
+                    .audible_devices(life.time, [8.5, y as f32 + 0.5, 8.5])
+                    .collect(),
                 listener: match actor_block {
                     Some(b) if b.campfire_lit() => (eye - Vec3::Y * 1.62).into(),
                     Some(_) => [8.5, y as f32 + 0.5, 8.5],

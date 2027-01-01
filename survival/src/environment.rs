@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 mod copper;
 mod dripstone;
+mod fire;
 mod pale;
 mod rime;
 mod sculk;
@@ -17,6 +18,10 @@ mod spikes;
 mod storm;
 pub(crate) use storm::catches as can_light_fire;
 mod sulfur;
+
+/// The weather simulation and native renderer use the same cloud layer.
+pub const CLOUD_BASE: f32 = 192.33;
+pub const CLOUD_HEIGHT: f32 = 4.;
 
 /// Reuse one column lookup and skip the empty sections above its contents.
 /// Callers only look for obstructions, never for air above the build limit.
@@ -38,6 +43,21 @@ pub(crate) fn upper_blocks(
     })
 }
 
+/// Check for full skylight without loading a ring of neighboring columns.
+/// A lower slab receives the sky at its open top but shades cells below it.
+pub(crate) fn receives_direct_sky(w: &mut World, p: Cell, through_ice: bool) -> bool {
+    use rustcraft_voxel::lighting::{passes_sky, receives_sky};
+    upper_blocks(w, p).all(|(y, b)| {
+        if through_ice && b == Block::Ice {
+            true
+        } else if y == p[1] {
+            receives_sky(b)
+        } else {
+            passes_sky(b)
+        }
+    })
+}
+
 fn weather_surface(w: &mut World, x: i32, z: i32) -> Option<i32> {
     let start = w.min_y();
     upper_blocks(w, [x, start, z])
@@ -51,50 +71,7 @@ fn soul_fire_base(b: Block) -> bool {
 }
 
 fn flammable(b: Block) -> bool {
-    !b.is_waterlogged()
-        && !b.nether_wood()
-        && (matches!(
-            b.launch_id(),
-            5 | 17 | 18 | 151
-                ..=154
-                    | 31
-                    | 35
-                    | 46
-                    | 47
-                    | 53
-                    | 85
-                    | 106
-                    | 107
-                    | 138
-                    | 141
-                    | 147
-                    | 148
-                    | 171
-                    | 204
-                    | 205
-                    | 236
-                    | 237
-                    | 4289
-                    | 4290
-                    | 250
-                    | 4305
-                    | 4306
-                    | 4369
-                    | 4370
-                    | 4379
-                    | 4096
-                    | 4098
-                    | 4099
-                    | 4287
-                    | 4173
-                    | 4253
-                    | 4278
-                    | 4304
-                    | 4354..=4366
-        ) || b.is_meadow()
-            || b.stalk().is_some()
-            || b.garden().is_some_and(|m| m.burns)
-            || b.slab().is_some_and(|s| s.lower == Block::WoodenSlab))
+    b.feeds_fire()
 }
 
 mod aquatic;
@@ -107,7 +84,7 @@ mod plants;
 mod reef;
 mod reef_meal;
 pub(crate) use fluids::{admits_lava, washable};
-pub(crate) use plants::{harvest_leaves, leaf_drops};
+pub(crate) use plants::{attach_vine, harvest_leaves, leaf_drops};
 pub(crate) use plants::{plant_supported, roll as incubation_roll};
 
 pub(crate) fn get(w: &mut World, [x, y, z]: Cell) -> Block {
@@ -419,6 +396,8 @@ pub struct Environment {
     #[serde(default, deserialize_with = "motion::deserialize_falls")]
     falling: Vec<motion::Falling>,
     #[serde(skip)]
+    pub(crate) falling_landings: Vec<Cell>,
+    #[serde(skip)]
     pub(crate) anvil_impacts: Vec<(Cell, u8)>,
     #[serde(with = "entries")]
     flow: BTreeMap<Cell, u8>,
@@ -442,6 +421,9 @@ pub struct Environment {
     pub(crate) grown_nests: BTreeSet<Cell>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub(crate) burned_homes: BTreeSet<Cell>,
+    // Produced and drained within one authoritative world tick, before saves.
+    #[serde(skip)]
+    pub(crate) ignited_tnt: Vec<Cell>,
     // Controls keep their mounting face in the machine registry.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) lost_supports: Vec<Cell>,
@@ -515,7 +497,7 @@ impl Environment {
         self.incubation_change(w, time, p, block);
         // A stair can still be present with a new corner and new openings.
         if block.is_solid() && block.stair().is_none() && block.hatch_side().is_none() {
-            if block.stem_pores().is_some() {
+            if block.mushroom_pores().is_some() {
                 self.wake_in(generator, time, p);
             }
             return;
@@ -533,7 +515,7 @@ impl Environment {
         let old = get(w, p);
         let b = if b == Block::WetSponge && w.generator().is_nether() {
             Block::Sponge
-        } else if b == Block::Fire && soul_fire_base(get(w, add(p, [0, -1, 0]))) {
+        } else if b.fire_age().is_some() && soul_fire_base(get(w, add(p, [0, -1, 0]))) {
             Block::SoulFire
         } else if b.is_campfire() {
             b.with_campfire_signal(get(w, add(p, [0, -1, 0])).is_hay_bale())
@@ -628,8 +610,23 @@ impl Environment {
             if b.compost_level() == Some(7) {
                 self.compost.schedule(t + 20, p);
             }
-            if b.stem_pores().is_some() && old.stem_pores().is_none() {
-                self.join_stems(w, t, p, b);
+            if old.launch_id() != b.launch_id() {
+                // Generated caps and old saves can still have unrecorded joints.
+                if old.mushroom_pores().is_some() {
+                    self.join_mushrooms(w, t, p, old);
+                }
+                if b.mushroom_pores().is_some() {
+                    self.join_mushrooms(w, t, p, b);
+                }
+            }
+            // A second leaf extends the same stalk. Convert its old tip
+            // only after the new cell has successfully been written.
+            if b.tilt().is_some() && old.tilt().is_none() {
+                let below = add(p, [0, -1, 0]);
+                let tip = get(w, below);
+                if tip.tilt().is_some() {
+                    self.repair_garden(w, t, below, tip);
+                }
             }
             if matches!(old.launch_id(), 4330 | 4334) && old.launch_id() != b.launch_id() {
                 self.charges.retain(|c| c.at != p);
@@ -648,7 +645,14 @@ impl Environment {
             // Recheck the seam when it loads instead of generating a new
             // ring of terrain for every wave. A placed source also waits
             // for unseen outlets. Structural edits still wake attachments.
-            if loaded_only
+            if b.fire_age().is_some() || (b == Block::Air && old.feeds_fire()) {
+                // A new flame or spent fuel can remove another flame's
+                // support. Leave a supported neighbor on its spread clock.
+                self.wake_neighbors(w.generator(), t, p, |q| match w.loaded_block(q) {
+                    Some(v) => q == p || v.fire_age().is_none() || !storm::supported(w, q),
+                    None => !loaded_only && old != Block::Air,
+                });
+            } else if loaded_only
                 || b.is_fluid() && (old == Block::Air || old.is_fluid())
                 || b == Block::Air && old.is_fluid()
             {
@@ -678,12 +682,25 @@ impl Environment {
                     }
                 }
             }
+            // Passive soil changes keep every mounting face. The loaded
+            // neighbors above still need their plant checks, but looking up
+            // a saved sign or switch could generate the next column.
+            let same_soil_support = loaded_only
+                && matches!(
+                    (old, b),
+                    (Block::Dirt, Block::Grass | Block::Mycelium)
+                        | (Block::Grass | Block::Mycelium, Block::Dirt)
+                );
             // An intact but narrower replacement can lose the mounting face.
             // A lava wave can destroy a torch or tripwire without queuing
             // an item. Include these cells in host-side cleanup too.
             if matches!(old.launch_id(), 75 | 76 | 247 | 248) && old.launch_id() != b.launch_id()
                 || matches!(old.launch_id(), 223 | 4176) && b.circuit_id() != 50
-                || (old.is_solid() || old.is_sign() || old.is_open_trapdoor() || old.is_open_door())
+                || !same_soil_support
+                    && (old.is_solid()
+                        || old.is_sign()
+                        || old.is_open_trapdoor()
+                        || old.is_open_door())
                     && (!b.is_solid() || old.mining_state() != b.mining_state())
             {
                 self.lost_supports.push(p);
@@ -784,7 +801,7 @@ impl Environment {
                 | Block::MelonStem
                 | Block::NetherWart
         ) || !(w.min_y() + 1..w.max_y()).contains(&p[1])
-            || !matches!(get(w, p), Block::Air | Block::Fire)
+            || !matches!(get(w, p).launch_id(), 0 | 51)
             || !plant_supported(w, p, crop)
         {
             return false;
@@ -1006,7 +1023,7 @@ impl Environment {
                 continue;
             }
             if motion::nearby(players, p) {
-                self.update(w, t, p, occupants);
+                self.update_with_difficulty(w, t, p, occupants, rules.difficulty);
             } else {
                 self.pending.schedule(t + 100, p);
             }
@@ -1072,24 +1089,22 @@ impl Environment {
         // Keep the original midday thaw only on pre-CopperVeins terrain.
         // Changing the default generator must not change an existing world's weather.
         let legacy = !w.generator().has_copper_veins();
-        let (target, replacement) =
-            if cold && (17_000..=20_000).contains(&hour) && base == Block::Water {
-                (p, Block::Ice)
-            } else if legacy
-                && self.weather == Weather::Clear
-                && (5000..=7500).contains(&hour)
-                && base == Block::Ice
-            {
-                (p, Block::Water)
-            } else if cold
-                && self.weather != Weather::Clear
-                && base.is_solid()
-                && !crate::placement::rejects_snow_layer(base)
-            {
-                (above, Block::SnowLayer)
-            } else {
-                return;
-            };
+        let (target, replacement) = if cold
+            && (17_000..=20_000).contains(&hour)
+            && base == Block::Water
+        {
+            (p, Block::Ice)
+        } else if legacy
+            && self.weather == Weather::Clear
+            && (5000..=7500).contains(&hour)
+            && base == Block::Ice
+        {
+            (p, Block::Water)
+        } else if cold && self.weather != Weather::Clear && crate::placement::supports_snow(base) {
+            (above, Block::SnowLayer)
+        } else {
+            return;
+        };
         if upper_blocks(w, [p[0], above[1] + 1, p[2]]).all(|(_, b)| !b.is_solid())
             && (legacy || !rustcraft_voxel::lighting::receives_block_light(w, target, 10))
         {
@@ -1124,61 +1139,19 @@ impl Environment {
         mix(w.seed() ^ t ^ (p[0] as u64).rotate_left(13) ^ (p[2] as u64).rotate_left(37))
     }
 
-    fn burn(&mut self, w: &mut World, t: u64, p: Cell) {
-        let down = get(w, add(p, [0, -1, 0]));
-        let r = Self::fire_roll(w, t, p);
-        let nearby = ADJ.map(|d| add(p, d));
-        // A flame occupies one cell. Even a roof immediately above it shelters it.
-        if !matches!(down, Block::Netherrack | Block::MagmaBlock)
-            && (r.is_multiple_of(10)
-                || !nearby.iter().any(|q| flammable(get(w, *q)))
-                || self.weather.precipitation_from(w, add(p, [0, 1, 0]))
-                    == Some(Precipitation::Rain))
-        {
-            self.set(w, t, p, Block::Air);
-            return;
-        }
-        for (i, q) in nearby.into_iter().enumerate() {
-            let candidate = get(w, q);
-            let spark = r.rotate_left(i as u32 * 7);
-            let catches = match candidate.launch_id() {
-                236 | 4098 | 4290 => spark % 300 < 30,
-                237 | 4096 | 4289 => spark % 300 < 5,
-                4099 => spark % 300 < 60,
-                4287 => spark % 300 < 15,
-                _ if candidate.stalk().is_some() => spark % 300 < 60,
-                _ => spark % 12 < 2,
-            };
-            if catches && flammable(candidate) {
-                let roll = r.rotate_left(i as u32);
-                // Within the shared spread tick use carpet's relative
-                // ignition and burnout weights for flame versus ash.
-                if candidate.is_straw_bed() {
-                    self.set(w, t, q, Block::Fire);
-                    continue;
-                }
-                let burned_out = if get(w, q).launch_id() == 171 {
-                    const IGNITE: u64 = 60;
-                    const BURN: u64 = 20;
-                    roll.rotate_left(11) % (IGNITE + BURN) < BURN
-                } else {
-                    roll.is_multiple_of(3)
-                };
-                let untouched = candidate == Block::BeeNestSouth && w.edited_block(q).is_none();
-                if self.set(w, t, q, if burned_out { Block::Air } else { Block::Fire })
-                    && candidate.bee_home()
-                {
-                    if untouched {
-                        self.grown_nests.insert(q);
-                    }
-                    self.burned_homes.insert(q);
-                }
-            }
-        }
-        self.pending.schedule(t + 30 + r % 10, p);
+    #[cfg(test)]
+    fn update(&mut self, w: &mut World, t: u64, p: Cell, occupants: FarmOccupants<'_>) {
+        self.update_with_difficulty(w, t, p, occupants, crate::Difficulty::Normal);
     }
 
-    fn update(&mut self, w: &mut World, t: u64, p: Cell, occupants: FarmOccupants<'_>) {
+    fn update_with_difficulty(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        p: Cell,
+        occupants: FarmOccupants<'_>,
+        difficulty: crate::Difficulty,
+    ) {
         let block = get(w, p);
         if block.is_water()
             && SIDES
@@ -1194,9 +1167,9 @@ impl Environment {
         if matches!(block.launch_id(), 4373..=4376) && !self.incubation.contains_key(&p) {
             self.incubation_change(w, t, p, block);
         }
-        if block.stem_pores().is_some() {
+        if block.mushroom_pores().is_some() {
             // A moving piston can bring two skin faces together.
-            self.join_stems(w, t, p, block);
+            self.join_mushrooms(w, t, p, block);
         }
         if block.resin_faces() != 0 && self.detach_resin(w, t, p, block) {
             return;
@@ -1229,8 +1202,8 @@ impl Environment {
                 self.set(w, t, p, Block::Air);
                 return;
             }
-        } else if block == Block::Fire {
-            self.burn(w, t, p);
+        } else if block.fire_age().is_some() {
+            self.burn(w, t, p, difficulty);
         }
         if block.is_campfire() && block.campfire_signal() != get(w, down).is_hay_bale() {
             self.set(
@@ -1416,7 +1389,7 @@ impl Environment {
             && let Some(site) = std::iter::once([0, 1, 0])
                 .chain(SIDES.into_iter().filter(|_| sign))
                 .map(|d| add(p, d))
-                .find(|&q| matches!(get(w, q), Block::Air | Block::Fire))
+                .find(|&q| matches!(get(w, q).launch_id(), 0 | 51))
             && get(w, site) == Block::Air
         {
             let r = Self::fire_roll(w, t, p);
@@ -1431,6 +1404,10 @@ impl Environment {
             && get(w, other) != expected
         {
             self.set(w, t, p, Block::Air);
+            return;
+        }
+        if block.vine_faces() != 0 {
+            self.trim_vine(w, t, p, block);
             return;
         }
         // Darkness pauses growth immediately, but only a block update uproots
@@ -1473,7 +1450,8 @@ mod tests {
         w.set(source[0], source[1] - 1, source[2], Block::Netherrack);
         w.set(source[0], source[1], source[2], Block::Fire);
         for t in 1..=120 {
-            l.environment.burn(&mut w, t, source);
+            l.environment
+                .burn(&mut w, t, source, crate::Difficulty::Normal);
             if !get(&mut w, p).bee_home() {
                 break;
             }
@@ -1490,7 +1468,7 @@ mod tests {
     }
 
     #[test]
-    fn resource_blocks_catch_fire_at_their_respective_spread_rates() {
+    fn a_direct_flame_uses_burn_weights_even_when_ignition_weights_differ() {
         let mut w = World::new(65);
         let mut env = Environment::default();
         let p = [15, 116, 0];
@@ -1498,20 +1476,27 @@ mod tests {
         w.set(15, 115, 0, Block::Netherrack);
         w.set(15, 116, 0, Block::Fire);
         for (block, threshold) in [
-            (Block::Composter, 5),
-            (Block::ReadingLectern, 30),
+            (Block::Composter, 20),
+            (Block::ReadingLectern, 20),
             (Block::CoalBlock, 5),
-            (Block::DriedKelpBlock, 30),
-            (Block::HayBlock, 60),
-            (Block::HayBlockX, 60),
-            (Block::HayBlockZ, 60),
+            (Block::DriedKelpBlock, 60),
+            (Block::HayBlock, 20),
+            (Block::HayBlockX, 20),
+            (Block::HayBlockZ, 20),
+            (Block::DeadBush, 100),
+            (Block::Flower, 100),
+            (Block::Vines, 100),
+            (Block::WhiteCarpet, 20),
+            (Block::Planks, 20),
+            (Block::Log, 5),
+            (Block::Leaves, 60),
         ] {
             for spark in [threshold, threshold - 1] {
                 w.set(q[0], q[1], q[2], block);
                 let tick = (0..10000)
                     .find(|t| Environment::fire_roll(&w, *t, p) % 300 == spark)
                     .unwrap();
-                env.burn(&mut w, tick, p);
+                env.burn(&mut w, tick, p, crate::Difficulty::Normal);
                 assert_eq!(get(&mut w, q) == block, spark == threshold);
             }
         }
@@ -1569,7 +1554,7 @@ mod tests {
             w.set(16, 115, 0, Block::Netherrack);
             w.set(16, 116, 0, Block::Fire);
             for t in 0..18 {
-                env.burn(&mut w, t, side);
+                env.burn(&mut w, t, side, crate::Difficulty::Normal);
             }
             assert_eq!(get(&mut w, p), b);
         }
@@ -1583,17 +1568,16 @@ mod tests {
         let mut env = Environment::default();
         w.set(15, 115, 0, Block::Netherrack);
         w.set(15, 116, 0, Block::Fire);
+        // Force a hit even for the least combustible dry material.
+        let tick = (0..10000)
+            .find(|&t| Environment::fire_roll(&w, t, p).is_multiple_of(300))
+            .unwrap();
         for &b in Block::ALL {
             if b.stair().is_none() && b.slab().is_none() {
                 continue;
             }
             w.set(16, 116, 0, b);
-            for tick in 0..100 {
-                env.burn(&mut w, tick, p);
-                if get(&mut w, q) != b {
-                    break;
-                }
-            }
+            env.burn(&mut w, tick, p, crate::Difficulty::Normal);
             assert_eq!(
                 get(&mut w, q) != b,
                 !b.is_waterlogged()

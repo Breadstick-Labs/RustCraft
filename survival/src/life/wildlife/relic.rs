@@ -10,6 +10,8 @@ pub(in crate::life) use effects::CarriedOmens;
 mod heroes;
 mod loot;
 mod omen;
+mod overhead;
+pub use overhead::OminousLoad;
 #[cfg(test)]
 mod tests;
 mod trial;
@@ -33,6 +35,12 @@ pub(in crate::life) struct Relics {
     raid_omens: BTreeMap<u64, effects::RaidOmen>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     heroes: BTreeMap<u64, heroes::Hero>,
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "overhead::restore"
+    )]
+    suspended: Vec<overhead::Suspended>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -48,11 +56,15 @@ struct Vault {
     bottle_levels: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     weighted_rewards: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    design_rewards: bool,
 }
 
 impl Vault {
     fn current(&self, ominous: bool) -> Option<Stack> {
-        let table = if self.weighted_rewards {
+        let table = if self.design_rewards {
+            loot::Table::Designs
+        } else if self.weighted_rewards {
             loot::Table::Fields
         } else if self.fields_rewards {
             loot::Table::Apples
@@ -143,6 +155,7 @@ impl Omen {
 impl Relics {
     pub(in crate::life) fn empty(&self) -> bool {
         self.waves.is_empty()
+            && self.suspended.is_empty()
             && self.eggs.is_empty()
             && self.claims.is_empty()
             && self.vaults.is_empty()
@@ -188,6 +201,20 @@ impl Relics {
         for (owner, omen) in &mut self.omens {
             if !online.contains(owner) {
                 omen.rebase(now, now.wrapping_add(1));
+            }
+        }
+    }
+
+    pub(in crate::life::wildlife) fn assign_solo_claims(&mut self, owner: u64) {
+        for claims in self.claims.values_mut() {
+            if let Some(index) = claims.iter().position(|&id| id == 0) {
+                // Older worlds may have paid both numbers. Keep the later
+                // claim and preserve everyone else's place in the queue.
+                if claims.contains(&owner) {
+                    claims.remove(index);
+                } else {
+                    claims[index] = owner;
+                }
             }
         }
     }
@@ -276,10 +303,12 @@ impl Life {
                     fields_rewards: ominous && w.generator().has_fields(),
                     bottle_levels: true,
                     weighted_rewards: w.generator().has_fields(),
+                    design_rewards: w.generator().has_fields(),
                 },
             );
         } else if let Some((_, ominous, 0 | 1)) = block.trial_state()
             && let Some(egg) = eggs::from_meta(stack.meta)
+            && self.difficulty_allows(egg.kind)
         {
             let next = Block::EmptySpawner.trial_pose(ominous, 1);
             if next != block && !self.change(w, p, next) {
@@ -310,6 +339,7 @@ impl Life {
             .omens
             .retain(|_, o| self.time < o.trial_until || o.bad_level(self.time).is_some());
         self.tick_raid_omens(w, observers);
+        self.tick_trial_items(w, observers);
         // Keep loaded encounters running even if the last player leaves.
         // Never force terrain to load for a distant reward or cooldown.
         for &p in self.relics.waves.keys().chain(self.relics.vaults.keys()) {

@@ -48,7 +48,7 @@ impl Swimmer {
         let danger = s
             .players
             .iter()
-            .any(|p| p.vulnerable && near(me, p.feet, 0.3, 1.8, 2.))
+            .any(|p| p.vulnerable && near(me, p.feet, 0.3, p.height, 2.))
             || s.neighbors()
                 .any(|m| threat(m) && near(me, m.at, m.radius(), m.height(), 2.));
         // Resolve the previous tick's perception before sampling a new
@@ -101,7 +101,7 @@ pub(in crate::life) fn touch(
         return;
     }
     let Some(me) = e.collision_body() else { return };
-    if !near(me, feet, 0.3, 1.8, 0.25)
+    if !near(me, feet, 0.3, actor.body_height(), 0.25)
         || !clear_line(w, above(e.at, me.eye_height()), above(feet, 0.9))
     {
         return;

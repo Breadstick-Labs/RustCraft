@@ -6,6 +6,7 @@ use eframe::egui::{
 use rustcraft_survival::{
     Stack,
     labels::tooltip::{Description, Style, View, describe},
+    life::BundleView,
 };
 
 pub(crate) fn set_advanced(ctx: &Context, enabled: bool) {
@@ -20,6 +21,14 @@ pub(crate) fn set_creative(ctx: &Context, enabled: bool) {
         data.get_temp_mut_or_default::<View>(Id::new("item-view"))
             .creative = enabled
     });
+}
+
+pub(super) fn set_bundles(ctx: &Context, view: BundleView) {
+    ctx.data_mut(|data| data.insert_temp(Id::new("bundle-window"), view));
+}
+
+pub(super) fn clear_bundles(ctx: &Context) {
+    ctx.data_mut(|data| data.remove::<BundleView>(Id::new("bundle-window")));
 }
 
 fn accents(style: Style) -> Color32 {
@@ -179,6 +188,20 @@ pub(crate) fn item(response: &Response, stack: Stack, hint: &str, enabled: bool)
     let description = || {
         tip.get_or_init(|| {
             let mut tip = describe(stack, view);
+            if stack.is_bundle()
+                && stack.meta != 0
+                && let Some((name, count, underneath)) = response.ctx.data(|d| {
+                    d.get_temp::<BundleView>(Id::new("bundle-window"))?
+                        .next_out(stack)
+                })
+            {
+                tip.line(Style::Total, format!("Next out · {count} × {name}"));
+                match underneath {
+                    0 => {}
+                    1 => tip.line(Style::Muted, "One more stack underneath"),
+                    n => tip.line(Style::Muted, format!("{n} more stacks underneath")),
+                }
+            }
             for line in hint.lines() {
                 tip.line(Style::Hint, line);
             }

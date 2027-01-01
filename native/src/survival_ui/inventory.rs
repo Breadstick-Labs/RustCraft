@@ -82,10 +82,13 @@ fn crafting(ui: &mut egui::Ui, actor: &Explorer, actions: &mut sweep::Grid) {
     slot_at(
         ui,
         layout.rect(119., 14., 26., 26.),
-        actor.pack.grid.result(true),
+        actor
+            .books
+            .paper_result
+            .or_else(|| actor.pack.grid.result(true)),
         Slot::CraftResult,
         actions,
-        Some("Crafting result"),
+        Some(actor.pack.grid.shield_hint().unwrap_or("Crafting result")),
     );
 }
 
@@ -127,7 +130,13 @@ fn equipment(
         actor.gear.offhand,
         Slot::Offhand,
         actions,
-        Some("Offhand"),
+        Some(
+            actor
+                .gear
+                .offhand
+                .and_then(|s| actor.books.tag_name(s))
+                .unwrap_or("Offhand"),
+        ),
     );
     for i in [0, 1, 3, 4] {
         let cell = layout.cell(97. + (i % 3) as f32 * 18., 10. + (i / 3) as f32 * 18.);
@@ -144,10 +153,13 @@ fn equipment(
     slot_at(
         ui,
         layout.cell(153., 20.),
-        actor.pack.grid.result(false),
+        actor
+            .books
+            .paper_result
+            .or_else(|| actor.pack.grid.result(false)),
         Slot::CraftResult,
         actions,
-        Some("Crafting result"),
+        Some(actor.pack.grid.shield_hint().unwrap_or("Crafting result")),
     );
     layout
 }
@@ -180,12 +192,25 @@ fn waiting(ui: &mut egui::Ui) {
 
 fn enchanting(ui: &mut egui::Ui, actor: &Explorer, at: [i32; 3], actions: &mut sweep::Grid) {
     let layout = classic::Layout::new(ui, 58.);
-    // RustCraft quotes a carried item and a level cost. Neither preview is storage.
+    // The offer uses the carried item, levels and any required lapis in the pack.
     let held = layout.cell(14., 32.);
     classic::well(ui.painter(), held, false, false);
     paint_slot(ui.painter(), held, Slot::Grid(0), actor.pack.cursor);
     let hint = ui.interact(held, ui.id().with("enchant_target"), egui::Sense::hover());
-    tooltip::hint(&hint, "Pick up equipment to enchant it", false);
+    let prompt = if actor.gear.can_enchant_books() {
+        "Pick up one book or piece of equipment to enchant it"
+    } else {
+        "Pick up equipment to enchant it"
+    };
+    let description = if actor.enchant_lapis_costs()[0] > 0 {
+        format!(
+            "{prompt} · {} lapis lazuli in inventory",
+            actor.lapis_count()
+        )
+    } else {
+        prompt.to_owned()
+    };
+    tooltip::hint(&hint, &description, false);
     ui.painter().text(
         layout.rect(33., 32., 23., 18.).center(),
         Align2::CENTER_CENTER,
@@ -215,9 +240,17 @@ fn enchant_offer(
 ) -> egui::Rect {
     let cost = actor.gear.offers[usize::from(index)];
     let preview = actor.gear.enchant_preview(index, actor.pack.cursor);
-    let affordable = actor.gear.levels >= u32::from(cost);
+    let lapis = actor.enchant_lapis_costs()[usize::from(index)];
+    let available = actor.lapis_count();
+    let affordable = actor.gear.levels >= u32::from(cost) && available >= u16::from(lapis);
     let enabled = preview.is_some() && affordable;
-    let label = format!("{cost} {}", if cost == 1 { "level" } else { "levels" });
+    let levels = format!("{cost} {}", if cost == 1 { "level" } else { "levels" });
+    // Keep all three prices visible on the narrowest nine-slot panel.
+    let label = if lapis > 0 {
+        format!("{levels} + {lapis} lapis")
+    } else {
+        levels
+    };
     // Keep a press bound to its original offer even if a host update
     // replaces the station, cursor or prices before release.
     let quote = (
@@ -225,6 +258,7 @@ fn enchant_offer(
         index,
         actor.gear.nonce,
         actor.gear.offers,
+        lapis,
         actor.pack.cursor.map(|s| (s.id, s.meta, s.count)),
         enabled,
     );
@@ -260,6 +294,11 @@ fn enchant_offer(
     let inspecting = if let Some(output) = preview {
         let hint = if affordable {
             format!("Costs {label}")
+        } else if lapis > 0 {
+            format!(
+                "Requires {label} · You have {} levels and {available} lapis",
+                actor.gear.levels
+            )
         } else {
             format!("Requires {label} · You have {}", actor.gear.levels)
         };
@@ -267,7 +306,11 @@ fn enchant_offer(
     } else {
         tooltip::hint(
             &button,
-            "Pick up one unenchanted piece of eligible equipment",
+            if actor.gear.can_enchant_books() {
+                "No offer here. Try another price, a plain book or unenchanted equipment."
+            } else {
+                "Pick up one unenchanted piece of eligible equipment"
+            },
             false,
         )
     };
@@ -645,6 +688,9 @@ pub(super) fn carried(ctx: &egui::Context, cursor: Option<Stack>) {
         let extent = egui::Vec2::splat(side(ctx) * 0.77);
         let rect = egui::Rect::from_center_size(pos - egui::vec2(5., 6.), extent);
         crate::item_art::icon(&painter, rect, stack);
+        if stack.is_bundle() {
+            crate::item_art::slot::paint_bar(&painter, rect, stack);
+        }
         if stack.count > 1 {
             for (delta, color) in [
                 (egui::vec2(1., 1.), Color32::BLACK),
@@ -667,12 +713,78 @@ mod tests {
     use super::*;
 
     #[test]
+    fn offhand_tooltips_follow_the_current_tag_in_the_pack_and_creative_palette() {
+        for creative in [false, true] {
+            let ctx = egui::Context::default();
+            crate::item_art::install(&ctx, &crate::textures::original());
+            let wardrobe = crate::skin::Wardrobe::new(&ctx, crate::skin::ranger());
+            let mut actor = Explorer::default();
+            actor.station = Station::Pack;
+            if creative {
+                actor.mode = rustcraft_survival::progress::Mode::Creative;
+            }
+            actor.gear.offhand = Stack::checked(421, 8, 1);
+            actor.books.tags.push((8, "Otto".into()));
+            let frame = |actor: &Explorer, pointer: Option<egui::Pos2>| {
+                let mut actions = sweep::Grid::default();
+                let output = ctx.run(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(960., 720.),
+                        )),
+                        time: Some(ctx.cumulative_pass_nr() as f64 * 0.2),
+                        events: pointer.into_iter().map(egui::Event::PointerMoved).collect(),
+                        ..Default::default()
+                    },
+                    |ctx| {
+                        if creative {
+                            crate::survival_ui::belt::draw(ctx, actor, 0, &mut actions, None);
+                        } else {
+                            egui::CentralPanel::default().show(ctx, |ui| {
+                                equipment(ui, &wardrobe, actor, 0, &mut actions);
+                            });
+                        }
+                    },
+                );
+                let pos = actions
+                    .slots
+                    .iter()
+                    .find(|v| v.0 == Slot::Offhand)
+                    .unwrap()
+                    .1
+                    .center();
+                let named = output.shapes.iter().any(|s| {
+                    matches!(&s.shape,
+                    egui::Shape::Text(t) if t.galley.text().contains("Otto"))
+                });
+                (pos, named)
+            };
+            for _ in 0..3 {
+                frame(&actor, None);
+            }
+            let pos = frame(&actor, None).0;
+            frame(&actor, Some(pos));
+            for _ in 0..3 {
+                frame(&actor, None);
+            }
+            assert!(frame(&actor, None).1, "creative={creative}");
+            actor.gear.offhand = Some(Stack::one(421));
+            assert!(!frame(&actor, None).1);
+        }
+    }
+
+    #[test]
     fn enchantment_release_must_match_the_entire_pressed_quote() {
         let mut actor = Explorer::default();
-        actor.gear.levels = 50;
-        actor.gear.offers = [10, 20, 30];
+        // Exercise the host menu as received by a remote player.
+        actor.gear = serde_json::from_value(serde_json::json!({
+            "levels": 50, "offers": [10, 20, 30], "lapis_required": true,
+        }))
+        .unwrap();
         actor.pack.cursor = Some(Stack::one(278));
-        for change in 0..=5 {
+        actor.pack.items.bag[0] = Some(Stack::one(775));
+        for change in 0..=7 {
             let ctx = egui::Context::default();
             let mut at = [1, 2, 3];
             let mut target = actor.clone();
@@ -705,7 +817,9 @@ mod tests {
                 2 => target.gear.nonce += 1,
                 3 => target.gear.offers[2] += 1,
                 4 => target.pack.cursor.as_mut().unwrap().meta = 1,
-                _ => target.pack.cursor = Some(Stack::one(276)),
+                5 => target.pack.cursor = Some(Stack::one(276)),
+                6 => target.pack.items.bag[0] = None,
+                _ => target.mode = rustcraft_survival::progress::Mode::Creative,
             }
             assert!(target.gear.enchant_preview(0, target.pack.cursor).is_some());
             let command = frame(&target, at, pos, Some(false)).1;

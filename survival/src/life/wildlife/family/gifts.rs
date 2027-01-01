@@ -13,7 +13,7 @@ fn near(iron: Mob, target: Mob) -> bool {
             .all(|&i| (iron.at[i] - target.at[i]).abs() < 6. + (width + other) * 0.5)
 }
 
-pub(super) fn visible(w: &mut World, a: Point, b: Point) -> bool {
+pub(in crate::life::wildlife) fn visible(w: &mut World, a: Point, b: Point) -> bool {
     // Both ranges are shorter than a column. Check all four corners,
     // since a diagonal sight line may cross a third column at a seam.
     [a, b].into_iter().all(|p| {
@@ -104,6 +104,11 @@ impl Life {
                 return;
             }
             self.families.pickup_delay.remove(&mob.id);
+        }
+        // The search and post-shearing clock continue while the actual
+        // transfer from a loose stack is disabled.
+        if !self.rules.mob_griefing {
+            return;
         }
         let picked = self
             .entities

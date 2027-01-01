@@ -33,7 +33,7 @@ fn recoloring_needs_a_different_shade_and_spends_one_of_each() {
     for old in 0..16 {
         for new in 0..16 {
             let mut grid = CraftGrid::default();
-            grid.slots[1] = Some(colored(351, 15 - new));
+            grid.slots[1] = Stack::dye(15 - new as u8);
             grid.slots[3] = Some(colored(708, old));
             let expected = (old != new).then_some(colored(708, new));
             assert_eq!(grid.collect(false, &mut Inventory::default()), expected);

@@ -38,32 +38,64 @@ pub(super) fn instrument(
     layer: &Layer,
     p: &Player,
     actor: &Explorer,
-    held: Option<u16>,
+    held: Stack,
 ) {
-    use rustcraft_voxel::maps::{WINDOW, ink};
-    match held {
-        Some(345 | 692) => {
-            let spawn = if held == Some(692) {
-                let Some(point) =
-                    actor.pack.items.belt[p.slot].and_then(|s| s.lodestone_target(&layer.world))
-                else {
+    use rustcraft_voxel::maps::{WINDOW, banner_color, ink, route_marker};
+    match held.id {
+        345 | 692 | 819 => {
+            let [x, z] = if held.id == 345 {
+                let spawn = layer.world.generator().spawn(layer.world.seed());
+                [spawn[0] as f32, spawn[2] as f32]
+            } else {
+                let target = if held.id == 692 {
+                    held.lodestone_target(&layer.world)
+                } else {
+                    actor.journey.recovery_target()
+                };
+                let Some([x, _, z]) = target else {
                     view["compass_spinning"] = json!(true);
                     return;
                 };
-                point
-            } else {
-                layer.world.generator().spawn(layer.world.seed())
+                [x as f32 + 0.5, z as f32 + 0.5]
             };
-            let dx = spawn[0] as f32 - p.feet[0];
-            let dz = spawn[2] as f32 - p.feet[2];
-            let turn = dx.atan2(-dz) - p.yaw;
+            let dx = x - p.feet[0];
+            let dz = z - p.feet[2];
+            let turn = if dx == 0. && dz == 0. {
+                0.
+            } else {
+                dx.atan2(-dz) - p.yaw
+            };
             view["compass_turn"] = json!(turn.sin().atan2(turn.cos()).to_degrees().round() as i32);
         }
-        Some(347) => {
+        347 => {
             // The analog dial gives a rough time of day, never a server tick.
             view["clock_hour"] = json!((layer.life.world_time() % 24000 / 1000 + 6) % 24);
         }
-        Some(358) => {
+        358 | 820..=835 => {
+            if let Some(origin) = held.map_dimension()
+                && origin != actor.journey.dimension
+            {
+                view["map_of"] = json!(format!("{origin:?}"));
+                return;
+            }
+            let marker = if let Some(kind) = held.explorer_landmark() {
+                view["route"] = json!(kind.name());
+                if !layer.world.generator().is_overworld() {
+                    view["map_of"] = json!("Overworld");
+                    return;
+                }
+                if !layer.world.generator().has_landmarks() {
+                    view["route_status"] = json!("Structures are disabled");
+                    return;
+                }
+                let Some(target) = held.explorer_target() else {
+                    view["route_status"] = json!("Use to mark a destination");
+                    return;
+                };
+                Some(route_marker(p.feet, target))
+            } else {
+                None
+            };
             let mut colors = BTreeMap::new();
             let rows = actor
                 .chart
@@ -80,6 +112,31 @@ pub(super) fn instrument(
                 .collect::<Vec<_>>();
             let palette: BTreeMap<_, _> = colors.into_iter().map(|(rgb, key)| (key, rgb)).collect();
             view["map"] = json!({"north_up":rows,"rgb":palette});
+            // Use the owner's visible grid only. An atlas also contains
+            // markers outside this window and absolute block coordinates.
+            let banners: Vec<_> = actor
+                .chart
+                .iter()
+                .take((WINDOW * WINDOW) as usize)
+                .enumerate()
+                .filter_map(|(i, &ink)| {
+                    let color = banner_color(ink)?;
+                    Some(json!({"column": i % WINDOW as usize + 1,
+                        "row": i / WINDOW as usize + 1, "color": color}))
+                })
+                .collect();
+            if !banners.is_empty() {
+                view["map"]["banners"] = json!(banners);
+            }
+            if let Some(([east, south], distance)) = marker {
+                // Like text inventory slots, grid rows and columns start at one.
+                let center = WINDOW / 2 + 1;
+                view["map"]["marker"] = json!({
+                    "column": center + east.round() as i32,
+                    "row": center + south.round() as i32,
+                    "range": distance
+                });
+            }
         }
         _ => {}
     }
@@ -133,11 +190,16 @@ fn slots(actor: &Explorer, life: &Life) -> Vec<(String, Slot, Option<Stack>)> {
                     pack.grid.slots[at],
                 ));
             }
-            slots.push(("result".into(), Slot::CraftResult, pack.grid.result(table)));
+            // A new storage ticket or sheet is issued only on collection.
+            let result = life.paper_result(actor).or_else(|| pack.grid.result(table));
+            slots.push(("result".into(), Slot::CraftResult, result));
         }
         Station::Loom(_) | Station::Cartography(..) => {
             slots.push(("input".into(), Slot::Grid(0), pack.grid.slots[0]));
             slots.push(("material".into(), Slot::Grid(1), pack.grid.slots[1]));
+            if matches!(actor.station, Station::Loom(_)) {
+                slots.push(("stencil".into(), Slot::Grid(2), pack.grid.slots[2]));
+            }
         }
         Station::Workshop(_, kind) => {
             for i in 0..kind.inputs() {
@@ -263,23 +325,36 @@ pub(super) fn panel(
         Station::Loom(_) | Station::Cartography(..) => {
             result["actions"] = json!(["click", "choose", "close"]);
             if let Station::Cartography(_, info) = actor.station {
-                if let Some((level, locked)) = info {
+                if let Some(route) = actor.pack.grid.slots[0].filter(|s| s.marked_route()) {
+                    result["route"] = json!(labels::name(Some(route)));
+                } else if let Some((level, locked)) = info {
                     result["level"] = json!(level);
                     result["locked"] = json!(locked);
                 }
-                let choices =
-                    rustcraft_survival::stations::map_action(info, actor.pack.grid.slots[1])
-                        .map(|name| json!({"index":1,"name":name}))
-                        .into_iter()
-                        .collect::<Vec<_>>();
+                let choices = rustcraft_survival::stations::map_action(
+                    info,
+                    actor.pack.grid.slots[0],
+                    actor.pack.grid.slots[1],
+                )
+                .map(|name| json!({"index":1,"name":name}))
+                .into_iter()
+                .collect::<Vec<_>>();
                 result["choices"] = json!(choices);
                 "cartography"
             } else {
-                let choices = rustcraft_survival::stations::PATTERNS
-                    .iter()
-                    .enumerate()
-                    .map(|(i, name)| json!({"index":i+1,"name":name}))
-                    .collect::<Vec<_>>();
+                use rustcraft_survival::stations::{PATTERNS, pattern_name, stencil_pattern};
+                let choices = if let Some(stack) = actor.pack.grid.slots[2] {
+                    stencil_pattern(stack)
+                        .into_iter()
+                        .map(|i| json!({"index":i,"name":pattern_name(i)}))
+                        .collect::<Vec<_>>()
+                } else {
+                    PATTERNS
+                        .iter()
+                        .enumerate()
+                        .map(|(i, name)| json!({"index":i+1,"name":name}))
+                        .collect()
+                };
                 result["choices"] = json!(choices);
                 "loom"
             }
@@ -322,10 +397,15 @@ pub(super) fn panel(
                     .filter(|i| mask & (1 << (i - 1)) != 0)
                     .collect::<Vec<_>>()
             );
-            let preview = life
-                .viewer_storage(actor)
-                .and_then(|s| rustcraft_survival::life::crafter_result(&s));
-            result["result"] = json!(label(preview));
+            // A zoom preview carries the source sheet, not the new sheet number.
+            result["result"] = if life.paper_result(actor).is_some() {
+                json!("Enlarged map")
+            } else {
+                let preview = life
+                    .viewer_storage(actor)
+                    .and_then(|s| rustcraft_survival::life::crafter_result(&s));
+                json!(label(preview))
+            };
             "crafter"
         }
         Station::ChestCart(id) => {
@@ -355,6 +435,11 @@ pub(super) fn panel(
         }
         Station::Enchant(_) => {
             result["costs"] = json!(actor.gear.offers);
+            result["lapis_costs"] = json!(actor.enchant_lapis_costs());
+            result["lapis_available"] = json!(actor.lapis_count());
+            result["enchantments"] = json!(
+                [0, 1, 2].map(|index| label(actor.gear.enchant_preview(index, actor.pack.cursor)))
+            );
             "enchant"
         }
         Station::Furnace(p) => {

@@ -39,7 +39,7 @@ pub(crate) fn selector(b: Block, face: u32) -> u32 {
             DirtPath => [4, 5, 6][n],
             MossBlock | MossCarpet => 7,
             PaleMossBlock => 8,
-            PaleMossCarpet if b == PaleMossFringe => 10,
+            PaleMossCarpet if b.moss_fringe_mask() != 0 => 10,
             PaleMossCarpet => 8,
             PaleHangingMoss => 11 + u32::from(b == PaleHangingMossPlant),
             Azalea => [13, 14, 17][n],

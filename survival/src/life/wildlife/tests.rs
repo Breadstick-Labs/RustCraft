@@ -84,6 +84,7 @@ mod barrage;
 mod barter;
 mod beam_view;
 mod body_motion;
+mod caravan;
 mod chase;
 mod chicken_eggs;
 mod companions;
@@ -180,6 +181,7 @@ fn ticks(life: &mut Life, w: &mut World, player: Point, count: usize) {
 }
 
 mod fangs;
+mod happy_ghast;
 mod harvest;
 mod mouth;
 mod records;

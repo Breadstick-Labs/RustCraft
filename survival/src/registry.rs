@@ -263,7 +263,7 @@ mod tests {
         write_manifest(&mut rows).unwrap();
         assert_eq!(
             format!("{:x}", Sha256::digest(&rows)),
-            "9d1fde2b894fcea485d47e97a6935e7b57d8c425c6a32c3c4c222a86d0291218"
+            "551cfe34df60ca9bf2930ad52ecf1eb0010d2b7a1682d9e376e41beacfb1e6aa"
         );
     }
 
@@ -275,6 +275,29 @@ mod tests {
         let rows = String::from_utf8(rows).unwrap();
         for (original, remapped) in [
             ("species 88 lantern_moth", "species 89 lantern_moth"),
+            ("species 89 mannequin", "species 90 mannequin"),
+            ("state 11786 SnowLayer2 78", "state 11786 SnowLayer3 78"),
+            (
+                "state 12110 RepeaterNorth 93",
+                "state 12110 RepeaterSouth 93",
+            ),
+            ("slot 1902 844 0 1", "slot 1902 843 0 1"),
+            ("bundle 780 1 320 1", "bundle 780 1 321 1"),
+            ("lesson 846 17234434 C001", "lesson 846 17234434 C002"),
+            ("item 845 written_book", "item 845 writable_log"),
+            ("route 820 AbandonedCamp", "route 821 AbandonedCamp"),
+            ("stencil 773 43", "stencil 773 42"),
+            ("pot 79 4328 1349830", "pot 79 4328 1349831"),
+            ("rocket 844 4536159765660", "rocket 844 4536159765661"),
+            ("star 843 141754992676", "star 843 141754992677"),
+            (
+                "leather 298 0 10268207166043201536",
+                "leather 298 0 10268207166043201537",
+            ),
+            (
+                "gear 842 288230376151711744 34 1",
+                "gear 842 288230376151711744 34 2",
+            ),
             ("egg 192 lantern_moth", "egg 193 lantern_moth"),
             ("slot 73 35 0 ", "slot 73 35 1 "),
             ("rank 34 58 3", "rank 34 58 4"),
@@ -299,7 +322,7 @@ mod tests {
             ),
         ] {
             let changed = rows.replace(original, remapped);
-            assert_eq!(rows.len(), changed.len());
+            assert_eq!(rows.len(), changed.len(), "{original} -> {remapped}");
             assert_ne!(
                 wire_fingerprint(),
                 <[u8; 32]>::from(Sha256::digest(changed)),

@@ -166,7 +166,7 @@ impl Life {
         ] {
             let at = std::array::from_fn(|i| child.at[i] + offset[i]);
             if safe(w, child, at, false)
-                && child.clear_slide(w, at, true)
+                && child.clear_birth_path(w, at)
                 && self.spawn_room(w, Mob { at, ..child })
             {
                 return Some(at);

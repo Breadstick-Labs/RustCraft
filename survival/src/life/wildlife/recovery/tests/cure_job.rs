@@ -38,6 +38,52 @@ fn job(l: &Life) -> Profession {
 }
 
 #[test]
+fn a_zombie_villager_egg_inherits_the_outfit_and_rolls_its_own_cure_outcome() {
+    // The cleric parent gets a nitwit child and the nitwit parent gets
+    // an unemployed one. Neither profession shows while the child is young.
+    for (roll, time, adult) in [(9, 2, Nitwit), (25, 3, Unemployed)] {
+        let (mut l, mut w, _) = patient(roll);
+        let mut parent = l.entities[0].zombie_villager().unwrap();
+        parent.origin = Origin::Swamp;
+        l.entities[0].form = Form::Infected(parent);
+        l.rules.spawn_monsters = true;
+        l.time = time;
+        l.set_world_time(3000);
+        let mut actor = Explorer::default();
+        actor.pack.items.belt[0] = Some(Stack {
+            meta: u64::from(crate::eggs::ZOMBIE_VILLAGER.meta),
+            ..Stack::one(383)
+        });
+        assert!(l.egg_on_mob(&mut w, &mut actor, 0, 0));
+        assert_eq!(actor.pack.items.belt[0], None);
+        assert_eq!(l.entities[0].zombie_villager(), Some(parent));
+        let child = &l.entities[1];
+        assert!(matches!(child.body, Body::Young(Creature::Zombie)));
+        assert_eq!(
+            child.zombie_villager(),
+            Some(Outfit::newcomer(parent.origin))
+        );
+        let id = child.id;
+        assert_eq!(l.recovery.patients[&id].gear.ids(), [0; 5]);
+        assert!(l.valid_patients());
+
+        // Isolate the child for the cure and reload on both sides of it.
+        l.entities.swap_remove(0);
+        l.prune_recovery(None);
+        l.rules.spawn_monsters = false;
+        finish(&mut l, &mut w, id);
+        assert_eq!(job(&l), Unemployed);
+        l.entities[0].age = Creature::Villager.growth_ticks() - 1;
+        l.tick(&mut w, &[OBSERVER]);
+        assert!(matches!(
+            l.entities[0].body,
+            Body::Creature(Creature::Villager)
+        ));
+        assert_eq!(job(&l), adult);
+    }
+}
+
+#[test]
 fn first_active_turn_releases_the_temporary_job_before_claiming_a_post() {
     for (roll, original, after, employed) in [
         (9, Cleric, Unemployed, Farmer),

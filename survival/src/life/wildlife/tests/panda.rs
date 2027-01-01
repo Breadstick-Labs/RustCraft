@@ -125,3 +125,5 @@ fn panda_creation_retires_an_unallocated_sneeze() {
     assert!(!l.brains.contains_key(&birth));
     assert!(l.brains.contains_key(&first));
 }
+
+mod meals;

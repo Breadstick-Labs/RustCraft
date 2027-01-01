@@ -25,6 +25,65 @@ fn invalid_spawns_and_peer_updates_stop_before_entering_the_game() -> Result<()>
 }
 
 #[test]
+fn a_crawling_builder_cannot_place_through_a_standing_visitors_head() -> Result<()> {
+    use rustcraft_survival::progress::Mode;
+    let mut game = Simulation::new(61, rustcraft_voxel::Generator::CURRENT, Mode::Survival)?;
+    let builder = [41; 32];
+    let visitor = [42; 32];
+    game.join(builder, "Builder".into(), 2)?;
+    game.join(visitor, "Visitor".into(), 2)?;
+    let dim = Dimension::Overworld;
+    let world = &mut game.layers.get_mut(&dim).unwrap().world;
+    for x in 8..=9 {
+        for z in 5..=9 {
+            world.set(x, 119, z, Block::Stone);
+            for y in 120..=123 {
+                world.set(x, y, z, Block::Air);
+            }
+        }
+    }
+    world.set(8, 121, 8, Block::Stone);
+    world.set(8, 121, 5, Block::Stone);
+    let pitch = 1.1_f32.atan2(2.5);
+    let mut low = Player::from_pose([8.5, 120.01, 8.5], 0., 0., 0);
+    low.reconcile_launch(Some([0., -2., 0.]));
+    low.glide_step(world, true, false, false).unwrap();
+    assert!(low.prone() && !low.gliding());
+    game.online.get_mut(&builder).unwrap().player = low;
+    game.explorers.get_mut(&builder).unwrap().pack.items.belt[0] = Some(Stack::one(3));
+    let site = [8, 121, 6];
+    // The visitor acts second. The first turn must already reserve the
+    // head cell, and moving just the visitor must free it next time.
+    for (x, placed) in [(8.5, false), (9.5, true)] {
+        game.online
+            .get_mut(&visitor)
+            .unwrap()
+            .relocate([x, 120., 6.5]);
+        game.input(
+            &builder,
+            Input {
+                command: Some(Command::Use),
+                edit: Some(Edit::Place(site)),
+                pitch,
+                ..Default::default()
+            },
+        )?;
+        game.step();
+        assert!(game.online[&builder].player.prone());
+        assert_eq!(game.online[&visitor].player.overlaps(site.into()), !placed);
+        assert_eq!(
+            game.layers.get_mut(&dim).unwrap().world.get(8, 121, 6),
+            if placed { Block::Dirt } else { Block::Air }
+        );
+        assert_eq!(
+            game.explorers[&builder].pack.items.belt[0],
+            (!placed).then_some(Stack::one(3))
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn placement_denial_includes_the_blocking_cube_behind_a_dense_column() -> Result<()> {
     use rustcraft_survival::progress::Mode;
     let mut game = Simulation::new(61, rustcraft_voxel::Generator::CURRENT, Mode::Survival)?;
@@ -251,6 +310,21 @@ fn peers_see_heads_and_keep_the_metadata_of_equipment_and_pottery() -> Result<()
         let frame = realm.frame(&viewer, &mut Baseline::default())?;
         let copy: Frame = postcard::from_bytes(&postcard::to_allocvec(&frame)?)?;
         assert_eq!(copy.peers[0].held, Some(stack));
+    }
+    // A private map belongs to the wearer. A peer can see the type,
+    // but the host never discloses which sheet or destination it carries.
+    for (id, meta) in [(358, 12), (822, (16_000_000 << 25) | 16_000_000)] {
+        let original = Stack::checked(id, meta, 1).unwrap();
+        realm.explorers.get_mut(&wearer).unwrap().pack.items.belt[slot] = Some(original);
+        let frame = realm.frame(&viewer, &mut Baseline::default())?;
+        let mut scene = frame.decode_scene()?;
+        assert_eq!(scene.frame.peers[0].held, Some(Stack::one(id)));
+        assert_eq!(
+            realm.explorers[&wearer].pack.items.belt[slot],
+            Some(original)
+        );
+        scene.frame.peers[0].held = Some(original);
+        assert!(Frame::from_scene(scene).is_none());
     }
     Ok(())
 }
@@ -675,7 +749,7 @@ fn logic_game_test_operator_permissions_and_persistent_result() -> Result<()> {
 }
 
 #[test]
-fn give_issues_fresh_maps_and_water_bottles_in_separate_slots() -> Result<()> {
+fn give_stacks_fresh_maps_but_keeps_bottles_and_boxes_in_separate_slots() -> Result<()> {
     use crate::operators::{Action, Operators};
     let dir = tempfile::tempdir()?;
     let mut ops = Operators::open(dir.path(), Default::default())?;
@@ -683,7 +757,15 @@ fn give_issues_fresh_maps_and_water_bottles_in_separate_slots() -> Result<()> {
     let id = [8; 32];
     ops.joined(id, "Maker".into());
     r.join(id, "Maker".into(), 3)?;
-    for (slot, code) in [(0, 358), (2, 373), (4, 4337)] {
+    let (Action::Give(player, maps), _) = ops.run(None, "/give Maker 358 64", 0)? else {
+        panic!()
+    };
+    assert_eq!(r.give(player, maps)?, "Gave 64 of item 358");
+    assert_eq!(
+        r.explorers[&id].pack.items.belt[0],
+        Stack::checked(358, 0, 64)
+    );
+    for (slot, code) in [(1, 373), (3, 4337)] {
         let (Action::Give(player, item), _) = ops.run(None, &format!("/give Maker {code} 2"), 0)?
         else {
             panic!()
@@ -780,7 +862,7 @@ fn special_actors_keep_their_bodies_in_both_viewers_frames() -> Result<()> {
 #[test]
 fn tide_inlay_reaches_observer_after_a_checkpoint_without_exposing_wear() -> Result<()> {
     use rustcraft_survival::{life::Station, trim::worn_piece, workshop::Kind};
-    for id in [310, 725] {
+    for (id, template) in [(310, 729), (725, 729), (310, 744), (725, 760)] {
         let root = tempfile::tempdir()?;
         let mut realm = Realm::open(root.path(), "49", None)?;
         let viewer = [41; 32];
@@ -794,11 +876,12 @@ fn tide_inlay_reaches_observer_after_a_checkpoint_without_exposing_wear() -> Res
         };
         actor.station = Station::Workshop([0; 3], Kind::Smithing);
         actor.pack.grid.slots[..3].copy_from_slice(&[
-            Some(Stack::one(729)),
+            Some(Stack::one(template)),
             Some(plain),
             Some(Stack::one(388)),
         ]);
         let adorned = actor.workshop().unwrap().result;
+        assert_eq!(adorned.trim().unwrap().template(), template);
         actor.pack.grid.slots.fill(None);
         actor.station = Station::Closed;
         actor.gear.armor[0] = Some(adorned);
@@ -855,5 +938,112 @@ fn an_ordinary_update_saves_bytes_and_decodes_without_a_previous_packet() -> Res
     );
     let received = Frame::from_web_packet(&packet)?;
     assert_eq!(postcard::to_allocvec(&received.scene())?, plain);
+    Ok(())
+}
+
+#[test]
+fn operator_tools_require_a_live_role_for_grants_stick_use_and_cart_launch() -> Result<()> {
+    use crate::operators::{Action, Operators};
+    use rustcraft_survival::progress::Mode;
+    let dir = tempfile::tempdir()?;
+    let mut ops = Operators::open(dir.path(), Default::default())?;
+    let id = [8; 32];
+    let guest = [7; 32];
+    ops.joined(id, "Maker".into());
+    ops.joined(guest, "Guest".into());
+    let mut r = Realm::open_with_rules(dir.path(), "99", None, Mode::Creative, true)?;
+    r.join(id, "Maker".into(), 3)?;
+    let target = |r: &mut Realm| {
+        r.layers
+            .get_mut(&Dimension::Overworld)
+            .unwrap()
+            .world
+            .get(0, 116, 0)
+    };
+    r.online.get_mut(&id).unwrap().relocate([0.5, 115., 2.5]);
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.world.set(0, 114, 2, Block::Stone);
+    layer.world.set(0, 115, 0, Block::Stone);
+    layer.world.set(0, 116, 0, Block::Log);
+    assert!(ops.run(Some(guest), "/logic cart night", 0).is_err());
+    ops.run(None, "op Maker", 50)?;
+    for (i, (tool, pitch)) in [(837, 0.), (836, (-0.56_f32).atan2(2.))]
+        .into_iter()
+        .enumerate()
+    {
+        let now = 100 + i as u64 * 500;
+        assert!(
+            ops.run(Some(id), &format!("/give Guest {tool}"), now)
+                .is_err()
+        );
+        let (Action::Give(player, item), _) =
+            ops.run(Some(id), &format!("/give Maker {tool}"), now + 50)?
+        else {
+            panic!()
+        };
+        r.explorers.get_mut(&id).unwrap().mode = Mode::Survival;
+        assert!(r.give(player, item).is_err());
+        r.explorers.get_mut(&id).unwrap().mode = Mode::Creative;
+        r.give(player, item)?;
+        let slot = r.explorers[&id]
+            .pack
+            .items
+            .belt
+            .iter()
+            .position(|s| *s == Some(item))
+            .unwrap() as u8;
+        if tool == 836 {
+            r.layers
+                .get_mut(&Dimension::Overworld)
+                .unwrap()
+                .world
+                .set(0, 116, 0, Block::Rail);
+        }
+        let wire = postcard::to_allocvec(&Input {
+            slot,
+            pitch,
+            command: Some(Command::Use),
+            ..Default::default()
+        })?;
+        r.input(&id, postcard::from_bytes(&wire)?)?;
+        ops.run(None, "deop Maker", now + 100)?;
+        r.refresh_logic_access(|key| ops.is_operator(key));
+        r.step();
+        if tool == 837 {
+            assert_eq!(target(&mut r), Block::Log);
+        } else {
+            assert!(ops.run(Some(id), "/logic cart night", now + 150).is_err());
+            let layer = &r.layers[&Dimension::Overworld];
+            assert_eq!(layer.life.fleet.views().count(), 0);
+        }
+        ops.run(None, "op Maker", now + 200)?;
+        r.refresh_logic_access(|key| ops.is_operator(key));
+        r.input(&id, postcard::from_bytes(&wire)?)?;
+        r.step();
+        assert_eq!(
+            r.explorers[&id].pack.items.belt[usize::from(slot)],
+            Some(item)
+        );
+        if tool == 837 {
+            assert_eq!(
+                target(&mut r),
+                Block::Log.property_edits(false)[0].next.unwrap()
+            );
+        } else {
+            let layer = &r.layers[&Dimension::Overworld];
+            assert_eq!(layer.life.fleet.views().count(), 1);
+            r.online.get_mut(&id).unwrap().player.pitch = 0.;
+            let (Action::Logic(who, edit), _) =
+                ops.run(Some(id), "/logic cart night", now + 250)?
+            else {
+                panic!()
+            };
+            assert!(r.edit_logic(who, edit)?.contains("Armed"));
+            assert!(
+                ops.run(Some(id), "/logic cart /give Guest 1", now + 300)
+                    .is_err()
+            );
+        }
+    }
     Ok(())
 }

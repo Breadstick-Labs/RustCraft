@@ -53,7 +53,7 @@ fn style(egg:eggs::Egg) -> (u32, Rgb) {
         HappyGhast    => (600, [228, 232, 225]),
         Wither => (601, [51,49,58]),
         LanternMoth => (603, [59,102,123]),
-        Giant | Illusioner => (255, [0; 3]),
+        Giant | Illusioner | Mannequin | ArmorStand => (255, [0; 3]),
         Armadillo   => (310, [184, 105, 71]),
         Ocelot      => (311, [238, 172, 68]),
         PolarBear   => (312, [231, 239, 242]),
@@ -131,7 +131,7 @@ fn pigment(kind: Creature, base: Rgb, x: usize, y: usize) -> Rgb {
     let side = x.min(15 - x);
     let band = y + usize::from(side <= 4);
     match kind {
-        Giant | Illusioner => base,
+        Giant | Illusioner | Mannequin | ArmorStand => base,
         Wither => match (side, band) {
             (4 | 6, 5) | (3, 8) => [224, 228, 224],
             (6.., 7) | (4..=5, 8..=9) => [21, 20, 26],

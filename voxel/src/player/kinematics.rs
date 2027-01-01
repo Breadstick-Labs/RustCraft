@@ -6,6 +6,7 @@ use super::{Deserialize, Player, Serialize};
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct Kinematics {
     velocity: f32,
+    wings: super::wings::Wings,
     grounded: bool,
     sneaking: bool,
     soul_jump: bool,
@@ -16,6 +17,7 @@ impl Player {
     pub fn kinematics(&self) -> Kinematics {
         Kinematics {
             velocity: self.velocity,
+            wings: self.wings,
             grounded: self.grounded,
             sneaking: self.sneaking,
             soul_jump: self.soul_jump,
@@ -26,7 +28,8 @@ impl Player {
     /// The shared launch projection already contains the velocity of any
     /// active impulse. Reject inconsistent samples before changing the pose.
     pub fn restore_kinematics(&mut self, sample: Kinematics, launch: Option<[f32; 3]>) -> bool {
-        if !(sample.velocity.abs() <= 35.
+        if !(sample.wings.valid()
+            && sample.velocity.abs() <= 35.
             && sample.sweep.into_iter().all(|v| v.abs() <= 3.)
             && launch.is_none_or(|[x, y, z]| {
                 y == sample.velocity
@@ -38,6 +41,7 @@ impl Player {
         }
         self.launch = launch.map(|[x, _, z]| [x, z]);
         self.velocity = sample.velocity;
+        self.wings = sample.wings;
         self.grounded = sample.grounded;
         self.sneaking = sample.sneaking;
         self.soul_jump = sample.soul_jump;

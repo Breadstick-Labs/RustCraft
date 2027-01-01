@@ -52,7 +52,7 @@ impl Desktop {
             }
         }
         for step in 0..steps {
-            if step > 0 && self.input.brushing {
+            if step > 0 && self.input.repeating_use() {
                 let repeat = rustcraft_net::Input {
                     command: Some(rustcraft_survival::life::Command::RepeatUse),
                     ..controls
@@ -68,9 +68,9 @@ impl Desktop {
                 break;
             }
         }
-        self.preview_feet = if self.menu == Menu::Play {
+        self.preview_player = if self.menu == Menu::Play {
             self.embedded.as_mut().and_then(|driver| {
-                driver.frame_feet(&mut self.world, self.player, &self.explorer, self.elapsed)
+                driver.frame_player(&mut self.world, self.player, &self.explorer, self.elapsed)
             })
         } else {
             None
@@ -176,9 +176,8 @@ impl Desktop {
                         .owner_hit
                         .filter(|(p, _)| *p == cell)
                         .map_or(Block::Air, |(_, b)| b);
-                    if old == Block::Tnt
-                        && after == Block::Air
-                        && matches!(result.command, Some(rustcraft_survival::life::Command::Use))
+                    if after == Block::Air
+                        && super::living::ignition(old, self.explorer.mode, result.command)
                     {
                         self.audio.ignite(self.prefs.sound);
                     } else if (old.campfire_lit() && after.is_waterlogged())

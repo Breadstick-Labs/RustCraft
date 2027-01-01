@@ -96,7 +96,10 @@ pub(super) fn deserialize_fleet<'de, D: Deserializer<'de>>(de: D) -> Result<Flee
     fleet
         .try_migrate_item_metadata(restore_cargo(legacy_wear))
         .map_err(D::Error::custom)?;
-    // Legacy carts may contain opaque metadata. The new kind has no
+    if fleet.views().any(|v| !super::cages::valid_vehicle(v.kind)) {
+        return Err(D::Error::custom("invalid spawner cart occupant"));
+    }
+    // Legacy carts may contain opaque metadata. Hopper carts have no
     // historical payloads, so every occupied slot must be fully valid.
     if !fleet.valid_hopper_cargo(|id, meta, count| Stack { id, meta, count }.valid()) {
         return Err(D::Error::custom("invalid hopper cart stack"));
@@ -347,6 +350,50 @@ mod tests {
             [(AT, 373, 65535, 1), (AT, 325, 0, 2)]
         );
         assert!(life.machines.take_spills().is_empty());
+    }
+
+    #[test]
+    fn shield_design_and_last_use_survive_stored_and_spilled_cargo() {
+        use rustcraft_voxel::vehicles::VehicleKind;
+
+        let mut world = World::new(222);
+        world.set(8, 115, 8, Block::Stone);
+        world.set(8, 116, 8, Block::Rail);
+        let mut shield = Stack::one(crate::life::combat::SHIELD)
+            .decorate_shield(Stack::ominous_banner())
+            .unwrap();
+        shield.record_work(4);
+        shield.set_damage(335);
+        let mut life = loaded(shield.id, shield.meta);
+        let cart = life
+            .fleet
+            .launch(
+                &mut world,
+                VehicleKind::ChestCart,
+                [8, 116, 8],
+                [1., 0., 0.],
+            )
+            .unwrap();
+        assert!(life.fleet.store(cart, shield.id, shield.meta, 1));
+        let bytes = serde_json::to_vec(&life).unwrap();
+        let mut restored: Life = serde_json::from_slice(&bytes).unwrap();
+        let expected = (shield.id, shield.meta, 1);
+        assert_eq!(
+            restored.machines.stored_stacks().collect::<Vec<_>>(),
+            [expected]
+        );
+        assert_eq!(
+            restored.fleet.stored_stacks().collect::<Vec<_>>(),
+            [expected]
+        );
+        restored.machines.reconcile_storage(AT, Block::Air);
+        let mut spilled: Life = from_value(to_value(&restored).unwrap()).unwrap();
+        assert_eq!(
+            spilled.machines.take_spills(),
+            [(AT, shield.id, shield.meta, 1)]
+        );
+        assert!(spilled.machines.take_spills().is_empty());
+        assert_eq!(spilled.fleet.break_vehicle(cart)[0], expected);
     }
 
     #[test]

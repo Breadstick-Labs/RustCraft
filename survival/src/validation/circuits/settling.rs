@@ -11,14 +11,18 @@ fn switching_live_wire_feeds_preserves_light_and_actions() {
     for (direction, d) in SIDES {
         let side = [d[2], 0, -d[0]];
         let center = seam(d, 0);
-        let note = offset(center, side, -1);
-        let load = offset(center, side, 1);
-        let gauge = offset(center, DOWN, -1);
+        // The passing line powers its support. All three receivers sample
+        // that same cube, including when the last unit of power changes hands.
+        let support = offset(center, DOWN, 1);
+        let note = offset(support, side, -1);
+        let load = offset(support, side, 1);
+        let gauge = offset(support, DOWN, 1);
         for (first, second) in [(1, 1), (2, 15), (15, 5), (15, 15)] {
             for reverse in [false, true] {
                 let a = seam(d, first);
                 let b = seam(d, -second);
                 let mut m = Machines::default();
+                place(&mut w, &mut m, support, Stone, d);
                 for i in -second + 1..first {
                     place(&mut w, &mut m, seam(d, i), RedstoneWire, d);
                 }
@@ -187,7 +191,9 @@ fn facing_side_repeaters_cancel_pending_edges_and_hold_either_output() {
                         m.signal(lock) > 0,
                         (3..8).contains(&t) || (17..24).contains(&t)
                     );
+                    assert_eq!(read(&mut w, lock), Block::repeater(f, m.signal(lock) > 0));
                     let expected = if inward { 12..28 } else { 4..20 };
+                    assert_eq!(read(&mut w, p), Block::repeater(d, expected.contains(&t)));
                     if m.signal(p) > 0 {
                         high.push(t);
                     }
@@ -266,7 +272,12 @@ fn a_returning_pulse_meets_the_switch_once_per_period() {
                         }
                     }
                     place(&mut w, &mut m, at(-1, 0), Lever, d);
-                    place(&mut w, &mut m, at(3, 2), NoteBlock, d);
+                    // Sample the corner through its support without adding
+                    // a dust branch or another tick to the loop.
+                    let support = offset(at(2, 2), DOWN, 1);
+                    let note = offset(support, d, 1);
+                    place(&mut w, &mut m, support, Stone, d);
+                    place(&mut w, &mut m, note, NoteBlock, d);
                     let mut notes = Vec::new();
                     for t in 0..period * 3 {
                         if t == 0 || t == width {
@@ -280,7 +291,8 @@ fn a_returning_pulse_meets_the_switch_once_per_period() {
                             assert_eq!(m.signal(at(0, 0)), 15);
                         }
                         for e in m.take_effects() {
-                            if matches!(e, Effect::Note { .. }) {
+                            if let Effect::Note { at, .. } = e {
+                                assert_eq!(at, note);
                                 notes.push(t);
                             }
                         }
@@ -344,8 +356,10 @@ fn unfinished_lines_survive_a_checkpoint_before_the_receiver_runs() {
     let mut w = World::new(4);
     let mut m = Machines::default();
     let lever = [-1, 116, 0];
+    let note = [0, 115, -1];
     place(&mut w, &mut m, lever, Lever, EAST);
-    place(&mut w, &mut m, [0, 116, -1], NoteBlock, EAST);
+    place(&mut w, &mut m, [0, 115, 0], Stone, EAST);
+    place(&mut w, &mut m, note, NoteBlock, EAST);
     // A bank of idle wires plus a live corner exceeds one work budget.
     for x in 0..91 {
         for z in 0..91 {
@@ -360,7 +374,10 @@ fn unfinished_lines_survive_a_checkpoint_before_the_receiver_runs() {
     let mut notes = 0;
     for t in 1..=4 {
         restored.tick(&mut w, t);
-        notes += restored.take_effects().len();
+        for effect in restored.take_effects() {
+            assert!(matches!(effect, Effect::Note { at, .. } if at == note));
+            notes += 1;
+        }
     }
     assert_eq!(notes, 1);
     assert_eq!(read(&mut w, [0, 116, 0]), LitWire);
@@ -372,6 +389,56 @@ fn unfinished_lines_survive_a_checkpoint_before_the_receiver_runs() {
 }
 
 #[test]
+fn saved_dust_inputs_stay_compatible_until_the_receiver_is_replaced() {
+    for device in [Dispenser, NoteBlock, Piston, StickyPiston, Trapdoor] {
+        let mut w = World::new(36);
+        let mut m = Machines::default();
+        let switch = seam(EAST, -2);
+        for i in -2..=1 {
+            let p = seam(EAST, i);
+            place(&mut w, &mut m, offset(p, DOWN, 1), Stone, EAST);
+            let block = if p == switch { Lever } else { RedstoneWire };
+            place(&mut w, &mut m, p, block, EAST);
+        }
+        // Old hatches could read dust below them. The other receivers
+        // could read a passing line even when it pointed past their side.
+        let side = [0, 0, 1];
+        let tap = if device == Trapdoor { [0, 1, 0] } else { side };
+        let [old, fresh] = [-1, 0].map(|i| offset(seam(EAST, i), tap, 1));
+        for p in [old, fresh] {
+            place(&mut w, &mut m, p, device, side);
+        }
+        let mut saved = serde_json::to_value(&m).unwrap();
+        let node = saved["nodes"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|entry| entry[0] == json!(old))
+            .unwrap();
+        assert_eq!(
+            node[1].as_object_mut().unwrap().remove("directed_dust"),
+            Some(json!(true))
+        );
+        let mut m: Machines = serde_json::from_value(saved).unwrap();
+        for t in [0, 5, 10] {
+            resume(&mut m);
+            assert!(m.interact(&mut w, switch, t));
+            m.tick(&mut w, t);
+            let on = t != 5;
+            assert_eq!(m.signal(seam(EAST, 0)), if on { 14 } else { 0 });
+            assert_eq!(m.signal(old), if on { 15 } else { 0 }, "{device:?} at {t}");
+            assert_eq!(m.signal(fresh), 0, "{device:?} at {t}");
+        }
+        place(&mut w, &mut m, old, Air, side);
+        place(&mut w, &mut m, old, device, side);
+        resume(&mut m);
+        m.tick(&mut w, 11);
+        assert_eq!(m.signal(seam(EAST, -1)), 15);
+        assert_eq!(m.signal(old), 0, "replaced {device:?}");
+    }
+}
+
+#[test]
 fn load_legacy_dirty_devices_and_due_work_together() {
     let mut w = World::new(36);
     let mut m = Machines::default();
@@ -380,6 +447,8 @@ fn load_legacy_dirty_devices_and_due_work_together() {
     place(&mut w, &mut m, wire, RedstoneWire, EAST);
     place(&mut w, &mut m, note, NoteBlock, EAST);
     place(&mut w, &mut m, relay, Repeater, EAST);
+    // A legacy world kept the axis only in the machine node.
+    w.set(relay[0], relay[1], relay[2], Repeater);
     assert!(m.interact(&mut w, lever, 0));
     let mut save = serde_json::to_value(&m).unwrap();
     let obj = save.as_object_mut().unwrap();
@@ -396,6 +465,10 @@ fn load_legacy_dirty_devices_and_due_work_together() {
     for t in 1..=4 {
         m.tick(&mut w, t);
         assert_eq!(m.signal(relay) > 0, t < 3);
+        assert_eq!(
+            read(&mut w, relay),
+            if t < 3 { PoweredRepeater } else { Repeater }
+        );
         assert_eq!(m.take_effects().len(), usize::from(t == 1));
         resume(&mut m);
     }
@@ -412,8 +485,9 @@ fn saved_world_handoff_spends_exactly_one_item_and_announces_one_note() {
         let side = [d[2], 0, -d[0]];
         let [a, wire, b] = [-1, 0, 1].map(|i| seam(d, i));
         let viewers = [-6, 6].map(|i| offset(wire, d, i).map(|n| n as f32 + 0.5));
-        let note = offset(wire, side, -1);
-        let load = offset(wire, side, 1);
+        let support = offset(wire, DOWN, 1);
+        let note = offset(support, side, -1);
+        let load = offset(support, side, 1);
         for (p, block) in [
             (a, Lever),
             (b, Lever),

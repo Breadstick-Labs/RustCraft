@@ -29,7 +29,7 @@ _TIMING_BASE = {
     **{(150, meta): source
        for meta, source in enumerate((45, 4, 133, 48, 98, 112, 134, 24, 98))},
     (43, 2): 5, (44, 2): 5, (137, 1): 1, (137, 3): 121,
-    (140, 3): 24, (140, 4): 4, (140, 5): 121, (140, 6): 4,
+    (140, 1): 48, (140, 3): 24, (140, 4): 4, (140, 5): 121, (140, 6): 4,
 }
 
 
@@ -191,7 +191,10 @@ def validate_state_times(cases):
             require(ref, trial.keys(), (*fields, "harvestable"))
             if any(type(trial[c]) is not int for c in fields) or type(trial["harvestable"]) is not bool:
                 raise ValueError(f"{ref} invalid duration or wear")
-            speeds = (1, 5, 15) if name == "shears" else (1, SPEED.get(name.split("_")[0], 1))
+            if name == "shears":
+                speeds = (2,) if material in (106, 4278) else (1, 5, 15)
+            else:
+                speeds = (1, SPEED.get(name.split("_")[0], 1))
             if trial["speed"] not in speeds:
                 raise ValueError(f"{ref} invalid tool speed")
             # Apply both penalties before rounding. A 22.5 tick break

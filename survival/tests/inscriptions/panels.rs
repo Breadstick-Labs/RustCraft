@@ -31,7 +31,7 @@ fn reload(l: &Life) -> Life {
     serde_json::from_slice(&serde_json::to_vec(l).unwrap()).unwrap()
 }
 #[test]
-fn only_post_ceiling_and_side_beam_boards_have_a_reverse() {
+fn every_reachable_writing_surface_has_an_independent_reverse() {
     for mount in [
         Mount::Post,
         Mount::Wall,
@@ -54,13 +54,12 @@ fn only_post_ceiling_and_side_beam_boards_have_a_reverse() {
             wet: true,
         };
         assert!(l.change(&mut w, P, board.block().unwrap()));
-        let two = mount != Mount::Wall;
         let count = if mount.hanging() { 10 } else { 15 };
         let edit = |row, expected, ch| edit_columns(row, expected, ch, count);
         for (which, side) in [(&mut first, 1.), (&mut second, -1.), (&mut rival, -1.)] {
             l.act(&mut w, which, aim(side), false, Some(Command::Use));
             assert_eq!(which.station, Station::Sign(P));
-            assert_eq!(which.editing_back(), two && side < 0.);
+            assert_eq!(which.editing_back(), side < 0.);
         }
         l.act(&mut w, &mut first, aim(1.), false, Some(edit(1, '\0', 'F')));
         l.act(
@@ -77,11 +76,9 @@ fn only_post_ceiling_and_side_beam_boards_have_a_reverse() {
             false,
             Some(edit(1, '\0', 'C')),
         );
-        if two {
-            // Seeing the correct snapshot does not let a back editor
-            // redirect a packet through the front of the same sign.
-            l.act(&mut w, &mut second, aim(1.), false, Some(edit(1, 'B', 'D')));
-        }
+        // Seeing the correct snapshot does not let a back editor
+        // redirect a packet through the front of the same sign.
+        l.act(&mut w, &mut second, aim(1.), false, Some(edit(1, 'B', 'D')));
         let saved = reload(&l);
         for marks in [
             &l.furnishings,
@@ -90,11 +87,7 @@ fn only_post_ceiling_and_side_beam_boards_have_a_reverse() {
         ] {
             assert_eq!(marks.signs[&P][1], "F".repeat(count));
             let back = marks.signs.face(&P, true);
-            if two {
-                assert_eq!(back.unwrap()[1], "B".repeat(count));
-            } else {
-                assert!(back.is_none());
-            }
+            assert_eq!(back.unwrap()[1], "B".repeat(count));
         }
         let mut restored: Explorer =
             serde_json::from_slice(&serde_json::to_vec(&second).unwrap()).unwrap();
@@ -448,7 +441,7 @@ fn glow_and_ordinary_ink_alter_only_the_written_face_without_replacing_the_dye()
         Mount::Converging,
         Mount::Bracket,
     ] {
-        for free in [false, true] {
+        for (free, back) in [(false, false), (true, false), (false, true), (true, true)] {
             let (mut l, mut w, mut a) = (Life::default(), World::new(19), Explorer::default());
             if free {
                 a.mode = Mode::Creative;
@@ -460,12 +453,8 @@ fn glow_and_ordinary_ink_alter_only_the_written_face_without_replacing_the_dye()
                 wet: true,
             };
             assert!(l.change(&mut w, P, board.block().unwrap()));
-            let two = mount != Mount::Wall;
             let count = if mount.hanging() { 10 } else { 15 };
             for side in [1., -1.] {
-                if side < 0. && !two {
-                    continue;
-                }
                 a.pack.items.belt[0] = Some(Stack::one(602));
                 l.act(&mut w, &mut a, aim(side), false, Some(Command::Use));
                 assert_eq!(a.station, Station::Sign(P));
@@ -479,7 +468,7 @@ fn glow_and_ordinary_ink_alter_only_the_written_face_without_replacing_the_dye()
                 );
                 l.act(&mut w, &mut a, aim(side), false, Some(Command::Close));
             }
-            let side = if two { -1. } else { 1. };
+            let side = if back { -1. } else { 1. };
             let use_ink =
                 |life: &mut Life, world: &mut World, actor: &mut Explorer, stack: Stack| {
                     actor.pack.items.belt[0] = Some(stack);
@@ -491,25 +480,25 @@ fn glow_and_ordinary_ink_alter_only_the_written_face_without_replacing_the_dye()
                 Some(FieldAction::Ink { glow: true })
             );
             assert_eq!(a.pack.items.belt[0], free.then(|| Stack::one(602)));
-            assert_eq!(l.furnishings.signs.glowing(&P, false), !two);
-            assert_eq!(l.furnishings.signs.glowing(&P, true), two);
+            assert_eq!(l.furnishings.signs.glowing(&P, false), !back);
+            assert_eq!(l.furnishings.signs.glowing(&P, true), back);
             assert_eq!(use_ink(&mut l, &mut w, &mut a, Stack::one(602)), None);
             assert_eq!(a.pack.items.belt[0], Some(Stack::one(602)));
             l.act(&mut w, &mut a, aim(side), false, Some(Command::Close));
             use_ink(&mut l, &mut w, &mut a, stack(351, 14));
             l = reload(&l);
-            assert_eq!(l.furnishings.signs.dye(&P, two), 14);
-            assert!(l.furnishings.signs.glowing(&P, two));
-            assert!(l.furnishings.view(aim(side).feet).signs.glowing(&P, two));
-            assert!(!l.furnishings.view([118., 115., 4.]).signs.glowing(&P, two));
+            assert_eq!(l.furnishings.signs.dye(&P, back), 14);
+            assert!(l.furnishings.signs.glowing(&P, back));
+            assert!(l.furnishings.view(aim(side).feet).signs.glowing(&P, back));
+            assert!(!l.furnishings.view([118., 115., 4.]).signs.glowing(&P, back));
             assert_eq!(
                 use_ink(&mut l, &mut w, &mut a, Stack::one(601)),
                 Some(FieldAction::Ink { glow: false })
             );
             assert_eq!(a.pack.items.belt[0], free.then(|| Stack::one(601)));
             l = reload(&l);
-            assert_eq!(l.furnishings.signs.dye(&P, two), 14);
-            assert!(!l.furnishings.signs.glowing(&P, two));
+            assert_eq!(l.furnishings.signs.dye(&P, back), 14);
+            assert!(!l.furnishings.signs.glowing(&P, back));
             assert!(
                 serde_json::to_value(&l.furnishings.signs).unwrap()[0][1]
                     .get("glow")
@@ -520,7 +509,7 @@ fn glow_and_ordinary_ink_alter_only_the_written_face_without_replacing_the_dye()
                 Some(FieldAction::Ink { glow: true })
             );
             assert!(l.change(&mut w, P, Block::Air));
-            assert!(!l.furnishings.signs.glowing(&P, two));
+            assert!(!l.furnishings.signs.glowing(&P, back));
         }
     }
 }

@@ -12,6 +12,12 @@ const FACES: [Face; 6] = [
 ];
 
 impl Block {
+    /// All wool shapes dampen an event at its source. Only full wool
+    /// blocks screen a vibration passing between a source and a listener.
+    pub const fn dampens_vibrations(self) -> bool {
+        matches!(self.launch_id(), 35 | 147 | 148 | 171)
+    }
+
     pub(crate) const fn sculk_listener(self) -> bool {
         matches!(self.launch_id(), 4329 | 4331..=4333)
     }

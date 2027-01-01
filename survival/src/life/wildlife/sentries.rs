@@ -14,6 +14,9 @@ use std::collections::BTreeMap;
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(in crate::life) struct Sentries {
     pub(super) occupied: BTreeSet<Cell>,
+    /// A ship's frame and contents are independent of its living crew.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    visited_ships: BTreeSet<Cell>,
     /// Persistent structure residents share the original mansion save field.
     #[serde(
         rename = "mansion",
@@ -70,6 +73,7 @@ impl Sentries {
 
     pub(in crate::life) fn empty(&self) -> bool {
         self.occupied.is_empty()
+            && self.visited_ships.is_empty()
             && self.residents.is_empty()
             && self.patrol.is_none()
             && self.targets.is_empty()
@@ -138,9 +142,11 @@ impl Life {
             }
             let shell = Mob::unowned(Creature::Shulker, base(cell), false);
             let overlaps = |body, point| shell.pressure_body().overlaps(shell.at, body, point);
-            !players
-                .iter()
-                .any(|p| p.active && overlaps(PressureBody::Player, w.after_push(p.feet)))
+            let occupied = players.iter().filter(|p| p.active).any(|p| {
+                let body = p.pushed_body(w);
+                overlaps(body.pressure_body(), body.feet)
+            });
+            !occupied
                 && !self.fleet.views().any(|v| {
                     let body = if v.kind.boat() {
                         PressureBody::Boat
@@ -238,6 +244,12 @@ impl Life {
                 if site.kind != structures::Kind::EndCity || !sites.insert(site.origin) {
                     continue;
                 }
+                if let Some((p, normal)) = site.ship_frame()
+                    && active(base(p), players)
+                    && self.sentries.visited_ships.insert(p)
+                {
+                    self.furnish_ship(w, p, normal);
+                }
                 for p in site.sentries() {
                     if self.sentries.occupied.contains(&p) || !active(base(p), players) {
                         continue;
@@ -320,7 +332,7 @@ impl Life {
                 );
             };
             for p in players.iter().filter(|p| p.active && p.vulnerable) {
-                test(BodyHit::Player(p.owner), p.feet, 0.3, 1.8);
+                test(BodyHit::Player(p.owner), p.feet, 0.3, p.height);
             }
             let source = self
                 .sentries

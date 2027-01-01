@@ -594,3 +594,178 @@ fn a_moving_or_crushed_support_releases_only_its_own_boards() {
         }
     }
 }
+
+#[test]
+fn aligned_hanging_boards_share_parallel_loops_unless_the_builder_sneaks() {
+    let mut w = World::new(36);
+    for (mount, upper, look_turn, sneak, expected_mount, expected_turn) in [
+        (Mount::Parallel, 0, 1, false, Mount::Parallel, 0),
+        (Mount::Converging, 8, 15, false, Mount::Parallel, 0),
+        (Mount::Converging, 4, 13, false, Mount::Parallel, 12),
+        (Mount::Bracket, 4, 9, false, Mount::Parallel, 8),
+        (Mount::Bracket, 0, 5, false, Mount::Parallel, 4),
+        (Mount::Bracket, 0, 1, false, Mount::Converging, 1),
+        (Mount::Converging, 1, 1, false, Mount::Converging, 1),
+        (Mount::Parallel, 0, 5, false, Mount::Converging, 5),
+        (Mount::Parallel, 0, 9, true, Mount::Converging, 9),
+        (Mount::Bracket, 0, 13, true, Mount::Converging, 13),
+    ] {
+        let mut l = Life::default();
+        let mut a = Explorer::default();
+        let board = Board {
+            kind: 2,
+            mount,
+            rotation: upper,
+            wet: false,
+        };
+        set(&mut w, UP, board.block().unwrap());
+        set(&mut w, P, Block::Air);
+        let item = stack(600, 9);
+        a.pack.items.belt[0] = Some(item);
+        assert_eq!(
+            press(&mut l, &mut w, &mut a, look(UP, P, look_turn), sneak),
+            Some(P)
+        );
+        let lower = read(&mut w, P).sign().unwrap();
+        assert_eq!(
+            (lower.mount, lower.rotation, lower.kind),
+            (expected_mount, expected_turn, 9)
+        );
+        assert_eq!(a.station, Station::Sign(P));
+        assert_eq!(a.pack.items.belt[0], None);
+        assert_eq!(l.furnishings.attachments.get(&P), Some(&UP));
+        let mut restored = reload(&l);
+        assert!(restored.change(&mut w, UP, Block::Air));
+        assert_eq!(read(&mut w, P), Block::Air);
+        assert_eq!(drops(&restored), [item]);
+    }
+}
+
+#[test]
+fn hanging_sign_items_edit_the_writing_faces_and_extend_the_beam_only_at_its_ends() {
+    let mut w = World::new(36);
+    for rotation in [0, 4, 8, 12] {
+        let board = Board {
+            kind: 7,
+            mount: Mount::Bracket,
+            rotation,
+            wet: false,
+        };
+        let facing = board.facing_rotation();
+        let front = board.normal();
+        for end in [false, true] {
+            for reverse in [false, true] {
+                let mut l = Life::default();
+                let mut a = Explorer::default();
+                let sign = stack(600, 1);
+                a.pack.items.belt[0] = Some(sign);
+                let delta = if end {
+                    [front[2], 0., -front[0]]
+                } else {
+                    front
+                };
+                let side = if reverse { -1 } else { 1 };
+                let target = std::array::from_fn(|i| P[i] + side * delta[i] as i32);
+                set(&mut w, P, board.block().unwrap());
+                set(&mut w, target, Block::Air);
+                let aim = look(
+                    P,
+                    target,
+                    if !end && reverse {
+                        (facing + 8) % 16
+                    } else {
+                        facing
+                    },
+                );
+                let placed = press(&mut l, &mut w, &mut a, aim, false);
+                if end {
+                    assert_eq!(placed, Some(target));
+                    assert_eq!(a.station, Station::Sign(target));
+                    assert_eq!(read(&mut w, target).sign().unwrap().mount, Mount::Bracket);
+                    assert_eq!(a.pack.items.belt[0], None);
+                } else {
+                    assert_eq!(placed, None);
+                    assert_eq!(a.station, Station::Sign(P));
+                    assert_eq!(a.editing_back(), reverse);
+                    assert_eq!(read(&mut w, target), Block::Air);
+                    assert_eq!(a.pack.items.belt[0], Some(sign));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn an_exposed_wall_sign_back_uses_the_saved_support_and_the_same_ray_as_the_front() {
+    for rotation in [0, 4, 8, 12] {
+        let (mut w, mut l, anchor) = recovered_wall(rotation);
+        let mut player = Player::new(10);
+        let back = (rotation + 8) % 16;
+        let from = look(anchor, P, back);
+        player.relocate([from.feet[0], 114., from.feet[2]]);
+        player.pitch = 0.;
+        player.yaw = f32::from(back) * std::f32::consts::TAU / 16.;
+        let aim = |w: &mut World| Aim {
+            feet: player.feet,
+            direction: player.forward().to_array(),
+            slot: 0,
+            hit: placement::target(w, &player, None).map(|t| t.hit),
+            can_place: false,
+        };
+        // A solid backing occludes the ray. The upper half of a slab's
+        // cell is clear at eye height, so the same ray reaches the board.
+        assert_eq!(aim(&mut w).hit.unwrap().0, anchor);
+        assert!(l.change(&mut w, anchor, Block::OakSlab));
+        let exposed = aim(&mut w);
+        assert_eq!(exposed.hit.unwrap().0, P);
+        let mut editor = Explorer::default();
+        l.act_from(
+            &mut w,
+            &mut editor,
+            exposed,
+            false,
+            Some(Command::Use),
+            Some(&player),
+        );
+        assert_eq!(editor.station, Station::Sign(P));
+        assert!(editor.editing_back());
+        l.act_from(
+            &mut w,
+            &mut editor,
+            exposed,
+            false,
+            Some(Command::WriteSign(3, ['B'; 15])),
+            Some(&player),
+        );
+
+        // Covering the back during editing blocks a stale write. Keep
+        // both faces intact even when the newly covered face is hidden.
+        assert!(l.change(&mut w, anchor, Block::Stone));
+        let covered = aim(&mut w);
+        assert_eq!(covered.hit.unwrap().0, anchor);
+        l.act_from(
+            &mut w,
+            &mut editor,
+            covered,
+            false,
+            Some(Command::WriteSign(3, ['X'; 15])),
+            Some(&player),
+        );
+        let mut restored = reload(&l);
+        for chunk in w.loaded_positions().collect::<Vec<_>>() {
+            w.unload(chunk);
+        }
+        let view = restored.furnishings.view(player.feet);
+        let raw = w.edited_block(P).unwrap();
+        let board = view.board(P, raw).unwrap();
+        assert_eq!(board.rotation, rotation);
+        assert!(board.back_from(P, player.feet));
+        assert_eq!(view.signs[&P][3], "Old wall");
+        assert_eq!(view.signs.face(&P, true).unwrap()[3], "B".repeat(15));
+        assert!(w.loaded_block(P).is_none());
+        assert!(restored.change(&mut w, anchor, Block::Air));
+        assert_eq!(read(&mut w, P), Block::Air);
+        assert!(restored.furnishings.signs.face(&P, true).is_none());
+        assert_eq!(drops(&restored), [Stack::one(323)]);
+    }
+}

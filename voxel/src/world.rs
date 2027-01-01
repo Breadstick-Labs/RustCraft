@@ -36,14 +36,18 @@ pub struct World {
     // Only the remote graphical client fills this small overlay. Exact
     // terrain, light, replication, meshing and checkpoints never include it.
     previews: Vec<([i32; 3], Block)>,
+    // Socket contents belong to the encounter save. Mirror their positions
+    // for collision and picking without editing generated terrain.
+    frame_eyes: BTreeSet<[i32; 3]>,
     pub(crate) seed: u64,
     pub(crate) generator: crate::Generator,
     pub(crate) edits: Arc<Edits>,
     pub(crate) wither_roses: usize,
     pub(crate) channels: crate::spawners::Channels,
     pub(crate) spawners: crate::spawners::Index,
-    // Original banner mounts only. Rebuilt on column install, never saved.
+    // Original designs only. Rebuilt on column install, never saved.
     site_banners: BTreeSet<[i32; 3]>,
+    site_pots: BTreeSet<[i32; 3]>,
     // One notification per resident column, even on a client without a
     // simulation. The host consumes these in bounded batches.
     fresh: BTreeSet<ChunkPos>,
@@ -54,8 +58,8 @@ pub struct World {
     light_cache: HashMap<ChunkPos, CachedLight>,
     // Player coordinates belong to the caller. Only keep this step's
     // displacement until all local players have taken their turn.
-    pub(crate) pushes: Vec<([f32; 3], [f32; 3])>,
-    pub(crate) launches: Vec<([f32; 3], [f32; 3])>,
+    pub(crate) pushes: Vec<(crate::player::PlayerBody, [f32; 3])>,
+    pub(crate) launches: Vec<([f32; 3], crate::machines::PressureBody, [f32; 3])>,
 }
 
 impl World {
@@ -65,6 +69,7 @@ impl World {
     pub fn with_generator(seed: u64, generator: crate::Generator) -> Self {
         Self {
             previews: Vec::new(),
+            frame_eyes: BTreeSet::new(),
             seed,
             generator,
             edits: Arc::default(),
@@ -72,6 +77,7 @@ impl World {
             channels: Default::default(),
             spawners: Default::default(),
             site_banners: BTreeSet::new(),
+            site_pots: BTreeSet::new(),
             fresh: BTreeSet::new(),
             columns: HashMap::new(),
             prepared: HashMap::new(),
@@ -176,6 +182,7 @@ impl World {
             }
             self.fresh.insert(pos);
             self.site_banners.extend(column.site_banners(pos));
+            self.site_pots.extend(column.site_pots(pos));
             // Index final cells only, after replaying any broken or retuned cage.
             for (key, block) in column.cages() {
                 if block.indexed_device() {
@@ -201,6 +208,9 @@ impl World {
             self.fresh.remove(&pos);
             for p in column.site_banners(pos) {
                 self.site_banners.remove(&p);
+            }
+            for p in column.site_pots(pos) {
+                self.site_pots.remove(&p);
             }
             for (key, block) in column.cages() {
                 if block.indexed_device()
@@ -336,18 +346,40 @@ impl World {
     /// with the same pose, so resolve the design against live cells.
     pub fn site_banners_near(
         &self,
-        [x, y, z]: [i32; 3],
+        center: [i32; 3],
         radius: u8,
     ) -> impl Iterator<Item = ([i32; 3], BannerDesign)> + '_ {
+        Self::site_cells(&self.site_banners, center, radius)
+            .filter_map(|p| self.original_design(p).map(|design| (p, design)))
+    }
+
+    /// Live, unmodified trial pots. The host can show their designs before
+    /// opening a container without generating terrain or revealing loot.
+    pub fn site_pots_near(
+        &self,
+        center: [i32; 3],
+        radius: u8,
+    ) -> impl Iterator<Item = [i32; 3]> + '_ {
+        Self::site_cells(&self.site_pots, center, radius).filter(|&p| {
+            self.edited_block(p).is_none()
+                && self.loaded_block(p).is_some_and(|b| b.launch_id() == 4328)
+        })
+    }
+
+    fn site_cells(
+        sites: &BTreeSet<[i32; 3]>,
+        [x, y, z]: [i32; 3],
+        radius: u8,
+    ) -> impl Iterator<Item = [i32; 3]> + '_ {
         let r = i32::from(radius);
         let lo = [x.saturating_sub(r), i32::MIN, i32::MIN];
         let hi = [x.saturating_add(r), i32::MAX, i32::MAX];
-        self.site_banners
+        sites
             .range(lo..=hi)
             .filter(move |p| {
                 p[1].abs_diff(y) <= u32::from(radius) && p[2].abs_diff(z) <= u32::from(radius)
             })
-            .filter_map(|&p| self.original_design(p).map(|design| (p, design)))
+            .copied()
     }
 
     /// An explicit Chest override is a replacement even if the generated
@@ -412,10 +444,26 @@ impl World {
         self.apply_edits(pos, &[(index, block)])
     }
 
+    /// Restore the encounter's socket contents, or the visible subset on
+    /// a remote client. A stale entry cannot change a non-frame shape.
+    pub fn set_frame_eyes(&mut self, cells: impl IntoIterator<Item = [i32; 3]>) {
+        self.frame_eyes.clear();
+        self.frame_eyes.extend(cells);
+    }
+
+    pub fn insert_frame_eye(&mut self, cell: [i32; 3]) {
+        self.frame_eyes.insert(cell);
+    }
+
+    pub(crate) fn filled_frame(&self, cell: [i32; 3], block: Block) -> bool {
+        block.launch_id() == 120 && self.frame_eyes.contains(&cell)
+    }
+
     pub fn set(&mut self, x: i32, y: i32, z: i32, block: Block) -> bool {
         if !self.contains_y(y) {
             return false;
         }
+        let cell = [x, y, z];
         let pos = ChunkPos::at(x, z);
         self.column(pos);
         let (x, z) = (local(x), local(z));
@@ -424,6 +472,9 @@ impl World {
         let old = column.get_signed(x, y, z);
         if !column.set_signed(x, y, z, block) {
             return false;
+        }
+        if old.launch_id() == 120 {
+            self.frame_eyes.remove(&cell);
         }
         if !self.light_cache.is_empty() {
             if crate::lighting::changes_occlusion(old, block) {

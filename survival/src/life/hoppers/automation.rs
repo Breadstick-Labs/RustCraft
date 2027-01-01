@@ -14,13 +14,15 @@ impl Life {
         let mut products = Vec::new();
         let mut selected = None;
         if crafter {
-            if let Some(result) = crafter_result(&slots) {
+            if let Some(result) =
+                crafter_result(&slots).or_else(|| self.enlarge_in_crafter(w, &slots))
+            {
                 products.push(result);
                 products.extend(
                     slots
                         .into_iter()
                         .flatten()
-                        .filter_map(crate::crafting::container_item),
+                        .filter_map(|item| crate::crafting::container_item(item, result)),
                 );
             }
         } else {

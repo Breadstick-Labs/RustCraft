@@ -345,7 +345,7 @@ impl Life {
             };
             for p in players
                 .iter()
-                .filter(|p| p.active && p.vulnerable && hit(p.feet, 0.3, 1.8))
+                .filter(|p| p.active && p.vulnerable && hit(p.feet, 0.3, p.height))
             {
                 let contact = self.waves.contacts.entry(p.owner).or_default();
                 contact.time = self.time;

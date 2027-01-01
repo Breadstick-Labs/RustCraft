@@ -51,9 +51,12 @@ fn every_registered_state_persists_and_has_a_consistent_pick_result() {
             Some(Command::PickBlock),
         );
         let picked = actor.pack.items.belt[0];
-        if matches!(
+        if block.is_piston_head() {
+            // No extension is registered in this world to supply a sticky base.
+            assert_eq!(picked, Some(Stack::one(33)), "{block:?}");
+        } else if matches!(
             block.launch_id(),
-            0 | 8..=11 | 34 | 36 | 51 | 90 | 119 | 4229 | 4233 | 4382 | 4386 | 4389..=4400
+            0 | 8..=11 | 36 | 51 | 90 | 119 | 4229 | 4233 | 4382 | 4386 | 4389..=4400
         ) {
             assert!(picked.is_none(), "{block:?}");
         } else {

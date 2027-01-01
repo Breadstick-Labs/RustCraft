@@ -54,9 +54,10 @@ impl Life {
             let horizontal = (u64::from(x as u32) << 32) | u64::from(z as u32);
             let seed =
                 mix(w.seed() ^ 0x0062_6173_7469_6f6e ^ mix(horizontal) ^ u64::from(y as u32));
-            let Some((kind, hand)) = guard(pool, mix(seed ^ 0x9e37))
-                .filter(|_| self.rules.difficulty != Difficulty::Peaceful)
-            else {
+            // Peaceful spends a brute's post but still admits an ordinary piglin.
+            let Some((kind, hand)) = guard(pool, mix(seed ^ 0x9e37)).filter(|(kind, _)| {
+                self.rules.difficulty != Difficulty::Peaceful || kind.allowed_in_peaceful()
+            }) else {
                 self.sentries.occupied.insert(marker);
                 continue;
             };

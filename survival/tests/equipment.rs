@@ -24,6 +24,10 @@ fn stations_spend_levels_and_preserve_bottles_and_armor() {
     };
     world.set(p[0], p[1], p[2], Block::EnchantingTable);
     actor.pack.items.belt[0] = Some(Stack::one(278));
+    actor.pack.items.bag[0] = Some(Stack {
+        count: 2,
+        ..Stack::one(775)
+    });
     actor.gear.gain(2000);
     cmd(&mut life, &mut world, &mut actor, Command::Use);
     cmd(

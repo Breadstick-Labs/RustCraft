@@ -2,17 +2,21 @@
 mod animals;
 mod bestiary;
 mod creatures;
+pub(crate) mod display;
 mod fish;
 mod folk;
 mod horse;
 pub(crate) mod look;
+mod ominous;
 pub(crate) mod paint;
 pub(crate) mod projectiles;
 mod reef;
 pub(crate) mod rider;
 pub(crate) mod rig;
 mod shulker;
+mod spyglass;
 mod wild;
+mod wings;
 mod worn;
 
 pub use creatures::CreatureModel;
@@ -83,7 +87,11 @@ pub fn append_peer(vertices: &mut Vec<Vertex>, p: &Peer, layer: u32, stride: f32
         }
         return;
     }
-    append_standing(vertices, p, layer, stride, p.yaw);
+    if p.gesture.sitting {
+        rider::sit(vertices, p, layer);
+    } else {
+        append_standing(vertices, p, layer, stride, p.yaw);
+    }
 }
 
 pub(crate) fn append_standing(
@@ -93,8 +101,12 @@ pub(crate) fn append_standing(
     stride: f32,
     body_yaw: f32,
 ) {
-    append_explorer(vertices, p, layer, stride, body_yaw, false, None);
+    append_explorer(vertices, p, layer, stride, body_yaw, None, None);
 }
+
+// The face, headgear and raised spyglass share the gaze transform, including
+// during interpolation between network snapshots and changes of rail grade.
+type GazeParts = [std::ops::Range<usize>; 3];
 
 // Reuse the same skin, active arms, gestures and equipment while riding.
 // The seated rig supplies the folded legs and each hand left on the reins.
@@ -104,27 +116,58 @@ pub(crate) fn append_explorer(
     layer: u32,
     stride: f32,
     body_yaw: f32,
-    seated: bool,
+    seat_lean: Option<glam::Quat>,
     walk_tick: Option<u64>,
-) -> ([std::ops::Range<usize>; 2], usize) {
+) -> (GazeParts, usize) {
     let head_start = vertices.len();
-    let head = glam::Quat::from_rotation_y(-p.yaw);
+    let seated = seat_lean.is_some();
+    let gliding = p.armor[1] == 842 && p.gesture.gliding && !seated;
+    let prone = gliding || p.gesture.crawling && !seated;
+    let stride = if gliding { 0. } else { stride };
+    let yaw = glam::Quat::from_rotation_y(-p.yaw);
     let body = glam::Quat::from_rotation_y(-body_yaw);
     let scale = 1.8 / 32.;
-    let crouch = if p.sneak { 2. } else { 0. };
+    let crouch = if p.sneak && !prone { 2. } else { 0. };
     let (hand, left) = crate::held::arm_angles(p, stride);
-    let neck = Vec3::Y * (24. - crouch);
-    let nod = glam::Quat::from_rotation_x(p.pitch);
+    let pitch = if gliding {
+        p.pitch.clamp(-1.54, 1.54)
+    } else {
+        0.
+    };
+    let tilt = prone.then(|| body * glam::Quat::from_rotation_x(pitch - 1.4) * body.inverse());
+    // The low rig is tilted around the torso after posing. Undo that tilt
+    // for the scoped sight line, even when the shoulders lag behind a turn.
+    let aim = yaw * glam::Quat::from_rotation_x(p.pitch);
+    let sight = tilt.map_or(aim, |rotation| rotation.inverse() * aim);
+    // Rotate around the resting head center. Pivoting at the neck while
+    // looking up from a crawl would fold the head into the torso.
+    let rest = if prone {
+        yaw * glam::Quat::from_rotation_x(1.28)
+    } else {
+        aim
+    };
+    let center = Vec3::Y * 24. + rest * (Vec3::Y * 4.);
+    let glass = spyglass::Raised::new(p, body, sight, center, seat_lean);
+    let head = if glass.is_some() { sight } else { rest };
+    let head_point =
+        |local: Vec3| Vec3::from(p.feet) + (center - Vec3::Y * crouch + head * local) * scale;
+    let joint_and_bend = |x: f32, pivot: f32, angle: f32| {
+        if pivot == 23.
+            && let Some(scope) = glass.filter(|g| g.left == (x < 0.))
+        {
+            (scope.shoulder, scope.arm)
+        } else {
+            (Vec3::Y * pivot, glam::Quat::from_rotation_x(angle))
+        }
+    };
     if let Some(block) = rustcraft_voxel::Block::from_launch_id(p.armor[0]).filter(|b| b.is_head())
     {
         crate::terrain::heads::portable(vertices, block, walk_tick, |v| {
             let local = (v - Vec3::new(8., 0., 8.)) * Vec3::new(-1.15, 1.15, -1.15);
-            Vec3::from(p.feet) + head * (neck + nod * local) * scale
+            head_point(local - Vec3::Y * 4.)
         });
     } else {
-        skin_box(vertices, layer, [8., 8., 8.], [0, 0], [32, 0], |v| {
-            Vec3::from(p.feet) + head * (neck + nod * (v + Vec3::Y * 4.)) * scale
-        });
+        skin_box(vertices, layer, [8., 8., 8.], [0, 0], [32, 0], head_point);
     }
     let face = head_start..vertices.len();
     for (center, size, origin, outer, pivot, angle) in [
@@ -137,13 +180,12 @@ pub(crate) fn append_explorer(
         if seated && (pivot == 12. || pivot == 23. && rider::free_hand(p, center[0])) {
             continue;
         }
-        let joint = Vec3::Y * pivot;
+        let (joint, bend) = joint_and_bend(center[0], pivot, angle);
         let offset = if pivot > 12. {
             -Vec3::Y * crouch
         } else {
             Vec3::ZERO
         };
-        let bend = glam::Quat::from_rotation_x(angle);
         if pivot == 23.
             && p.gesture.meal_tick.is_some()
             && (center[0] < 0.) == p.offhand.is_some_and(|s| s.active)
@@ -191,103 +233,76 @@ pub(crate) fn append_explorer(
             None,
         );
         for v in &mut vertices[start..] {
-            let local = Vec3::from(v.pos) * (10. / 0.28) + Vec3::Y * 4.;
-            v.pos = (Vec3::from(p.feet) + head * (neck + nod * local) * scale).to_array();
+            v.pos = head_point(Vec3::from(v.pos) * (10. / 0.28)).to_array();
         }
     }
     let mut hat_end = vertices.len();
-    use worn::Finish::*;
-    let mut plate = |slot: usize,
-                     center: [f32; 3],
-                     half: [f32; 3],
-                     pivot: f32,
-                     angle: f32,
-                     finish: worn::Finish| {
-        if seated && (slot >= 2 || slot == 1 && pivot == 23. && rider::free_hand(p, center[0])) {
-            return;
-        }
-        let start = vertices.len();
-        worn::plate(vertices, p.armor[slot], center, half, finish);
-        if start == vertices.len() {
-            return;
-        }
-        if slot == 0 {
-            hat_end = vertices.len();
-        }
-        let rotation = if slot == 0 { head } else { body };
-        let joint = Vec3::Y * pivot;
-        let bend = glam::Quat::from_rotation_x(angle);
-        let offset = if pivot > 12. {
-            -Vec3::Y * crouch
-        } else {
-            Vec3::ZERO
+    let plate =
+        |slot: usize, center: [f32; 3], half: [f32; 3], pivot: f32, finish: worn::Finish| {
+            let angle = match pivot {
+                12. => -center[0].signum() * stride,
+                23. if center[0] > 0. => hand,
+                23. => left,
+                _ => 0.,
+            };
+            if seated && (slot >= 2 || slot == 1 && pivot == 23. && rider::free_hand(p, center[0]))
+            {
+                return;
+            }
+            let start = vertices.len();
+            worn::plate(vertices, p.armor[slot], center, half, finish);
+            if start == vertices.len() {
+                return;
+            }
+            if slot == 0 {
+                hat_end = vertices.len();
+                for v in &mut vertices[start..] {
+                    v.pos = head_point(Vec3::from(v.pos) - Vec3::Y * (pivot + 4.)).to_array();
+                }
+                return;
+            }
+            let (joint, bend) = joint_and_bend(center[0], pivot, angle);
+            let offset = if pivot > 12. {
+                -Vec3::Y * crouch
+            } else {
+                Vec3::ZERO
+            };
+            for v in &mut vertices[start..] {
+                let pos = offset + joint + bend * (Vec3::from(v.pos) - joint);
+                v.pos = (Vec3::from(p.feet) + body * pos * scale).to_array();
+            }
         };
-        for v in &mut vertices[start..] {
-            let pos = offset + joint + bend * (Vec3::from(v.pos) - joint);
-            v.pos = (Vec3::from(p.feet) + rotation * pos * scale).to_array();
-        }
-    };
-    plate(0, [0., 31.6, 0.], [4.8, 1.25, 4.8], 24., p.pitch, Cap);
-    plate(
-        0,
-        [0., 30.6, -4.85],
-        [4.84, 0.32, 0.14],
-        24.,
-        p.pitch,
-        Solid(0.63),
-    );
-    plate(0, [0., 27.5, 4.5], [4.7, 3., 0.35], 24., p.pitch, Cap);
-    // Keep all headgear contiguous for seated gaze interpolation.
-    for side in [-1., 1.] {
-        plate(
-            0,
-            [4.45 * side, 27.5, 0.],
-            [0.38, 2.9, 4.6],
-            24.,
-            p.pitch,
-            Cap,
-        );
+    worn::outline(plate);
+    if p.armor[1] == 842 {
+        wings::draw(vertices, gliding, |local| {
+            Vec3::from(p.feet) + body * (local - Vec3::Y * crouch) * scale
+        });
     }
-    plate(1, [0., 18.8, 0.], [4.4, 5.55, 2.5], 18., 0., Torso);
-    plate(1, [0., 14.3, 0.], [4.48, 0.85, 2.55], 18., 0., Solid(0.53));
-    plate(1, [0., 14.3, -2.65], [1.12, 0.9, 0.15], 18., 0., Clasp);
-    plate(1, [0., 23.2, -2.59], [2.6, 1.2, 0.15], 18., 0., Solid(0.73));
-    for side in [-1., 1.] {
-        let arm = if side > 0. { hand } else { left };
-        let leg = -side * stride;
-        plate(1, [6. * side, 22., 0.], [2.52, 2.4, 2.55], 23., arm, Sleeve);
-        plate(
-            1,
-            [6. * side, 20., 0.],
-            [2.58, 0.55, 2.63],
-            23.,
-            arm,
-            Solid(0.67),
-        );
-        plate(2, [2. * side, 8.1, 0.], [2.27, 4.2, 2.35], 12., leg, Leg);
-        plate(
-            2,
-            [2. * side, 6., -2.38],
-            [1.65, 1.34, 0.23],
-            12.,
-            leg,
-            Solid(1.13),
-        );
-        plate(3, [2. * side, 2., -0.3], [2.39, 2., 2.76], 12., leg, Boot);
-        plate(
-            3,
-            [2. * side, 0.47, -0.3],
-            [2.43, 0.47, 2.81],
-            12.,
-            leg,
-            Solid(0.52),
-        );
+    let mut eyepiece = 0..0;
+    if let Some(scope) = glass.filter(|g| !g.left) {
+        eyepiece = scope.draw(vertices, p, body, crouch);
+    } else {
+        crate::held::attach(vertices, p, body, hand, crouch);
     }
-    crate::held::attach(vertices, p, body, hand, crouch);
     // The portrait depth-sorts both hands together but uses separate block atlases.
     let left_start = vertices.len();
-    crate::held::attach_left(vertices, p, body, left, crouch);
-    ([face, hat_start..hat_end], left_start)
+    if let Some(scope) = glass.filter(|g| g.left) {
+        eyepiece = scope.draw(vertices, p, body, crouch);
+    } else {
+        crate::held::attach_left(vertices, p, body, left, crouch);
+    }
+    if let Some(tilt) = tilt {
+        let waist = Vec3::from(p.feet) + Vec3::Y * (16. * scale);
+        // A level glide or crawl puts the waist at the center of the low hull.
+        // Raise the pivot for a steep dive so the head clears the ground.
+        let drop =
+            (16. * scale - rustcraft_voxel::player::PRONE_HEIGHT * 0.5) * (1. - pitch.sin().abs());
+        let pivot = waist - Vec3::Y * drop;
+        for vertex in &mut vertices[head_start..] {
+            vertex.pos = (pivot + tilt * (Vec3::from(vertex.pos) - waist)).to_array();
+        }
+    }
+    ([face, hat_start..hat_end, eyepiece], left_start)
 }
 
 pub(crate) fn skin_box(
@@ -520,6 +535,32 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
     // the same atlas as the hotbar, with the same cutouts and variant colors.
     let [u, v] = crate::item_art::sprite_origin(s).map(|n| n as f32);
     let right = Vec3::new(yaw.cos(), 0., yaw.sin()) * 0.41;
+    if let Some(image) = crate::item_art::painted_item(s) {
+        crate::item_art::painted_runs(&image, |left, right_edge, y, rgb| {
+            let color = rgb.map(|c| f32::from(c) / 255.);
+            let (l, r) = (left as f32 / 16., right_edge as f32 / 16.);
+            let (top, bottom) = (1. - y as f32 / 16., 1. - (y + 1) as f32 / 16.);
+            for side in [1., -1.] {
+                for (a, b) in [
+                    (l, bottom),
+                    (r, bottom),
+                    (r, top),
+                    (l, bottom),
+                    (r, top),
+                    (l, top),
+                ] {
+                    let pos =
+                        Vec3::from(at) + right * (a - 0.5) * side + Vec3::Y * (b - 0.5) * 0.41;
+                    out.push(Vertex {
+                        pos: pos.to_array(),
+                        color,
+                        tile: u32::MAX,
+                    });
+                }
+            }
+        });
+        return;
+    }
     let tile = block.map_or(480, |b| {
         // A tall plant's lower block contains only the stem. Use the same
         // whole plant portrait in a hand, a dropped stack and a slot.
@@ -766,6 +807,9 @@ pub fn append_entity(vertices: &mut Vec<Vertex>, e: &rustcraft_survival::life::A
         | Body::Thrown { .. }
         | Body::ShulkerBullet { .. } => projectiles::draw(vertices, e),
         Body::Vehicle(kind, yaw) => crate::machine_art::vehicle(vertices, e.at, yaw, kind),
+        Body::OminousItem { load, age, delay } => {
+            ominous::preview(vertices, e.at, load, age, delay)
+        }
         Body::FallingBlock { .. } | Body::PrimedTnt(_) => {
             let (id, flash) = match e.body {
                 Body::FallingBlock { id, .. } => (id, false),

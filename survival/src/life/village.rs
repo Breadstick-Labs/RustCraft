@@ -10,10 +10,13 @@ pub(crate) const BONE_MEAL: Stack = Stack {
     meta: 15,
     count: 1,
 };
+mod copies;
+
 const MAX_PAGES: usize = 100;
 const MAX_READINGS: usize = 16;
 
-pub(super) fn ring(notes: &mut Vec<Note>, tick: u64, at: Cell) {
+pub(super) fn ring(bells: &mut wildlife::Bells, notes: &mut Vec<Note>, tick: u64, at: Cell) {
+    bells.strike(at, tick);
     notes.push(Note {
         tick,
         at,
@@ -23,6 +26,7 @@ pub(super) fn ring(notes: &mut Vec<Note>, tick: u64, at: Cell) {
 }
 
 pub(super) fn projectile(
+    bells: &mut wildlife::Bells,
     notes: &mut Vec<Note>,
     tick: u64,
     w: &mut World,
@@ -40,7 +44,7 @@ pub(super) fn projectile(
     }
     let face = if x > z { [1, 0, 0] } else { [0, 0, 1] };
     if b.bell_strike(face, hit[1] - p[1] as f32) {
-        ring(notes, tick, p);
+        ring(bells, notes, tick, p);
     }
 }
 
@@ -106,7 +110,6 @@ fn chance(s: Stack) -> Option<u64> {
             | crate::orchard::BEETROOT
             | crate::orchard::COCOA_BEANS
             | crate::orchard::POTATO
-            | 4173
             | 4189..=4191
             | 4194
             | 4196
@@ -119,7 +122,7 @@ fn chance(s: Stack) -> Option<u64> {
         | (158, 0..=3)
         // Golden dandelions (variant 4) cannot be composted.
         | (250, 0..=3 | 5..=12) => 65,
-        (99 | 100 | 192 | 297 | 357 | crate::orchard::BAKED_POTATO | 4099 | 4369 | 4370, 0) | (157, 2 | 3) => 85,
+        (99 | 100 | 192 | 297 | 357 | crate::orchard::BAKED_POTATO | 4099 | 4173 | 4369 | 4370, 0) | (157, 2 | 3) => 85,
         (354 | crate::orchard::PUMPKIN_PIE, 0) => 100,
         _ => return None,
     })
@@ -129,12 +132,17 @@ fn chance(s: Stack) -> Option<u64> {
 pub struct BookView {
     pub held: Option<Manuscript>,
     pub visible: Vec<Reading>,
+    /// Book copies or a map to enlarge in the owner's active grid.
+    #[serde(default)]
+    pub paper_result: Option<Stack>,
     #[serde(default)]
     pub tags: Vec<(u64, String)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Manuscript {
+    #[serde(default)]
+    pub signature: Option<Signature>,
     pub ticket: u64,
     pub revision: u32,
     pub editable: bool,
@@ -143,11 +151,46 @@ pub struct Manuscript {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reading {
+    #[serde(default)]
+    pub signature: Option<Signature>,
     pub at: Cell,
     pub ticket: u64,
     pub page: u8,
     pub pages: u8,
     pub text: String,
+}
+
+/// Public title page. The private author id used to protect drafts never
+/// leaves the host, even when the reader has the whole volume.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Signature {
+    pub title: String,
+    pub author: String,
+    pub generation: u8,
+}
+
+impl Signature {
+    fn valid(&self) -> bool {
+        !self.title.is_empty()
+            && self.title.trim() == self.title
+            && self.title.encode_utf16().count() <= 15
+            && valid_line(&self.title)
+            && !self.author.trim().is_empty()
+            && valid_line(&self.author)
+            && self.generation <= 2
+    }
+}
+
+impl Explorer {
+    /// Session name, supplied by the host when this player joins.
+    pub fn set_book_author(&mut self, name: &str) {
+        self.byline = name
+            .trim()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(32)
+            .collect();
+    }
 }
 
 fn valid_line(line: &str) -> bool {
@@ -171,7 +214,15 @@ impl BookView {
         Some(&self.tags[index].1)
     }
     pub fn valid(&self) -> bool {
-        self.tags.len() <= 38
+        self.paper_result.is_none_or(|s| {
+            s.valid() && match s.id {
+                845 => s.meta == 0 && s.count <= 8,
+                358 => s.meta != 0 && s.count == 1,
+                _ => false,
+            }
+        })
+            // Belt, bag, cursor, offhand and the first workshop input.
+            && self.tags.len() <= 39
             && self.tags.windows(2).all(|p| p[0].0 < p[1].0)
             && self
                 .tags
@@ -185,12 +236,16 @@ impl BookView {
                     && r.page < r.pages
                     && usize::from(r.pages) <= MAX_PAGES
                     && valid_line(&r.text)
+                    && r.signature.as_ref().is_none_or(Signature::valid)
                     && !self.visible[..i]
                         .iter()
                         .any(|other| other.at == r.at || other.ticket == r.ticket)
             })
             && self.held.as_ref().is_none_or(|h| {
                 book(h.ticket).valid()
+                    && h.signature
+                        .as_ref()
+                        .is_none_or(|v| !h.editable && h.ticket != 0 && v.valid())
                     && h.pages.len() <= MAX_PAGES
                     && (h.ticket == 0) == h.pages.is_empty()
                     && (h.revision == 0) == h.pages.is_empty()
@@ -201,6 +256,8 @@ impl BookView {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Volume {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    signature: Option<Signature>,
     author: u64,
     revision: u32,
     pages: Vec<String>,
@@ -211,7 +268,18 @@ struct Stand {
     // A new placement gets a new ticket, even when the same book returns.
     ticket: u64,
     book: u64,
+    #[serde(default)]
+    signed: bool,
     page: u8,
+}
+
+impl Stand {
+    fn stack(self) -> Stack {
+        Stack {
+            id: if self.signed { 845 } else { 386 },
+            ..book(self.book)
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -244,6 +312,14 @@ fn valid_tag(meta: u64, text: &str) -> bool {
 }
 
 impl Library {
+    pub(super) fn assign_solo_author(&mut self, owner: u64) {
+        for volume in self.books.values_mut() {
+            if volume.author == 0 && volume.signature.is_none() {
+                volume.author = owner;
+            }
+        }
+    }
+
     pub(super) fn tag_name(&self, s: Stack) -> Option<&str> {
         if s.id != 421 || !s.valid() {
             return None;
@@ -348,14 +424,17 @@ impl Library {
         }
     }
     pub(super) fn available(&self, s: Stack) -> bool {
-        s.id == 386
+        matches!(s.id, 386 | 845)
             && s.valid()
             && (s.meta == 0
-                || (self.books.contains_key(&s.meta)
+                || (self
+                    .books
+                    .get(&s.meta)
+                    .is_some_and(|v| v.signature.is_some() == (s.id == 845))
                     && !self.stands.values().any(|v| v.book == s.meta)))
     }
     pub(super) fn discard(&mut self, s: Stack) {
-        if s.id == 386 {
+        if matches!(s.id, 386 | 845) {
             self.books.remove(&s.meta);
         } else if s.id == 421 {
             self.tags.remove(&s.meta);
@@ -368,7 +447,7 @@ impl Library {
             return Vec::new();
         }
         items
-            .filter(|s| s.id == 386)
+            .filter(|s| matches!(s.id, 386 | 845))
             .filter_map(|s| self.books.remove(&s.meta).map(|v| (s.meta, v)))
             .collect()
     }
@@ -386,13 +465,15 @@ impl Library {
             && self.pond.iter().all(|(&ticket, p)| {
                 let bucket = p.bucket;
                 (bucket.meta >> 48 == 0 && bucket.pond_component().is_some()
-                    || bucket.meta != 0 && crate::fish::Fish::release(bucket, 0).is_some())
+                    || bucket.meta != 0 && crate::fish::Fish::release(bucket, 0).is_some()
+                    || !bucket.is_named_pond() && bucket.sulfur_cube().is_some())
                     && (4..POND_TICKET_LIMIT).contains(&ticket)
                     && PayloadId::read(ticket).is_some()
             })
             && self.books.iter().all(|(&id, v)| {
                 id != 0
                     && book(id).valid()
+                    && v.signature.as_ref().is_none_or(Signature::valid)
                     && v.revision > 0
                     && (1..=MAX_PAGES).contains(&v.pages.len())
                     && v.pages.iter().all(|s| valid_line(s))
@@ -403,6 +484,11 @@ impl Library {
                         ticket.serial() <= self.issued && ticket.origin() == dim
                     })
                     && !self.books.contains_key(&s.ticket)
+                    && (s.book == 0
+                        || self
+                            .books
+                            .get(&s.book)
+                            .is_some_and(|v| v.signature.is_some() == s.signed))
                     && self
                         .pages(s)
                         .is_some_and(|pages| usize::from(s.page) < pages.len().max(1))
@@ -413,8 +499,16 @@ impl Library {
     }
     fn parcels(&self) -> impl Iterator<Item = (u64, Stack)> + '_ {
         self.books
-            .keys()
-            .map(|&id| (id, book(id)))
+            .iter()
+            .map(|(&id, v)| {
+                (
+                    id,
+                    Stack {
+                        id: if v.signature.is_some() { 845 } else { 386 },
+                        ..book(id)
+                    },
+                )
+            })
             .chain(self.tags.keys().map(|&id| {
                 (
                     id,
@@ -431,7 +525,27 @@ impl Library {
             )
     }
     pub(super) fn stored(&self) -> impl Iterator<Item = Stack> + '_ {
-        self.stands.values().map(|s| book(s.book))
+        self.stands.values().map(|s| s.stack())
+    }
+}
+
+impl Explorer {
+    /// The editor and host resolve the same physical hand. Preserve every
+    /// existing hotbar address. An offhand manuscript is readable with an
+    /// empty main hand and carries the selected slot plus the left-hand bit,
+    /// so changing hands or scrolling invalidates a pending page or signature.
+    pub fn book_hand(&self, selected: usize) -> (usize, Option<Stack>) {
+        let Some(&main) = self.pack.items.belt.get(selected) else {
+            return (selected, None);
+        };
+        if main.is_none()
+            && let Some(book) = self.gear.offhand
+            && matches!(book.id, 386 | 845)
+            && book.valid()
+        {
+            return (selected | usize::from(super::offhand::LEFT), Some(book));
+        }
+        (selected, main)
     }
 }
 
@@ -448,8 +562,8 @@ impl Life {
                 .chain(&a.pack.items.bag)
                 .flatten()
                 .copied()
-                .chain(a.gear.offhand)
                 .chain(a.pack.cursor)
+                .chain(a.gear.offhand)
                 .chain(a.pack.grid.slots[0])
             {
                 if let Some(text) = self.library.tag_name(s) {
@@ -464,22 +578,23 @@ impl Life {
     pub fn book_view(&self, a: &Explorer, player: &Player) -> BookView {
         let mut view = BookView {
             tags: self.tag_view(a),
+            paper_result: self.paper_result(a),
             ..Default::default()
         };
-        if let Some(&Some(s)) = a.pack.items.belt.get(player.slot)
-            && s.id == 386
-            && s.valid()
+        if let (_, Some(s)) = a.book_hand(player.slot)
+            && self.library.available(s)
         {
             if s.meta == 0 {
                 view.held = Some(Manuscript {
-                    editable: true,
+                    editable: s.id == 386,
                     ..Default::default()
                 });
             } else if let Some(v) = self.library.books.get(&s.meta) {
                 view.held = Some(Manuscript {
                     ticket: s.meta,
                     revision: v.revision,
-                    editable: v.author == a.owner,
+                    editable: v.signature.is_none() && v.author == a.owner,
+                    signature: v.signature.clone(),
                     pages: v.pages.clone(),
                 });
             }
@@ -504,6 +619,11 @@ impl Life {
         for (_, p, s) in nearby.into_iter().take(MAX_READINGS) {
             if let Some(pages) = self.library.pages(s) {
                 view.visible.push(Reading {
+                    signature: self
+                        .library
+                        .books
+                        .get(&s.book)
+                        .and_then(|v| v.signature.clone()),
                     at: p,
                     ticket: s.ticket,
                     page: s.page,
@@ -535,7 +655,7 @@ impl Life {
         if !matches!(block.lectern_state(), Some((_, true, _)))
             && let Some(s) = self.library.stands.remove(&p)
         {
-            self.drop_stack(center(p), book(s.book));
+            self.drop_stack(center(p), s.stack());
         }
     }
 
@@ -587,7 +707,7 @@ impl Life {
                 if !b.bell_strike(std::array::from_fn(|i| adjacent[i] - p[i]), height) {
                     return None;
                 }
-                ring(&mut self.notes, self.time, p);
+                ring(&mut self.bells, &mut self.notes, self.time, p);
             }
             4289 if b.compost_level() == Some(8) => {
                 if self.empty_composter(w, p) {
@@ -619,6 +739,7 @@ impl Life {
                         p,
                         Stand {
                             book: s.meta,
+                            signed: s.id == 845,
                             ticket,
                             page: 0,
                         },
@@ -628,7 +749,7 @@ impl Life {
                     if s.meta != 0 || a.mode != crate::progress::Mode::Creative {
                         consume(a.held_mut(aim.slot));
                     }
-                    a.journal.use_item(386);
+                    a.journal.use_item(s.id);
                     out.changed = Some(p);
                 }
             }
@@ -644,7 +765,75 @@ impl Life {
         aim: Aim,
         cmd: Command,
     ) -> Option<Cell> {
+        let (selected, _) = a.book_hand(aim.slot);
+        let hand = if selected == aim.slot {
+            a.pack.items.belt.get_mut(aim.slot)?
+        } else {
+            &mut a.gear.offhand
+        };
         let (p, expected) = match cmd {
+            Command::SignBook {
+                slot,
+                expected,
+                revision,
+                title,
+            } => {
+                let held = (*hand)?;
+                if usize::from(slot) != selected
+                    || held != book(expected)
+                    || !self.library.available(held)
+                {
+                    return None;
+                }
+                let n = title.iter().position(|&c| c == '\0').unwrap_or(title.len());
+                if title[n..].iter().any(|&c| c != '\0') {
+                    return None;
+                }
+                let signature = Signature {
+                    title: title[..n].iter().collect::<String>().trim().to_owned(),
+                    author: if a.byline.trim().is_empty() {
+                        "Explorer".into()
+                    } else {
+                        a.byline.clone()
+                    },
+                    generation: 0,
+                };
+                if !signature.valid() {
+                    return None;
+                }
+                // Finish a blank book in one request. For an existing volume,
+                // compare both identity and revision before changing its kind.
+                let id = if expected == 0 {
+                    if revision != 0 {
+                        return None;
+                    }
+                    let id = self.library.issue(w)?;
+                    self.library.books.insert(
+                        id,
+                        Volume {
+                            author: a.owner,
+                            revision: 1,
+                            pages: vec![String::new()],
+                            signature: Some(signature),
+                        },
+                    );
+                    id
+                } else {
+                    let v = self.library.books.get_mut(&expected)?;
+                    if v.author != a.owner || v.revision != revision || v.signature.is_some() {
+                        return None;
+                    }
+                    v.revision = v.revision.checked_add(1)?;
+                    v.signature = Some(signature);
+                    expected
+                };
+                *hand = Some(Stack {
+                    id: 845,
+                    ..book(id)
+                });
+                a.journal.use_item(386);
+                return None;
+            }
             Command::WriteBook {
                 slot,
                 expected,
@@ -652,8 +841,9 @@ impl Life {
                 page,
                 text,
             } => {
-                let held = a.held(aim.slot)?;
-                if aim.slot != usize::from(slot)
+                let held = (*hand)?;
+                if selected != usize::from(slot)
+                    || held.id != 386
                     || !self.library.available(held)
                     || held.meta != expected
                     || usize::from(page) >= MAX_PAGES
@@ -677,11 +867,12 @@ impl Life {
                         id,
                         Volume {
                             author: a.owner,
+                            signature: None,
                             revision: 1,
                             pages: vec![line],
                         },
                     );
-                    *a.held_mut(aim.slot) = Some(book(id));
+                    *hand = Some(book(id));
                 } else {
                     let v = self.library.books.get_mut(&expected)?;
                     let i = usize::from(page);
@@ -724,7 +915,7 @@ impl Life {
             }
             self.library.stands.remove(&p);
             self.machines.edit(w, p, [0.; 3], [0, -1, 0]);
-            if let Some(left) = a.pack.items.insert(book(s.book)) {
+            if let Some(left) = a.pack.items.insert(s.stack()) {
                 self.drop_stack(aim.feet, left);
             }
         }
@@ -738,7 +929,7 @@ fn valid_custody(
     expected: &BTreeMap<u64, (crate::travel::Dimension, Stack)>,
     held: &mut BTreeSet<u64>,
 ) -> bool {
-    if !s.is_named_pond() && !matches!(s.id, 386 | 421) {
+    if !s.is_named_pond() && !matches!(s.id, 386 | 421 | 845) {
         return true;
     }
     match s.components().map(|data| data.payload()) {

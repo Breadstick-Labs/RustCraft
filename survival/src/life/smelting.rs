@@ -15,7 +15,7 @@ pub(super) fn value(product: Stack, count: u8) -> u16 {
         (162 | 163, 4) | (167, 0 | 5 | 6) | (174, 2 | 7) => 2,
         (371 | 452 | 606, 0) => 2, // nuggets reclaimed from metal equipment
         (263, 1) | (19, 0) => 3,   // charcoal, dry sponge
-        (351, 4) => 4,             // lapis
+        (775, 0) | (351, 4) => 4,  // lapis, including finished pre-split output
         (336, 0) => 6,             // brick
         (
             172

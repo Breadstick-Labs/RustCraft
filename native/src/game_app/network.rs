@@ -13,7 +13,10 @@ use rustcraft_survival::{
     Furnace, Stack,
     life::{ActorView, Explorer, FieldAction, Life},
 };
-use rustcraft_voxel::{Block, ChunkPos, WIDTH, World, player::Player};
+use rustcraft_voxel::{
+    Block, ChunkPos, WIDTH, World,
+    player::{Player, PlayerBody},
+};
 use web_time::Instant;
 
 // The wire protocol accepts only -1, 0 and 1. Quantize by direction,
@@ -44,7 +47,7 @@ pub(super) struct RemoteView {
     motion: movement::Motion,
     mining: mining::Mining,
     pub(super) placements: placement::Placements,
-    peer_feet: Vec<[f32; 3]>,
+    peer_bodies: Vec<PlayerBody>,
     uploaded_peers: Vec<(u64, u64)>,
     through: u64,
     resolved: rustcraft_net::Resolution,
@@ -55,6 +58,7 @@ pub(super) struct RemoteView {
     pub furnace: Option<Furnace>,
     pub open_chests: Vec<rustcraft_survival::life::OpenChest>,
     pub campfires: rustcraft_survival::life::CampfireView,
+    pub devices: Vec<rustcraft_voxel::machines::DeviceEvent>,
     pub chest: Option<Vec<Option<Stack>>>,
     pub mining_cell: Option<[i32; 3]>,
     pub courting: Vec<u64>,
@@ -68,9 +72,13 @@ pub(super) struct RemoteView {
 }
 
 impl RemoteView {
-    pub(super) fn observe_feet(&mut self, peers: &[Peer]) {
-        self.peer_feet.clear();
-        self.peer_feet.extend(peers.iter().map(|p| p.feet));
+    pub(super) fn observe_bodies(&mut self, peers: &[Peer]) {
+        self.peer_bodies.clear();
+        self.peer_bodies.extend(
+            peers
+                .iter()
+                .map(|p| PlayerBody::at(p.feet, p.gesture.gliding || p.gesture.crawling)),
+        );
     }
 
     pub(super) fn cancel_local(&mut self, world: &mut World) {
@@ -146,11 +154,15 @@ fn observed_swings(
         {
             continue;
         }
-        let mut actor = viewer;
-        actor.feet = peer.feet;
+        // Only the peer's eye belongs to this ray. The viewer may still
+        // be crawling while the swinging player is already standing.
+        let mut actor = Player::from_pose(peer.feet, peer.yaw, peer.pitch, 0);
         actor.sneaking = peer.sneak;
-        actor.yaw = peer.yaw;
-        actor.pitch = peer.pitch;
+        if peer.gesture.crawling || peer.gesture.gliding {
+            let eye = peer.feet[1] + rustcraft_voxel::player::PRONE_EYE;
+            let offset = eye - actor.eye().y;
+            actor.feet[1] += offset;
+        }
         let [x, _, z] = actor.eye().floor().as_ivec3().to_array();
         // Five blocks of reach, plus one neighbor for connected shapes.
         if ![-6, 6].into_iter().all(|dx| {
@@ -377,6 +389,16 @@ impl input::FrameInput {
     }
 }
 
+// The owner can look, change slots or press Sneak between movement
+// samples. Keep those live controls with the sampled body and eye height.
+fn with_live_controls(mut sample: Player, live: Player) -> Player {
+    sample.yaw = live.yaw;
+    sample.pitch = live.pitch;
+    sample.slot = live.slot;
+    sample.sneaking = live.sneaking;
+    sample
+}
+
 impl Desktop {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn direct(&mut self, address: std::net::SocketAddr, probe: bool) {
@@ -391,32 +413,46 @@ impl Desktop {
         self.online.direct(address);
     }
 
+    pub(super) fn viewing_body(&self) -> Player {
+        if self.explorer.mount.is_some() {
+            return self.player;
+        }
+        let sample = if self.online.playing {
+            self.remote.motion.predicted_player()
+        } else {
+            self.preview_player
+        };
+        sample.map_or(self.player, |p| with_live_controls(p, self.player))
+    }
+
+    // The last rendered offset predates this packet's correction and can
+    // still refer to the previous position, even in another dimension.
+    pub(super) fn avatar_offset(&self) -> Vec3 {
+        self.remote
+            .motion
+            .preview_position(Instant::now())
+            .map_or(Vec3::ZERO, |feet| feet - Vec3::from(self.player.feet))
+    }
+
     // Collision and picking use the same physical pose. Eased camera
     // corrections and interpolated seats must never extend the ray.
     pub(super) fn aiming_view(&self) -> Player {
-        let mut body = self.player;
-        if self.explorer.mount.is_none() {
-            let feet = if self.online.playing {
-                self.remote.motion.predicted_feet()
-            } else {
-                self.preview_feet
-            };
-            if let Some(feet) = feet {
-                body.feet = feet;
-            }
-        }
-        self.explorer.aiming_player(&body)
+        self.explorer.aiming_player(&self.viewing_body())
     }
 
     pub(super) fn aimed_block(&mut self) -> Option<rustcraft_survival::placement::Target> {
-        self.aimed_block_in(&self.aiming_view())
+        self.aimed_block_in(&self.aiming_view(), false)
     }
 
-    fn aimed_block_in(&mut self, player: &Player) -> Option<rustcraft_survival::placement::Target> {
+    fn aimed_block_in(
+        &mut self,
+        player: &Player,
+        repeat: bool,
+    ) -> Option<rustcraft_survival::placement::Target> {
         rustcraft_survival::placement::target(
             &mut self.world,
             player,
-            self.explorer.targeting_stack(player.slot),
+            self.explorer.targeting_for_use(player.slot, repeat),
         )
     }
 
@@ -431,12 +467,14 @@ impl Desktop {
         slot: u8,
         intent: input::EditIntent,
         sneak: Option<bool>,
+        repeat: bool,
     ) -> Option<Edit> {
         let player = self.press_view(slot, sneak);
-        self.aimed_block_in(&player).map(|hit| match intent {
-            input::EditIntent::Mine => Edit::Mine(hit.hit.0),
-            input::EditIntent::Use => Edit::Place(hit.destination),
-        })
+        self.aimed_block_in(&player, repeat)
+            .map(|hit| match intent {
+                input::EditIntent::Mine => Edit::Mine(hit.hit.0),
+                input::EditIntent::Use => Edit::Place(hit.destination),
+            })
     }
 
     pub(super) fn ordered_inputs(
@@ -445,7 +483,8 @@ impl Desktop {
         input: Input,
         tap: Option<Input>,
     ) -> impl Iterator<Item = (Input, Option<bool>)> + use<> {
-        let earlier = frame.earlier_clicks(input, |p| self.edit_hint(p.slot, p.intent, p.sneak));
+        let earlier =
+            frame.earlier_clicks(input, |p| self.edit_hint(p.slot, p.intent, p.sneak, false));
         frame.ordered(input, tap, earlier)
     }
 
@@ -462,7 +501,7 @@ impl Desktop {
         for (click, jump) in self.ordered_inputs(&frame, input, tap) {
             #[cfg(feature = "interaction-trace")]
             crate::interaction::input("sample", click);
-            let submitted = self.online.input(click, jump, self.input.brushing);
+            let submitted = self.online.input(click, jump, self.input.repeating_use());
             // A synthetic release must not take ownership of the preview.
             if click.command.is_some() || input.command.is_none() {
                 sequence = submitted;
@@ -501,14 +540,14 @@ impl Desktop {
     pub(super) fn authoritative_input(
         &mut self,
         frame: &input::FrameInput,
-        defer_brush: bool,
+        defer_repeat: bool,
     ) -> (Input, Option<Input>) {
         let input::FrameInput {
             walk, jump, edit, ..
         } = *frame;
-        // Between embedded ticks, preserve a fresh brush press for
-        // the actual tick instead of queuing a stroke on every redraw.
-        let (command, sneak) = if (defer_brush && self.input.brushing)
+        // Between embedded ticks, preserve a fresh held press for
+        // the actual tick instead of queuing a repeat on every redraw.
+        let (command, sneak) = if (defer_repeat && self.input.repeating_use())
             || (self.remote.pack.waiting() && self.input.needs_inventory_ack())
         {
             (None, self.input.descend)
@@ -532,6 +571,7 @@ impl Desktop {
                 self.player.slot as u8,
                 intent,
                 (intent == input::EditIntent::Use).then_some(sneak),
+                matches!(command, Some(rustcraft_survival::life::Command::RepeatUse)),
             )
         });
         use_stance(
@@ -547,6 +587,7 @@ impl Desktop {
                         Some(
                             rustcraft_survival::life::Ride::Craft(_)
                                 | rustcraft_survival::life::Ride::Pig(_)
+                                | rustcraft_survival::life::Ride::Cushion(_)
                         )
                     ),
                 sprint: self.input.sprint,
@@ -658,7 +699,7 @@ impl Desktop {
                         self.world.preview_blocks(&[]);
                         self.remote = Default::default();
                         self.previous_feet = None;
-                        self.preview_feet = None;
+                        self.preview_player = None;
                         self.boat_look = Default::default();
                     }
                 }
@@ -743,6 +784,8 @@ impl Desktop {
             self.capture(ctx, !locked);
         }
         self.encounter = frame.encounter;
+        self.world
+            .set_frame_eyes(self.encounter.filled.iter().copied());
         self.furnishings = frame.furnishings;
         if self.gameplay_audio()
             && self.remote.action_clock.is_some_and(|tick| {
@@ -759,9 +802,11 @@ impl Desktop {
         self.life.time = frame.simulation_clock;
         self.life.set_world_time(frame.clock);
         self.life.notes = frame.notes;
+        // Piston strokes remain visible when sound is turned off.
+        self.remote.devices = frame.devices;
         self.life.environment.weather = frame.weather;
         self.life.environment.lightning = frame.lightning;
-        self.player.feet = frame.player.feet;
+        self.player = with_live_controls(frame.player, self.player);
         if self.remote.action_clock.is_none() {
             self.chime.begin_scene(self.life.time);
         }
@@ -777,7 +822,7 @@ impl Desktop {
                 self.prefs.sound,
             );
             self.audio.devices(
-                frame.devices.into_iter(),
+                self.remote.devices.iter().copied(),
                 since,
                 self.life.time,
                 self.player.feet,
@@ -839,10 +884,16 @@ impl Desktop {
         // A competing miner's patch is visible to both participants.
         // Only the recipient of the removal gets the local completion cue.
         if let Some((cell, block)) = mined {
-            if self.gameplay_audio() {
-                self.audio.edit(false, block, self.prefs.sound);
+            if super::living::ignition(block, self.explorer.mode, None) {
+                if self.gameplay_audio() {
+                    self.audio.ignite(self.prefs.sound);
+                }
+            } else {
+                if self.gameplay_audio() {
+                    self.audio.edit(false, block, self.prefs.sound);
+                }
+                self.break_effect(cell, block);
             }
-            self.break_effect(cell, block);
         }
         if self.remote.placements.reconcile(
             &mut self.world,
@@ -852,7 +903,7 @@ impl Desktop {
             self.remote.motion.correct();
         }
         if newest {
-            self.remote.observe_feet(&frame.peers);
+            self.remote.observe_bodies(&frame.peers);
         }
         // Sample each confirmed step after its terrain arrives. View prediction
         // and eased corrections must never count as additional distance.
@@ -1015,6 +1066,55 @@ fn remote_swing_targets_are_loaded_distinct_and_exclude_the_local_edit() {
     assert!(trace(&mut world, &peer, Some(cell)).is_empty());
     peer.swing = 0;
     assert!(trace(&mut world, &peer, None).is_empty());
+    assert_eq!(world.loaded_count(), 1);
+}
+
+#[test]
+fn placement_preview_reserves_only_the_cells_occupied_by_the_peer() {
+    let mut remote = RemoteView::default();
+    let mut world = World::with_generator(42, rustcraft_voxel::Generator::Void);
+    world.set(8, 121, 5, Block::Stone);
+    let builder = Player::from_pose([8.5, 120., 8.5], 0., 0., 0);
+    let target =
+        rustcraft_survival::placement::target(&mut world, &builder, Some(Stack::one(3))).unwrap();
+    assert_eq!(target.destination, [8, 121, 6]);
+    let mut peer = guest();
+    peer.feet = [8.5, 120., 6.5];
+    for (glide, crawl) in [(true, false), (false, false), (false, true)] {
+        peer.gesture.gliding = glide;
+        peer.gesture.crawling = crawl;
+        remote.observe_bodies(std::slice::from_ref(&peer));
+        assert_eq!(remote.peer_bodies.len(), 1);
+        assert_eq!(target.clear_of_body(remote.peer_bodies[0]), glide || crawl);
+        assert!(remote.peer_bodies[0].overlaps([8, 120, 6].into()));
+    }
+}
+
+#[test]
+fn observed_swings_use_the_peers_low_eye_independently_of_the_viewer() {
+    let mut world = World::with_generator(42, rustcraft_voxel::Generator::Void);
+    world.set(8, 121, 5, Block::Stone);
+    world.set(8, 120, 5, Block::Log);
+    let mut viewer = Player::from_pose([8.5, 120., 8.5], 0., 0., 0);
+    let mut peer = guest();
+    peer.feet = viewer.feet;
+    peer.swing = 4;
+    for gliding in [false, true] {
+        if gliding {
+            viewer.glide_step(&mut world, true, false, false).unwrap();
+        }
+        for (flight, crawl) in [(true, false), (false, true), (false, false)] {
+            peer.gesture.gliding = flight;
+            peer.gesture.crawling = crawl;
+            let swings = observed_swings(&mut world, viewer, std::slice::from_ref(&peer), None);
+            let expected = if flight || crawl {
+                ([8, 120, 5], Block::Log)
+            } else {
+                ([8, 121, 5], Block::Stone)
+            };
+            assert_eq!(swings, [expected]);
+        }
+    }
     assert_eq!(world.loaded_count(), 1);
 }
 

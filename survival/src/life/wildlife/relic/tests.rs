@@ -68,6 +68,22 @@ fn reload(l: &mut Life, w: &mut World) {
     assert_eq!(at(w, P), b);
 }
 
+fn reward(id: u16, count: u8, meta: u64) -> Stack {
+    Stack { id, count, meta }
+}
+
+fn gear(id: u16, marks: &[(u8, u8)]) -> Stack {
+    let mut spells = crate::enchant::Enchantments::default();
+    for &(spell, rank) in marks {
+        spells.add(spell, rank);
+    }
+    let mut item = Stack::one(id);
+    item.enchant(spells);
+    assert!(item.valid());
+    assert_eq!(item.spells(), spells);
+    item
+}
+
 fn drops(l: &Life) -> Vec<Stack> {
     l.entities
         .iter()
@@ -116,7 +132,25 @@ fn relic_vault_serializes_use_and_keeps_claims_across_rejoin() {
         l.act(&mut w, &mut second, aim(), false, Some(Command::Use));
         assert_eq!(first.pack.items.belt[0], None);
         assert_eq!(second.pack.items.belt[0], Some(key));
-        let expected = loot::vault(l.relics.vaults[&P].seed, ominous);
+        let reward_seed = l.relics.vaults[&P].seed;
+        let expected = if ominous {
+            assert_eq!(reward_seed % 40, 27);
+            vec![
+                Stack::one(144),
+                reward(581, 6, 19),
+                reward(723, 10, 0),
+                reward(723, 9, 0),
+                Stack::one(2272),
+            ]
+        } else {
+            assert_eq!(reward_seed % 48, 19);
+            vec![
+                gear(532, &[(34, 1)]),
+                reward(265, 3, 0),
+                reward(388, 4, 0),
+                reward(723, 7, 0),
+            ]
+        };
         assert_eq!(at(&mut w, P), Block::vault(3, ominous, 2));
         reload(&mut l, &mut w);
         for _ in 0..14 {
@@ -392,6 +426,64 @@ fn relic_all_chamber_profiles_keep_the_original_egg_and_interval() {
         }
     }
     assert_eq!(n, 14);
+}
+
+#[test]
+fn a_first_tame_during_a_vault_payout_keeps_the_claim_after_reload() {
+    let (mut l, mut w) = (Life::default(), World::new(64));
+    let mut local = player(0);
+    let key = Stack::one(675);
+    assert!(l.change(&mut w, P, Block::Vault));
+    let active = Block::vault(0, false, 1);
+    assert_eq!(step(&mut l, &mut w, &[observer(0)]), active);
+    local.pack.items.belt[0] = Some(key);
+    l.act(&mut w, &mut local, aim(), false, Some(Command::Use));
+    assert!(local.pack.items.belt[0].is_none());
+    let seed = l.relics.vaults[&P].seed;
+
+    // The first tick and the first wolf's ID give a successful tame.
+    l.entity([10.5, 116., 10.5], Body::Creature(Creature::Wolf), 8);
+    local.pack.items.belt[0] = Some(Stack::one(352));
+    assert!(l.companion_use(&mut w, FEET, &mut local, 0, 0));
+    assert_ne!(local.owner, 0);
+    reload(&mut l, &mut w);
+    assert_eq!(l.relics.vaults[&P].seed, seed);
+    assert_eq!(l.relics.claims[&P], VecDeque::from([local.owner]));
+    for _ in 0..200 {
+        step(&mut l, &mut w, &[]);
+    }
+    assert!(!drops(&l).is_empty());
+    assert_eq!(step(&mut l, &mut w, &[observer(local.owner)]), Block::Vault);
+    let mut guest = player(7);
+    assert_eq!(step(&mut l, &mut w, &[observer(guest.owner)]), active);
+    local.pack.items.belt[0] = Some(key);
+    guest.pack.items.belt[0] = Some(key);
+    l.act(&mut w, &mut local, aim(), false, Some(Command::Use));
+    assert_eq!(local.pack.items.belt[0], Some(key));
+    l.act(&mut w, &mut guest, aim(), false, Some(Command::Use));
+    assert!(guest.pack.items.belt[0].is_none());
+    assert_eq!(
+        l.relics.claims[&P],
+        VecDeque::from([local.owner, guest.owner])
+    );
+}
+
+#[test]
+fn older_vault_claims_keep_their_order_when_the_local_slot_already_has_a_number() {
+    let mut l = Life::default();
+    let other = [10, 116, 8];
+    l.relics.claims.insert(P, VecDeque::from([7, 0, 9]));
+    l.relics
+        .claims
+        .insert(other, VecDeque::from([7, 0, 9, 717]));
+    let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+    l.restore_local_records(0);
+    assert_eq!(l.relics.claims[&P], VecDeque::from([7, 0, 9]));
+    for _ in 0..2 {
+        l.restore_local_records(717);
+        assert_eq!(l.relics.claims[&P], VecDeque::from([7, 717, 9]));
+        assert_eq!(l.relics.claims[&other], VecDeque::from([7, 9, 717]));
+    }
 }
 
 #[test]

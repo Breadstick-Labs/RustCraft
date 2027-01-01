@@ -17,6 +17,7 @@ pub enum EquipmentKind {
     Igniter,
     Helmet,
     Chestplate,
+    Wings,
     Leggings,
     Boots,
     Mace,
@@ -76,6 +77,8 @@ impl Stack {
     pub fn armor_slot(self) -> Option<u8> {
         if matches!(self.id, 4256 | 4320..=4326) {
             self.valid().then_some(0)
+        } else if self.id == 842 {
+            self.valid().then_some(1)
         } else {
             equipment(self.id).armor_slot()
         }

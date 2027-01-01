@@ -13,6 +13,11 @@ const BUOY_LIFT: f32 = 0.02;
 const BUOY_DRAFT: f32 = 0.15;
 const BUOY_BAND: f32 = 0.1;
 
+/// Nether stars stay on the ground twice as long as other drops.
+pub(super) fn lifetime(item: u16) -> u32 {
+    if item == 689 { 12_000 } else { 6_000 }
+}
+
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 struct Motion {
     velocity: Point,
@@ -210,6 +215,14 @@ impl Motions {
                 ..Motion::default()
             },
         );
+    }
+
+    /// Reeling changes momentum, never the pickup delay or the original thrower.
+    pub(super) fn reel(&mut self, id: u64, impulse: Point) {
+        let motion = self.0.entry(id).or_default();
+        for (speed, add) in motion.velocity.iter_mut().zip(impulse) {
+            *speed += add;
+        }
     }
 
     pub(super) fn available(&self, item: &Entity) -> bool {

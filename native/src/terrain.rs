@@ -77,7 +77,7 @@ impl ColumnVertex {
         let [r, g, b] = color.map(|v| (v * 255. + 0.5) as u8);
         let variant = (tile & VARIANT_TINT) >> 9;
         // Material bits 9, 10..11, 12..14 hold tint, occlusion, selector bank.
-        // Bit 15 remains the animated chest lid.
+        // Bit 15 flags animated lids or piston heads, distinguished by atlas tile.
         let bank = ((tile >> 18) & 0x3000) | ((tile >> 3) & 0x4000);
         Self {
             xz: [x, z],
@@ -176,7 +176,7 @@ pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
     if let Some((grain, _, _)) = block.heart() {
         return crate::textures::quarry::pillar_face(grain, axis);
     }
-    if let Some(pores) = block.stem_pores() {
+    if let Some(pores) = block.mushroom_pores() {
         let bit = 2 * axis + usize::from(positive);
         return if pores & (1 << bit) != 0 {
             2
@@ -215,9 +215,15 @@ pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
             _ => 0,
         };
     }
-    if block.launch_id() == 4256 {
+    if matches!(block.launch_id(), 91 | 4256) {
         if axis == 1 {
-            return if positive { 1 } else { 3 };
+            return if positive {
+                1
+            } else if block.launch_id() == 91 {
+                2
+            } else {
+                3
+            };
         }
         let mut facing = [0, 0, -1];
         for _ in 0..block.plant_turn().unwrap() {
@@ -301,7 +307,7 @@ pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
     }
     let front = match block.launch_id() {
         54 | 239..=241 => Some(block.chest_front()),
-        23 | 86 | 91 | 95 => Some([0, 0, 1]),
+        23 | 86 | 95 => Some([0, 0, 1]),
         236 | 237 => block.hive_face(),
         4329 => block.sculk_input(),
         _ => block.furnace_front(),
@@ -1001,7 +1007,7 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         b if matches!(b.launch_id(), 4382..=4384) => {
             crate::textures::passage::pigment(b.launch_id()).map(|c| f32::from(c) / 255.)
         }
-        Block::EndPortalFrame => [0.25, 0.44, 0.36],
+        b if b.launch_id() == 120 => [0.25, 0.44, 0.36],
         Block::EndPortal => [0.045, 0.085, 0.13],
         Block::DragonEgg => [0.15, 0.09, 0.21],
         Block::Bedrock => [0.25, 0.26, 0.27],
@@ -1021,6 +1027,7 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
                 ]
             }
             4 | 48 => [0.41, 0.45, 0.44],
+            78 | 80 => [0.89, 0.94, 0.97],
             151..=153 => crate::textures::timber::pigment(block),
             154 | 155 => [0.29, 0.22, 0.14],
             156 => [0.25, 0.22, 0.24],
@@ -1213,6 +1220,17 @@ fn foliage_at(
         p[1],
         pos.z * WIDTH as i32 + p[2],
     ];
+    if block.fire_age().is_some()
+        && resin::flame(out, base, block, light, |d| {
+            read(std::array::from_fn(|i| p[i] + d[i]))
+        })
+    {
+        return;
+    }
+    if block.vine_faces() != 0 {
+        resin::append(out, base, block, light);
+        return;
+    }
     if let Some(normal) = block
         .amethyst_facing()
         .or_else(|| block.ice_crystal_facing())
@@ -1550,6 +1568,14 @@ fn mesh_groups(
     ends: &mut [u32; 6],
     field: rustcraft_voxel::lighting::ColumnLight,
 ) -> (Vec<ColumnVertex>, Box<[u8]>) {
+    // A snowy rim is shared by three soils. It participates in greedy
+    // merging but never changes the underlying block, save or drop.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Surface {
+        Regular(Block),
+        SnowySoil,
+    }
+    let empty = (Surface::Regular(Block::Air), 0u8, 0u8);
     let size = [WIDTH, column.occupied_height(), WIDTH];
     let read = |p: [i32; 3]| {
         let [x, y, z] = p;
@@ -1582,7 +1608,7 @@ fn mesh_groups(
     for axis in 0..3 {
         let u = (axis + 1) % 3;
         let v = (axis + 2) % 3;
-        let mut mask = vec![(Block::Air, 0u8, 0u8); size[u] * size[v]];
+        let mut mask = vec![empty; size[u] * size[v]];
         for positive in [false, true] {
             for plane in 0..size[axis] {
                 let candidates = visible.plane(axis, positive, plane, size[u] * size[v]);
@@ -1708,7 +1734,7 @@ fn mesh_groups(
                             } else {
                                 field.sample(p)
                             };
-                            mask[here] = (block, light, 0);
+                            mask[here] = (Surface::Regular(block), light, 0);
                         } else if axis == 0 && positive {
                             let out = if block.launch_id() == 160 {
                                 &mut translucent
@@ -1761,6 +1787,14 @@ fn mesh_groups(
                             continue;
                         }
                     }
+                    let surface = if axis != 1
+                        && matches!(block, Block::Grass | Block::Mycelium | Block::Podzol)
+                        && read([p[0], p[1] + 1, p[2]]).is_snow_cover()
+                    {
+                        Surface::SnowySoil
+                    } else {
+                        Surface::Regular(block)
+                    };
                     p[axis] += if positive { 1 } else { -1 };
                     // The plane mask already clips solid neighbors. Different
                     // colors retain their boundary, identical glass has none.
@@ -1781,7 +1815,7 @@ fn mesh_groups(
                             0
                         };
                         (
-                            block,
+                            surface,
                             (outside_light & 0xf0) | (outside_light & 15).max(block.emission()),
                             occlusion,
                         )
@@ -1793,10 +1827,12 @@ fn mesh_groups(
                     let row = here / size[u];
                     let col = here % size[u];
                     let face = mask[here];
-                    let (block, light, occlusion) = face;
-                    if block == Block::Air {
-                        continue;
-                    }
+                    let (surface, light, occlusion) = face;
+                    let block = match surface {
+                        Surface::Regular(Block::Air) => continue,
+                        Surface::Regular(block) => block,
+                        Surface::SnowySoil => Block::Dirt,
+                    };
                     let mut width = 1;
                     while col + width < size[u] && mask[here + width] == face {
                         width += 1;
@@ -1810,11 +1846,7 @@ fn mesh_groups(
                         height += 1;
                     }
                     for r in 0..height {
-                        mask[here + r * size[u]..here + r * size[u] + width].fill((
-                            Block::Air,
-                            0,
-                            0,
-                        ));
+                        mask[here + r * size[u]..here + r * size[u] + width].fill(empty);
                     }
                     let corners = [[0, 0], [width, 0], [width, height], [0, height]];
                     // Use the less occluded diagonal. A quarter-turn keeps the
@@ -1822,9 +1854,17 @@ fn mesh_groups(
                     let shade = |i: usize| (occlusion >> (2 * i)) & 3;
                     let turn = usize::from(shade(0) + shade(2) > shade(1) + shade(3));
                     let indices = if positive { [0, 1, 2, 3] } else { [0, 3, 2, 1] };
-                    let color = color(block, axis, positive);
-                    let face = face_index(block, axis, positive);
-                    let tile = face_tile(block, face);
+                    let (color, tile) = if surface == Surface::SnowySoil {
+                        (
+                            [0.59, 0.48, 0.41],
+                            pack_tile(crate::textures::frost::SNOWY_SOIL),
+                        )
+                    } else {
+                        (
+                            color(block, axis, positive),
+                            face_tile(block, face_index(block, axis, positive)),
+                        )
+                    };
                     let out = if block.is_water()
                         || matches!(block.launch_id(), 181 | 238 | 253 | 4227 | 4385 | 4386)
                     {
@@ -2985,6 +3025,90 @@ mod tests {
                 let [a, b, c, _] = fronts.next().unwrap().map(|v| Vec3::from(v.position()));
                 assert!(fronts.next().is_none());
                 assert_eq!((b - a).cross(c - a), look);
+            }
+        }
+    }
+
+    #[test]
+    fn snowy_soil_reacts_to_cover_without_merging_into_bare_neighbors() {
+        let mut w = World::with_generator(31, Generator::Void);
+        let pos = ChunkPos::at(4, 4);
+        for soil in [Block::Grass, Block::Mycelium, Block::Podzol, Block::Dirt] {
+            w.set(4, 110, 4, soil);
+            w.set(5, 110, 4, soil);
+            for cover in (1..=8).map(|n| Block::snow_layer(n).unwrap()).chain([
+                Block::Snow,
+                Block::PowderSnow,
+                Block::Ice,
+                Block::Air,
+            ]) {
+                w.set(4, 111, 4, cover);
+                let (vertices, _) = mesh_column(pos, w.column(pos), [None; 8]);
+                let mut count = 0;
+                for v in vertices {
+                    let slot = u32::from((v.material & 511) | ((v.material >> 3) & 3584));
+                    if slot == crate::textures::frost::SNOWY_SOIL {
+                        let [x, y, z] = v.position();
+                        assert!(
+                            (4.0..=5.0).contains(&x)
+                                && (110.0..=111.0).contains(&y)
+                                && (4.0..=5.0).contains(&z)
+                        );
+                        count += 1;
+                    }
+                }
+                let rim = soil != Block::Dirt && !matches!(cover, Block::Ice | Block::Air);
+                assert_eq!(count, if rim { 12 } else { 0 }, "{soil:?} {cover:?}");
+                assert_eq!(w.get(4, 110, 4), soil);
+            }
+        }
+    }
+
+    #[test]
+    fn wild_growth_caps_select_gills_only_on_exposed_faces() {
+        for cap in [Block::RedMushroomBlock, Block::BrownMushroomBlock] {
+            for mask in 0..64 {
+                let b = cap.with_mushroom_pores(mask);
+                for side in 0..6 {
+                    let axis = side / 2;
+                    let face = if mask & (1 << side) != 0 {
+                        2
+                    } else {
+                        u32::from(axis == 1)
+                    };
+                    assert_eq!(
+                        face_index(b, axis, side % 2 == 1),
+                        face,
+                        "{b:?} side {side}"
+                    );
+                    assert_eq!(
+                        tile_index(face_tile(b, face)),
+                        u32::from(cap.launch_id()) * 3 + face
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn jack_o_lantern_rotates_only_its_carved_face() {
+        for (turn, front) in [(2, false), (0, true), (2, true), (0, false)]
+            .into_iter()
+            .enumerate()
+        {
+            let b = Block::jack_o_lantern(turn as u8);
+            for axis in 0..3 {
+                for positive in [false, true] {
+                    let face = if (axis, positive) == front {
+                        0
+                    } else if axis == 1 && positive {
+                        1
+                    } else {
+                        2
+                    };
+                    assert_eq!(face_index(b, axis, positive), face);
+                    assert_eq!(tile_index(face_tile(b, face)), 91 * 3 + face);
+                }
             }
         }
     }

@@ -9,6 +9,7 @@ use crate::{
 use rustcraft_voxel::{Block, Generator, World, player::Player};
 use serde_json::json;
 
+mod leather;
 mod stacked_buckets;
 
 const SITE: [i32; 3] = [0, 116, -2];

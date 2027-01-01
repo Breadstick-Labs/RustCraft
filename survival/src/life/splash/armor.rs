@@ -9,6 +9,25 @@ use wildlife::recovery::Recovery;
 pub(super) const HP: u64 = 232_792_560 * 25 * 25 * 5;
 
 impl Alchemy {
+    /// A stand breaks at half a point. Keep the same saved fraction as
+    /// other bodies, without applying material or absorption to fire.
+    pub(in crate::life) fn scorch_stand(&mut self, e: &mut Entity, pulse: bool, contacts: u8) {
+        if (!pulse && contacts == 0) || self.fireproof(e.id) {
+            return;
+        }
+        let hit = u64::from(pulse) * 4 * HP + u64::from(contacts) * (3 * HP / 20);
+        let total = hit + self.armor_wounds.remove(&e.id).unwrap_or_default();
+        if total + HP / 2 >= u64::from(e.health) * HP {
+            e.health = 0;
+            return;
+        }
+        e.health -= (total / HP) as u16;
+        let fraction = total % HP;
+        if fraction > 0 {
+            self.armor_wounds.insert(e.id, fraction);
+        }
+    }
+
     /// Whole health to deduct, and whether a wound landed. A sub-point
     /// wound still provokes retaliation, knockback and kill credit.
     pub(in crate::life) fn physical_hit(

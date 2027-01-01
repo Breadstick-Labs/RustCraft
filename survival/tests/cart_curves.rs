@@ -150,6 +150,10 @@ fn a_sticky_piston_can_refill_a_riser_then_pull_it_away_across_reload() {
     assert_eq!(w.get(16, 115, 14), RailUpSouth);
     assert!(!life.take_changes().contains(&[16, 115, 14]));
 
+    // Let the pushed riser settle before retracting.
+    for _ in 0..2 {
+        life.tick(&mut w, &[]);
+    }
     // Save between the machine stroke and its pending support checks.
     assert!(life.machines.interact(&mut w, lever, life.time));
     life.machines.tick(&mut w, life.time + 1);

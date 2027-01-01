@@ -9,6 +9,9 @@ use serde::{Deserialize, Serialize};
 mod components;
 #[cfg(test)]
 mod contracts;
+mod debug_stick;
+mod knowledge;
+mod leather;
 pub use components::{ComponentKind, Components, Equipped, Payload, PayloadId, VariantKey};
 
 pub(crate) const WHITE_DYE: u16 = 721;
@@ -184,7 +187,7 @@ impl Stack {
     pub(crate) fn is_named_pond(self) -> bool {
         matches!(
             self.id,
-            crate::fish::REEF_BUCKET..=crate::fish::PUFFER_BUCKET | 524 | 525
+            crate::fish::REEF_BUCKET..=crate::fish::PUFFER_BUCKET | 523..=525
         ) && self.meta & POND_TICKET_FLAG != 0
     }
 
@@ -240,6 +243,7 @@ impl Stack {
             return None;
         }
         let reproducible = one == def.fresh()
+            || (one.id == 403 && one.variant_key().is_some())
             || matches!(
                 data,
                 Components::Plain
@@ -257,7 +261,9 @@ impl Stack {
     /// Commands count pieces. A grant may span several slots but may never
     /// mint a reference into the world's private storage.
     pub fn grantable(self) -> bool {
-        (1..=64).contains(&self.count) && self.grant_limit().is_some()
+        (1..=64).contains(&self.count)
+            && (self.id != 837 || self.meta == 0)
+            && self.grant_limit().is_some()
     }
 
     /// Position, display name and count are irrelevant. Different component
@@ -298,7 +304,8 @@ impl Stack {
             && let Some(def) = item(id)
             && def.wear > 0
             && meta & 8191 == u64::from(def.wear)
-            // Armor trim was introduced after saves switched to exclusive wear.
+            // Trim and dye arrived after saves switched to exclusive wear.
+            && !(Self { id, meta, count }).dyed_leather()
             && (Self { id, meta, count }).trim_bits() == 0
         {
             meta - 1
@@ -350,14 +357,13 @@ impl Stack {
 
     // The new ingredients share the sparse block bank's save and transfer checks.
     const fn current_material(self) -> bool {
-        matches!(self.id, 385 | 386 | 403 | 411..=413 | 415 | 421 | 423 | 424 | 523..=539 | 644..=671 | 675..=705 | 707 | 708 | crate::orchard::PUMPKIN_PIE | WHITE_DYE | 722..=728 | 2267..=2269 | FIRST_EXTENDED_BLOCK..)
+        matches!(self.id, 385 | 386 | 403 | 411..=413 | 415 | 421 | 423 | 424 | 523..=539 | 644..=671 | 675..=705 | 707 | 708 | crate::orchard::PUMPKIN_PIE | WHITE_DYE | 722..=775 | 780..=796 | 800..=846 | 2267..=2278 | FIRST_EXTENDED_BLOCK..)
             // Legacy cart identity lists omit single empty buckets.
             || self.id == 325 && (self.count != 1 || self.meta != 0)
             || self.id == 344 && self.meta != 0
             || self.id == 261 && self.meta & (127 << 19) != 0
             || self.boot_tag() != 0
             || self.trim_bits() != 0
-            || self.id == crate::trim::TIDE
     }
 
     pub const fn requires_block_palette(self) -> bool {
@@ -558,6 +564,7 @@ impl Stack {
         }
         let color = 1 + u64::from(u32::from_be_bytes([0, r, g, b]));
         match self.id {
+            298..=301 => return Some(self.paint_leather(color - 1)),
             703 => self.meta = self.without_wolf_tint().meta | (color << 13),
             id if id == Armor::Leather as u16 => self.meta = color,
             _ => return None,
@@ -586,15 +593,31 @@ impl Stack {
         }
     }
 
+    /// An enchanted book stores ranks for the anvil, but never grants them to its holder.
+    pub fn active_spells(self) -> crate::enchant::Enchantments {
+        if self.id == 403 {
+            Default::default()
+        } else {
+            self.spells()
+        }
+    }
+
     pub fn spells(self) -> crate::enchant::Enchantments {
         // The original Frost Walker I book uses zero as its spell code.
         if (self.meta == 0 && self.id != 403) || !self.holds_spells() {
             return Default::default();
         }
+        if self.dyed_leather() {
+            return self
+                .without_leather_tint()
+                .map_or_else(Default::default, Self::spells);
+        }
         let mut spells = crate::enchant::Enchantments::default();
         if self.id == 403 {
             spells = crate::enchant::Enchantments::from_book(self.meta ^ self.work_tag())
                 .unwrap_or_default();
+        } else if self.shield_bits() != 0 {
+            spells.add(34, ((self.meta >> 9) & 3) as u8);
         } else {
             spells.0 = (self.meta ^ self.work_tag() ^ self.bolt_bits() ^ self.trim_bits()) >> 13;
             if self.id == 261 {
@@ -622,7 +645,9 @@ impl Stack {
             return 0;
         }
         let mask = match self.boot_tag() {
+            _ if self.dyed_leather() => 127,
             1..=10 | 12 => 511,
+            _ if self.id == 532 || self.shield_bits() != 0 => 511,
             _ if self.fishing_ranks() != 0 => 63,
             _ => 8191,
         };
@@ -641,8 +666,18 @@ impl Stack {
     }
 
     pub(crate) fn reset_enchantments(&mut self, damage: u16) {
-        self.meta =
-            u64::from(damage) | self.wolf_color_bits() | self.bolt_bits() | self.trim_bits();
+        if let Some(mut plain) = self.without_leather_tint() {
+            plain.reset_enchantments(damage);
+            *self = plain
+                .with_armor_tint(self.leather_color())
+                .expect("valid leather");
+            return;
+        }
+        self.meta = u64::from(damage)
+            | self.wolf_color_bits()
+            | self.bolt_bits()
+            | self.trim_bits()
+            | self.shield_bits();
     }
 
     pub fn enchant(&mut self, spells: crate::enchant::Enchantments) {
@@ -652,6 +687,27 @@ impl Stack {
         if self.id == 403 {
             if let Some(data) = spells.book_data() {
                 self.meta = self.work_tag() | data;
+            }
+            return;
+        }
+        if self.id == crate::life::combat::SHIELD {
+            // A Fortune rank in the general tool layout would overlap a design.
+            if !spells.valid_on(self.id) {
+                return;
+            }
+            if self.shield_bits() != 0 {
+                self.meta = (self.meta & !(3 << 9)) | (u64::from(spells.level(34)) << 9);
+                return;
+            }
+        }
+        if self.dyed_leather() {
+            if let Some(mut plain) = self.without_leather_tint()
+                && spells.valid_on(self.id)
+            {
+                plain.enchant(spells);
+                if let Some(dyed) = plain.with_armor_tint(self.leather_color()) {
+                    *self = dyed;
+                }
             }
             return;
         }

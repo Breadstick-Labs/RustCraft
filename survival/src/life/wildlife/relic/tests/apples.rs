@@ -79,20 +79,23 @@ fn paid_display_matches_ejected_items_before_and_after_rejoining() {
             Some(P)
         );
         assert!(actor.pack.items.belt[0].is_none());
-        let mut expected = loot::vault(l.relics.vaults[&P].seed, true);
-        assert_eq!(expected[0], Stack::one(322));
-        if generator == Generator::Fields {
-            if owner != 3 {
-                expected.remove(0);
+        let legacy = loot::vault(l.relics.vaults[&P].seed, true);
+        assert_eq!(legacy[0], Stack::one(322));
+        let expected = match (generator, owner) {
+            (Generator::Fields, 133) => vec![
+                gear(279, &[(34, 2), (32, 2)]),
+                reward(388, 9, 0),
+                reward(581, 10, 19),
+                Stack::one(701),
+            ],
+            (Generator::Fields, 3) => vec![Stack::one(322), reward(264, 2, 0), Stack::one(701)],
+            (Generator::Fields, 94) => {
+                // The breastplate keeps the bottle in the second slot.
+                assert_eq!(l.relics.vaults[&P].seed % 40, 25);
+                vec![gear(311, &[(1, 1)]), reward(677, 1, 2), Stack::one(768)]
             }
-            if owner != 94 {
-                expected.push(Stack::one(701));
-            } else {
-                // The new payment keeps only the bottle and rolls level V.
-                assert_eq!(expected, [Stack::one(677)]);
-                expected[0].meta = 4;
-            }
-        }
+            _ => legacy,
+        };
         reload(&mut l, &mut w);
         assert_eq!(l.vault_display(P, at(&mut w, P)), Some(expected[0]));
         for _ in 0..14 {

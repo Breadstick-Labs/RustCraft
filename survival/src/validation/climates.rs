@@ -262,7 +262,11 @@ fn only_exposed_local_rain_clears_temporary_fire_and_afterburn() {
                 assert_eq!(later, if wet { 3 } else { 2 });
                 assert_eq!(visitor.vitals.fire_ticks, 0);
                 w.set(x, 118, z, Block::Air);
-                w.set(x, 117, z, lid);
+                // Flames also check the four neighboring columns for rain.
+                // Give the sheltered control an overhang on every side.
+                for (dx, dz) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    w.set(x + dx, 117, z + dz, lid);
+                }
                 let mut flames = Vec::new();
                 for support in [Block::Planks, Block::Netherrack] {
                     let mut env = Environment::default();
@@ -273,13 +277,17 @@ fn only_exposed_local_rain_clears_temporary_fire_and_afterburn() {
                     w.set(x, 116, z, Block::Air);
                     env.set(&mut w, 250000, [x, 116, z], Block::Fire);
                     env.tick(&mut w, 250001, &[feet]);
-                    let burning = w.get(x, 116, z) == Block::Fire;
-                    assert_eq!(
-                        burning,
-                        support == Block::Netherrack || !wet,
-                        "{biome}/{roof}/{sky:?}/{support:?}"
-                    );
-                    flames.push(burning);
+                    // A surviving flame can advance one age on this tick.
+                    let result = w.get(x, 116, z);
+                    if support == Block::Netherrack || !wet {
+                        assert!(
+                            matches!(result.fire_age(), Some(0..=1)),
+                            "{biome}/{roof}/{sky:?}/{support:?}: {result:?}"
+                        );
+                    } else {
+                        assert_eq!(result, Block::Air, "{biome}/{sky:?}");
+                    }
+                    flames.push(result.fire_age().is_some());
                 }
                 record(
                     "climate_fire",

@@ -37,6 +37,20 @@ fn read(world: &mut World, [x, y, z]: Cell) -> Block {
     world.get(x, y, z)
 }
 
+// Both the piston and relay fixtures put the lever two cells from the sensor.
+fn sensor_two_blocks_away(block: Block) -> Option<(Block, u8)> {
+    use Block::*;
+    let (active, strength) = match block.with_waterlogged(false) {
+        SculkSensor => (SculkSensorActive, 12),
+        CalibratedSculkSensor => (CalibratedSculkSensorActive, 14),
+        CalibratedSculkSensorEast => (CalibratedSculkSensorEastActive, 14),
+        CalibratedSculkSensorSouth => (CalibratedSculkSensorSouthActive, 14),
+        CalibratedSculkSensorWest => (CalibratedSculkSensorWestActive, 14),
+        _ => return None,
+    };
+    Some((active.with_waterlogged(block.is_waterlogged()), strength))
+}
+
 #[test]
 fn saves_and_orphaned_inventories_keep_coordinate_order() {
     let mut cells = Vec::new();
@@ -173,7 +187,8 @@ fn receiver_active(
     use Block::*;
     let b = read(world, load);
     if output == Repeater {
-        assert!(matches!(b, Repeater | PoweredRepeater), "{case}");
+        let facing = std::array::from_fn(|i| front[i] - load[i]);
+        assert_eq!(b.repeater_output_face(), Some(facing), "{case}");
     } else {
         assert_eq!(b.launch_id(), output.launch_id(), "{case}");
     }
@@ -202,7 +217,7 @@ fn receiver_active(
         }
         PoweredRail => b == ActiveRail,
         RedstoneWire => b == LitWire,
-        Repeater => b == PoweredRepeater,
+        Repeater => b.launch_id() == 94,
         NoteBlock | Dispenser => return None, // One-shot effects are recorded separately.
         _ => panic!("unexpected receiver {case}"),
     })

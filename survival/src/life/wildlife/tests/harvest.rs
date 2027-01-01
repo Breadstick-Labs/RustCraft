@@ -192,6 +192,33 @@ fn hot_blade() -> Stack {
 }
 
 #[test]
+fn fire_aspect_cooks_a_kill_on_a_weapon_but_stays_stored_in_a_book() {
+    let sword = hot_blade();
+    let mut book = Stack::one(403);
+    book.enchant(sword.spells());
+    let (initial, mut w) = arena();
+    for (held, cooked) in [(book, false), (sword, true)] {
+        let mut l = initial.clone();
+        l.entity(point(0, 0), Body::Creature(Cow), 1);
+        let (mut actor, _) = player(7, 0);
+        actor.pack.items.belt[0] = Some(held);
+        l.act(
+            &mut w,
+            &mut actor,
+            Aim {
+                feet: point(0, 2),
+                direction: [0., -0.35, -0.93675],
+                ..aim(0.5)
+            },
+            false,
+            Some(Command::Attack),
+        );
+        assert_eq!(count(&l, 364) > 0, cooked);
+        assert_eq!(count(&l, 363) > 0, !cooked);
+    }
+}
+
+#[test]
 fn fire_aspect_kill_cooks_despite_resistance_but_does_not_ignite_survivors() {
     let (initial, mut w) = arena();
     for health in [1, 20] {

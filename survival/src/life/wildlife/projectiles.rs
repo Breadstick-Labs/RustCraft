@@ -288,7 +288,7 @@ impl Life {
         let mut skulls = Vec::new();
         enum ImpactEffect {
             Fireball(Point),
-            Flame(Point),
+            Flame(Point, bool),
             Wind(wind::Burst),
         }
         let mut effects = Vec::new();
@@ -314,10 +314,15 @@ impl Life {
             let portable = flight.wind.is_some()
                 && shot == Some(ShotKind::WindCharge)
                 && flight.source.is_none();
-            if e.age > lifetime
+            let mechanical = flight.mechanical_fire
+                && shot == Some(ShotKind::SmallFireball)
+                && flight.source.is_none();
+            if (flight.mechanical_fire && !mechanical)
+                || e.age > lifetime
                 || e.health == 0
                 || ((spells || spit || !hostile)
                     && !portable
+                    && !mechanical
                     && self.rules.difficulty == Difficulty::Peaceful)
                 || (flight.wind.is_some() && !portable)
                 || flight.pending.is_some()
@@ -326,6 +331,7 @@ impl Life {
                 || (shot.is_some()
                     && flight.source.is_none()
                     && !portable
+                    && !mechanical
                     && flight.crossed.is_none())
                 || (spit
                     && !flight.source.is_some_and(|(id, kind)| {
@@ -396,12 +402,13 @@ impl Life {
                     // the source. Leave the launch volume before contact.
                     if flight.source.is_none()
                         && !portable
+                        && !mechanical
                         && e.age == 0
-                        && combat::contact(start, [0.; 3], p.feet, 0.3, 1.8).is_some()
+                        && combat::contact(start, [0.; 3], p.feet, 0.3, p.height).is_some()
                     {
                         continue;
                     }
-                    sweep.test(BodyHit::Player(p.owner), p.feet, 0.3, 1.8);
+                    sweep.test(BodyHit::Player(p.owner), p.feet, 0.3, p.height);
                 }
             }
             for &(m, lid) in &bodies {
@@ -427,6 +434,7 @@ impl Life {
                     }
                     if m.kind == Creature::Bee
                         && !portable
+                        && !mechanical
                         && !bodies
                             .iter()
                             .any(|(b, _)| flight.source.is_some_and(|(id, _)| b.id == id))
@@ -505,6 +513,25 @@ impl Life {
                 e.health = 0;
                 continue;
             }
+            if (fireball || arrow && e.form.fire_ticks() > 0)
+                && sweep.hit.is_none()
+                && let Some(hit) = &wall
+            {
+                // Resolve the face before a direct hit can remove TNT.
+                if shot == Some(ShotKind::SmallFireball)
+                    && let Some(site) = hit.adjacent(w, velocity)
+                {
+                    // Keep the exact neighboring cell even near the world limit.
+                    effects.push(ImpactEffect::Flame(site.map(|v| v as f32), mechanical));
+                }
+                self.environment.burning_impact(
+                    w,
+                    self.time,
+                    hit.support,
+                    &mut self.machines,
+                    mechanical || self.rules.mob_griefing || flight.spell_owner(shot).is_some(),
+                );
+            }
             // Return the whole shot before exploding, igniting, shattering
             // or applying the payload. Wind charges are not reflected.
             if shot != Some(ShotKind::WindCharge)
@@ -560,10 +587,6 @@ impl Life {
                             origin, flight, e.id, self.time,
                         )));
                     }
-                    Some(ShotKind::SmallFireball) if sweep.hit.is_none() => {
-                        let impact = std::array::from_fn(|i| e.at[i] - velocity[i] * 0.01);
-                        effects.push(ImpactEffect::Flame(impact));
-                    }
                     _ => {}
                 }
             }
@@ -614,6 +637,7 @@ impl Life {
                         && let Some(hit) = wall
                     {
                         crate::life::village::projectile(
+                            &mut self.bells,
                             &mut self.notes,
                             self.time,
                             w,
@@ -663,6 +687,28 @@ impl Life {
             let Some(me) = Mob::snapshot(e, &self.environment, night, self.time) else {
                 continue;
             };
+            if me.kind == Creature::ArmorStand {
+                if arrow
+                    || matches!(
+                        shot,
+                        Some(
+                            ShotKind::Trident
+                                | ShotKind::WindCharge
+                                | ShotKind::SmallFireball
+                                | ShotKind::Fireball
+                                | ShotKind::Skull
+                                | ShotKind::BlueSkull
+                        )
+                    )
+                {
+                    let at = e.at;
+                    e.health = 0;
+                    if !flight.creative_shot {
+                        self.drop_stack(at, Stack::one(816));
+                    }
+                }
+                continue;
+            }
             if e.linked_creaking() {
                 continue;
             }
@@ -796,29 +842,11 @@ impl Life {
                     e.squirt();
                 }
                 if e.health == 0 {
-                    self.recovery.reward(&mut self.encounter, e, self.time);
-                    self.raids.killed(e, owner);
-                    self.families.assist(&self.brains, e, owner, self.time);
-                    if me.kind.monster() {
-                        let credited = loot::rewards(
-                            e,
-                            self.time,
-                            0,
-                            &self.burning,
-                            self.brains.get(&id),
-                            &self.recovery,
-                            &self.jockeys,
-                        );
-                        let credit = self.ranged_kills.entry(owner).or_default();
-                        credit.0 += 1;
-                        if shot == Some(ShotKind::Fireball) && me.kind == Creature::Ghast {
-                            credit.2 = true;
-                            let at = e.at;
-                            self.drop_stack(at, Stack::one(crate::furnishings::Record::TEARS));
-                        }
-                        for (at, stack) in credited.into_iter().flatten() {
-                            self.drop_stack(at, stack);
-                        }
+                    let victim = e.clone();
+                    self.ranged_loss(&victim, owner, players);
+                    if shot == Some(ShotKind::Fireball) && me.kind == Creature::Ghast {
+                        self.ranged_kills.entry(owner).or_default().2 = true;
+                        self.drop_stack(victim.at, Stack::one(crate::furnishings::Record::TEARS));
                     }
                 }
                 if me.kind == Creature::Villager {
@@ -877,6 +905,8 @@ impl Life {
                     Creature::Llama | Creature::TraderLlama | Creature::WanderingTrader
                 ) {
                     self.protect_caravan(me, brain::Focus::Creature(source));
+                } else if me.kind.nautilus() {
+                    self.provoke_nautilus(me, brain::Focus::Creature(source));
                 } else if me.kind == Creature::Dolphin {
                     self.warn_pod(me, brain::Focus::Creature(source));
                 } else if me.kind == Creature::IronGolem {
@@ -915,7 +945,9 @@ impl Life {
             match effect {
                 ImpactEffect::Wind(burst) => self.wind_impact(w, burst, players),
                 ImpactEffect::Fireball(point) => self.large_fireball_impact(w, point),
-                ImpactEffect::Flame(point) => self.ignite_fireball(w, cell(point)),
+                ImpactEffect::Flame(point, mechanical) => {
+                    self.ignite_fireball(w, cell(point), mechanical)
+                }
             }
         }
     }
@@ -958,15 +990,15 @@ impl Life {
                         && rustcraft_voxel::shape::at(floor, [Block::Air; 4], true).full()
                 })
             {
-                self.ignite_fireball(w, site);
+                self.ignite_fireball(w, site, false);
             }
         }
     }
 
-    fn ignite_fireball(&mut self, w: &mut World, site @ [x, y, z]: Cell) {
+    fn ignite_fireball(&mut self, w: &mut World, site @ [x, y, z]: Cell, mechanical: bool) {
         // Both the initial edit and the next fire update inspect neighbors.
         // Do not start a fire whose spread would stream unknown terrain.
-        if self.rules.mob_griefing
+        if (mechanical || self.rules.mob_griefing)
             && w.contains_y(y)
             && w.loaded_block(site) == Some(Block::Air)
             && [[x - 1, z], [x + 1, z], [x, z - 1], [x, z + 1]]
@@ -984,7 +1016,7 @@ impl Life {
     ) -> std::collections::BTreeMap<u64, u8> {
         // Drops are emitted after the turn. Keep only lethal enchantments
         // until then, independent of whether the attacker survived.
-        let mut looting = std::collections::BTreeMap::new();
+        let mut looting = std::mem::take(&mut self.ranged_looting);
         let mob_griefing = self.rules.mob_griefing;
         for action in actions {
             match action {

@@ -111,7 +111,7 @@ impl Brain {
             foot
         } else {
             if dist(owner.feet, me.at) >= 100.
-                || (owner.held_meta == 0 && me.kind.accepts_food(owner.held))
+                || (owner.offers(|s| s.meta == 0 && me.kind.accepts_food_stack(s)))
             {
                 return None;
             }

@@ -97,13 +97,23 @@ fn archaeology_faces_keep_their_pack_and_progress_on_every_pose() {
     for look in Look::ALL {
         let pack = look.terrain();
         let sheet = sheet(&pack);
-        let mut count = 0;
+        let mut count = [0; 2];
         for &block in Block::ALL {
             let Some(host) = block.brush_host() else {
                 continue;
             };
-            count += 1;
+            count[usize::from(host == Block::Gravel)] += 1;
+            // A well, ruin, pyramid or trail must not reveal its loot source.
+            // Only the material and brushing progress should affect the tile.
+            let plain = if host == Block::Sand {
+                Block::SuspiciousSand
+            } else {
+                Block::SuspiciousGravel
+            }
+            .with_dust(block.dusted().unwrap(), [0, 1, 0])
+            .unwrap();
             for face in 0..3 {
+                assert_eq!(face_tile(block, face), face_tile(plain, face));
                 let parent = source_tile(host, face);
                 assert_eq!(source_tile(block, face), parent);
                 let slot = index(tile_index(face_tile(block, face))).unwrap();
@@ -131,19 +141,8 @@ fn archaeology_faces_keep_their_pack_and_progress_on_every_pose() {
                 assert_eq!(marked, counts[stage as usize], "{look:?} {block:?}");
             }
         }
-        assert_eq!(count, 65);
-        // The loot source is hidden until the find starts to emerge.
-        for offset in 0..19 {
-            let well = Block::ALL[Block::DesertWellSand as usize + offset];
-            let ruin = Block::ALL[Block::WarmRuinSand as usize + offset];
-            let cold = Block::ALL[Block::ColdRuinGravel as usize + offset];
-            let gravel = Block::SuspiciousGravel
-                .with_dust(cold.dusted().unwrap(), [0, 1, 0])
-                .unwrap();
-            for face in 0..3 {
-                assert_eq!(face_tile(well, face), face_tile(ruin, face));
-                assert_eq!(face_tile(cold, face), face_tile(gravel, face));
-            }
-        }
+        // Four plain stages and three generated sources per material.
+        // Each source has one untouched pose and three stages on six faces.
+        assert_eq!(count, [4 + 3 * (1 + 3 * 6); 2]);
     }
 }

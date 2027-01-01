@@ -4,6 +4,7 @@ import { chromium } from '@playwright/test'
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
+import { savedWorldRow } from '../../scripts/gameqa/menu.mjs'
 
 const origin = process.env.RUSTCRAFT_TEST_URL || 'http://127.0.0.1:8793'
 const out = resolve(process.argv[2] || '../target/shelter-trace')
@@ -113,7 +114,7 @@ async function save(name, reopen = false) {
     await page.mouse.click(640, 356)
     await screen('load')
     await frames(4)
-    await page.mouse.click(552, 354)
+    await page.mouse.click(...savedWorldRow)
     await screen('solo')
     await frames(12)
     await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 500)))

@@ -64,7 +64,7 @@ pub(super) fn melee(
                     dir.to_array(),
                     online[&id].player.feet,
                     0.4,
-                    1.9,
+                    online[&id].player.height() + 0.1,
                 )?;
                 // A second player can occupy the same spawn. Ignore a box
                 // containing the camera so both can mine out of it.
@@ -75,36 +75,49 @@ pub(super) fn melee(
             continue;
         };
         let slot = player.player.slot;
+        let disables_shield = actor.melee_disables_shield(slot);
         let feet = online[&target].player.feet;
         let input = &mut online.get_mut(&source).unwrap().input;
         // A peer intercepts the mine or attack before act_from can
-        // cancel the serving, including on the final bite.
+        // lower a spyglass or cancel the serving on the final bite.
+        if actor.using_spyglass(slot) {
+            input.command = Some(Command::CancelWeapon);
+        } else if attack {
+            input.command = None;
+        }
         actors.get_mut(&source).unwrap().interrupt_meal();
         input.edit = None;
         if !attack {
             continue;
         }
-        input.command = None;
         let attacker = actors.get_mut(&source).unwrap();
         attacker.swing = 6;
         let held = attacker.pack.items.belt[slot];
+        let spells = held
+            .map(rustcraft_survival::Stack::active_spells)
+            .unwrap_or_default();
         let damage = attacker.strike_damage(
             held.map_or(0, |s| s.id),
             // This pass precedes tick_players, which advances time before
             // the creature/air attack pass for the same simulation step.
             layer.life.time.wrapping_add(1),
-            held.map_or(0, |s| s.spells().level(16)),
+            spells.level(16),
         );
         let owner = attacker.owner;
         let defender = actors.get_mut(&target).unwrap();
-        defender.select_hand(online[&target].player.slot);
         let push = defender.gear.knockback_scale();
-        if !layer.life.hit_player(defender, feet, damage, false) {
+        if !layer.life.hit_player_melee(
+            defender,
+            &online[&target].player,
+            origin.to_array(),
+            damage,
+            disables_shield,
+        ) {
             continue;
         }
         if defender.vitals.health > 0 {
             layer.life.defend_player(defender.owner, owner, feet);
-            let knock = 0.4 + f32::from(held.map_or(0, |s| s.spells().level(19)));
+            let knock = 0.4 + f32::from(spells.level(19));
             online
                 .get_mut(&target)
                 .unwrap()
@@ -686,12 +699,8 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn refused_melee_does_not_spend_the_last_use_but_armor_can_absorb_a_real_hit()
-    -> anyhow::Result<()> {
-        use rustcraft_survival::{Stack, progress::Mode};
-        let dir = tempfile::tempdir()?;
-        let mut realm = Realm::open(dir.path(), "Wear", None)?;
+    fn melee_arena(path: &std::path::Path) -> anyhow::Result<Realm> {
+        let mut realm = Realm::open(path, "Wear", None)?;
         let a = [1; 32];
         let b = [2; 32];
         realm.join(a, "First".into(), 2)?;
@@ -710,13 +719,101 @@ mod tests {
             .unwrap()
             .player
             .relocate([0.5, 110., 0.5]);
+        Ok(realm)
+    }
+
+    #[test]
+    fn directional_player_guards_stop_only_frontal_hits_and_axes_lower_either_hand()
+    -> anyhow::Result<()> {
+        use rustcraft_survival::{
+            CraftGrid, Stack,
+            life::{Aim, combat::SHIELD},
+        };
+        let (a, b) = ([1; 32], [2; 32]);
+        let mut grid = CraftGrid::default();
+        let banner = Stack::ominous_banner();
+        grid.slots[0] = Some(Stack::one(SHIELD));
+        grid.slots[1] = Some(banner);
+        let shield = grid.result(false).unwrap();
+        for offhand in [false, true] {
+            for (id, damage) in [(276, 7u8), (258, 9u8)] {
+                for front in [false, true] {
+                    let dir = tempfile::tempdir()?;
+                    let mut realm = melee_arena(dir.path())?;
+                    let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+                    let weapon = Stack::one(id);
+                    realm.explorers.get_mut(&a).unwrap().pack.items.belt[0] = Some(weapon);
+                    let actor = realm.explorers.get_mut(&b).unwrap();
+                    if offhand {
+                        actor.pack.items.belt[0] = Some(Stack::one(267));
+                        actor.gear.offhand = Some(shield);
+                    } else {
+                        actor.pack.items.belt[0] = Some(shield);
+                    }
+                    // Turn between raising and impact. The attack must use the
+                    // latest look direction, even before the next avatar tick.
+                    let sign = if front { 1. } else { -1. };
+                    let aim = Aim {
+                        feet: [3.5, 110., 0.5],
+                        direction: [sign, 0., 0.],
+                        hit: None,
+                        slot: 0,
+                        can_place: false,
+                    };
+                    layer
+                        .life
+                        .act(&mut layer.world, actor, aim, false, Some(Command::Use));
+                    layer.life.time += 6;
+                    realm.online.get_mut(&b).unwrap().player.yaw =
+                        -sign * std::f32::consts::FRAC_PI_2;
+                    let before = serde_json::to_value(&realm.explorers[&a].vitals)?;
+                    contact_swing(&mut realm, a, b);
+                    let actor = &realm.explorers[&b];
+                    let held = if offhand {
+                        actor.gear.offhand
+                    } else {
+                        actor.pack.items.belt[0]
+                    }
+                    .unwrap();
+                    assert_eq!(held.shield_banner(), Some(banner));
+                    assert_eq!(held.damage(), if front { u16::from(damage + 1) } else { 0 });
+                    assert_eq!(actor.vitals.health, if front { 20 } else { 20 - damage });
+                    assert_eq!(actor.weapon_pose.is_some(), !front || id != 258);
+                    let attacker = &realm.explorers[&a];
+                    assert_eq!(
+                        attacker.pack.items.belt[0].unwrap().damage(),
+                        if front {
+                            0
+                        } else if id == 258 {
+                            2
+                        } else {
+                            1
+                        }
+                    );
+                    if front {
+                        assert_eq!(serde_json::to_value(&attacker.vitals)?, before);
+                        assert_eq!(realm.online[&b].player.feet, aim.feet);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn refused_melee_does_not_spend_the_last_use_but_armor_can_absorb_a_real_hit()
+    -> anyhow::Result<()> {
+        use rustcraft_survival::{Stack, progress::Mode};
+        let dir = tempfile::tempdir()?;
+        let (a, b) = ([1; 32], [2; 32]);
+        let mut realm = melee_arena(dir.path())?;
         let swing = |realm: &mut Realm| contact_swing(realm, a, b);
         let last = Stack {
             meta: 249,
             ..Stack::one(292)
         };
-        let two = Stack { meta: 248, ..last };
-        realm.explorers.get_mut(&a).unwrap().pack.items.belt[0] = Some(two);
+        let three = Stack { meta: 247, ..last };
+        realm.explorers.get_mut(&a).unwrap().pack.items.belt[0] = Some(three);
         realm.explorers.get_mut(&b).unwrap().gear.armor[0] = Some(Stack::one(310));
         swing(&mut realm);
         // Armor absorbed the health loss. Both tools paid for the hit.
@@ -830,6 +927,54 @@ mod tests {
             realm.layers.get_mut(&Dimension::Overworld).unwrap(),
         );
         assert!(realm.online[&a].input.command.is_none());
+    }
+
+    #[test]
+    fn a_level_attack_clears_a_glider_but_a_low_attack_connects() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut realm = melee_arena(dir.path())?;
+        let [a, b] = [[1; 32], [2; 32]];
+        let members = BTreeSet::from([a, b]);
+        let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+        let target = &mut realm.online.get_mut(&b).unwrap().player;
+        target.relocate([3.5, 110.2, 0.5]);
+        assert!(
+            target
+                .glide_step(&mut layer.world, true, false, false)
+                .unwrap()
+                .airborne
+        );
+        for pitch in [0., -0.36] {
+            let source = realm.online.get_mut(&a).unwrap();
+            source.input.command = Some(Command::Attack);
+            source.player.yaw = std::f32::consts::FRAC_PI_2;
+            source.player.pitch = pitch;
+            melee(&mut realm.online, &mut realm.explorers, &members, layer);
+            assert_eq!(realm.online[&a].input.command.is_none(), pitch < 0.);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_held_sharpness_book_only_grants_damage_after_transfer_to_a_sword() -> anyhow::Result<()> {
+        use rustcraft_survival::{Stack, creative};
+        let (_, book) = creative::selection("enchanted_book_sharpness_5").unwrap();
+        let mut sword = Stack::one(276);
+        sword.enchant(book.spells());
+        assert_eq!(book.spells().level(16), 5);
+        for (item, health) in [(book, 19), (sword, 8)] {
+            let dir = tempfile::tempdir()?;
+            let (a, b) = ([1; 32], [2; 32]);
+            let mut realm = melee_arena(dir.path())?;
+            realm.explorers.get_mut(&a).unwrap().pack.items.belt[0] = Some(item);
+            contact_swing(&mut realm, a, b);
+            assert_eq!(realm.explorers[&b].vitals.health, health, "{item:?}");
+            assert_eq!(
+                realm.explorers[&a].pack.items.belt[0].unwrap().spells(),
+                book.spells()
+            );
+        }
+        Ok(())
     }
 
     #[test]

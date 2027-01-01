@@ -5,7 +5,47 @@ use super::Materials;
 use crate::Block;
 use Block::*;
 
+/// Precise properties for previews. Both generator palettes intentionally
+/// keep their original snow, fire, door hinges, switches, caps, moss and vines.
+pub(super) fn attachment(state: &str, turn: u64) -> Option<Block> {
+    let state = state.strip_prefix("rustcraft:").unwrap_or(state);
+    if state.starts_with("iron_door[")
+        || state.starts_with("stone_button[")
+        || state.starts_with("lever[")
+        || state.starts_with("red_mushroom_block[")
+        || state.starts_with("brown_mushroom_block[")
+        || state.starts_with("pale_moss_carpet[")
+        || state.starts_with("redstone_wire[")
+        || state.starts_with("fire[")
+    {
+        return Some(mapped(Materials::Extended, state, turn, true));
+    }
+    if let Some(depth) = state.strip_prefix("snow[layers=") {
+        return Block::snow_layer(depth.strip_suffix(']')?.parse().ok()?);
+    }
+    let flags = state.strip_prefix("vine[")?.strip_suffix(']')?;
+    let mut mask = 0;
+    for flag in flags.split(',') {
+        let Some(name) = flag.strip_suffix("=true") else {
+            continue;
+        };
+        if name == "up" {
+            mask |= 8;
+        } else {
+            let side = ["north", "east", "south", "west"]
+                .iter()
+                .position(|&s| s == name)?;
+            mask |= [16, 2, 32, 1][(side + (turn % 4) as usize) % 4];
+        }
+    }
+    Block::vine(mask)
+}
+
 pub(super) fn map(materials: Materials, state: &str, turn: u64) -> Block {
+    mapped(materials, state, turn, false)
+}
+
+fn mapped(materials: Materials, state: &str, turn: u64, preview: bool) -> Block {
     let state = state.strip_prefix("rustcraft:").unwrap_or(state);
     let Some((name, props)) = state.split_once('[') else {
         return material(materials, state);
@@ -25,6 +65,24 @@ pub(super) fn map(materials: Materials, state: &str, turn: u64) -> Block {
     let number = |key| prop(key).parse::<u8>().unwrap_or(0);
     let turn = (turn % 4) as usize;
     let wet = flag("waterlogged");
+
+    // Both generator palettes placed the same fresh flame. Reading the
+    // template's age in world generation would change unvisited columns.
+    if preview && base == Fire {
+        return Block::fire(number("age")).unwrap_or(Fire);
+    }
+    if base == Tnt && flag("unstable") {
+        return UnstableTnt;
+    }
+    if preview && base == PaleMossCarpet && prop("bottom") == "false" {
+        let mut mask = 0;
+        for (i, side) in ["north", "east", "south", "west"].into_iter().enumerate() {
+            if matches!(prop(side), "low" | "tall") {
+                mask |= [4, 2, 8, 1][(i + turn) % 4];
+            }
+        }
+        return Block::moss_fringe(mask).unwrap_or(Air);
+    }
 
     if name.ends_with("_slab") {
         let slab = base.slab().unwrap();
@@ -203,7 +261,7 @@ pub(super) fn map(materials: Materials, state: &str, turn: u64) -> Block {
         }
         _ => {}
     }
-    if base == MushroomStem {
+    if base == MushroomStem || preview && matches!(base, RedMushroomBlock | BrownMushroomBlock) {
         // A false face touches another mushroom block and exposes its pores.
         let mut pores = 0u8;
         for (i, key) in ["north", "east", "south", "west"].iter().enumerate() {
@@ -217,7 +275,7 @@ pub(super) fn map(materials: Materials, state: &str, turn: u64) -> Block {
         if prop("up") == "false" {
             pores |= 8;
         }
-        return Block::mushroom_stem(pores);
+        return base.with_mushroom_pores(pores);
     }
     if let Some(mut statue) = base.copper_statue() {
         statue.pose = match prop("copper_golem_pose") {
@@ -282,7 +340,7 @@ pub(super) fn map(materials: Materials, state: &str, turn: u64) -> Block {
     let block = match name {
         _ if name.ends_with("_door") => base
             .facing(forward)
-            .with_hinge(prop("hinge") == "left")
+            .with_hinge((preview || base != IronDoor) && prop("hinge") == "left")
             .door_state(half == "upper", flag("open")),
         _ if name.ends_with("_fence_gate") => base.facing(forward).door_state(false, flag("open")),
         // An open hatch occupies the side opposite its outward facing.
@@ -320,7 +378,9 @@ pub(super) fn map(materials: Materials, state: &str, turn: u64) -> Block {
             .attached(support)
             .unwrap()
             .with_tripwire_state(flag("attached"), flag("powered")),
-        "oak_button" | "jungle_button" | "tripwire_hook" => {
+        "oak_button" | "jungle_button" | "tripwire_hook" | "stone_button" | "lever"
+            if preview || !matches!(name, "stone_button" | "lever") =>
+        {
             let mount = match prop("face") {
                 "floor" => [0, -1, 0],
                 "ceiling" => [0, 1, 0],
@@ -337,6 +397,12 @@ pub(super) fn map(materials: Materials, state: &str, turn: u64) -> Block {
         "lever" if flag("powered") => OnLever,
         "repeater" | "comparator" if flag("powered") => PoweredRepeater,
         "redstone_torch" | "redstone_wall_torch" if !flag("lit") => UnlitRedstoneTorch,
+        "redstone_wire" if preview => Block::wire_state(
+            ["north", "south", "east", "west"]
+                .iter()
+                .all(|side| prop(side) == "none"),
+            number("power") > 0,
+        ),
         "redstone_wire" if number("power") > 0 => LitWire,
         "redstone_lamp" if !flag("lit") => BrownStainedGlass,
         "waxed_copper_bulb" if !flag("lit") => WaxedChiseledCopper,
@@ -987,6 +1053,42 @@ mod tests {
     }
 
     #[test]
+    fn fire_age_rotates_in_previews_without_aging_generated_flames() {
+        for age in 0..16 {
+            let state = format!(
+                "rustcraft:fire[age={age},east=true,north=false,south=false,up=true,west=false]"
+            );
+            for turn in 0..4 {
+                assert_eq!(super::attachment(&state, turn), Block::fire(age));
+                for materials in [Materials::Historical, Materials::Extended] {
+                    assert_eq!(super::map(materials, &state, turn), Block::Fire);
+                }
+            }
+        }
+        assert_eq!(super::attachment("fire[age=16]", 0), Some(Block::Fire));
+    }
+
+    #[test]
+    fn unstable_tnt_survives_template_rotation_and_debug_edits() {
+        for turn in 0..4 {
+            let tnt = map("rustcraft:tnt[unstable=true]", turn);
+            assert_eq!(tnt, Block::UnstableTnt);
+            assert_eq!(tnt.mining_state(), Block::Tnt);
+            for stable in ["tnt", "tnt[unstable=false]", "tnt[unstable=bad]"] {
+                assert_eq!(map(stable, turn), Block::Tnt);
+            }
+            for reverse in [false, true] {
+                let edits = tnt.property_edits(reverse);
+                assert_eq!(edits.len(), 1);
+                assert_eq!(edits[0].key, "unstable");
+                assert_eq!(edits[0].value, "true");
+                assert_eq!(edits[0].next, Some(Block::Tnt));
+                assert_eq!(Block::Tnt.property_edits(reverse)[0].next, Some(tnt));
+            }
+        }
+    }
+
+    #[test]
     fn material_aliases_and_substitutions_are_explicit() {
         assert!(!is_substitute(Materials::Historical, "oak_planks"));
         assert!(!is_substitute(
@@ -1231,6 +1333,17 @@ mod tests {
                     at(&format!("mushroom_stem[down=false,{key}=false,up=false]")).stem_pores(),
                     Some(12 | bits[turn])
                 );
+                for (name, cap) in [
+                    ("brown_mushroom_block", BrownMushroomBlock),
+                    ("red_mushroom_block", RedMushroomBlock),
+                ] {
+                    let state = format!("{name}[down=true,{key}=false,up=false]");
+                    assert_eq!(at(&state), cap);
+                    assert_eq!(
+                        super::attachment(&state, turn as u64),
+                        Some(cap.with_mushroom_pores(8 | bits[turn]))
+                    );
+                }
             }
             assert_eq!(
                 at("mushroom_stem[down=true,east=true,north=true,south=true,up=false,west=true]")

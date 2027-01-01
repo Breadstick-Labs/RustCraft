@@ -113,7 +113,10 @@ impl Brain {
         let Some(mut me) = entity.collision_body() else {
             return;
         };
-        if matches!(me.kind, Creature::Shulker | Creature::IronGolem) || entity.creaking_frozen() {
+        if me.kind.is_display()
+            || matches!(me.kind, Creature::Shulker | Creature::IronGolem)
+            || entity.creaking_frozen()
+        {
             return;
         }
         me.id = entity.id;
@@ -357,6 +360,10 @@ impl Navigation {
         Some(before)
     }
 
+    pub(super) fn waiting_for_route(&self, now: u64) -> bool {
+        self.route.is_empty() && self.retry_at > now
+    }
+
     pub(super) fn clear_route(&mut self) {
         self.route.clear();
         self.retry_at = 0;
@@ -381,7 +388,7 @@ impl Navigation {
                 return;
             }
         }
-        if let Some([x, y, z]) = w.slime_launch(e.at) {
+        if let Some([x, y, z]) = w.slime_launch_for(e.at, e.pressure_body()) {
             // The accepted stroke already supplied the first one-block
             // sweep at twenty ticks per second.
             self.recoil = None;

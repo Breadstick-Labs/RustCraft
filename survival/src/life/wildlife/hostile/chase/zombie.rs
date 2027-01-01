@@ -229,6 +229,19 @@ impl Pursuit {
 }
 
 impl Life {
+    pub(in crate::life) fn pigman_angry_at(&self, id: u64, owner: u64) -> bool {
+        if let Some(alarm) = self.brains.get(&id).and_then(|b| b.alarm) {
+            return alarm.owner == owner && alarm.until > self.time;
+        }
+        // Older saves have a shared or per-resident timer without an owner.
+        self.pigman_anger > self.time
+            || self
+                .environment
+                .angry
+                .get(&id)
+                .is_some_and(|&until| until > self.time)
+    }
+
     pub(in crate::life::wildlife) fn warn_zombies(
         &mut self,
         caller: Mob,

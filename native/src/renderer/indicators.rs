@@ -7,7 +7,7 @@ use rustcraft_voxel::Block;
 
 pub(crate) fn held(mode: Mode, stack: Option<Stack>) -> Option<u16> {
     stack
-        .filter(|s| mode == Mode::Creative && matches!(s.id, 4389..=4391))
+        .filter(|s| mode == Mode::Creative && matches!(s.id, 4389..=4391) && s.valid())
         .map(|s| s.id)
 }
 
@@ -15,6 +15,34 @@ pub(crate) fn held(mode: Mode, stack: Option<Stack>) -> Option<u16> {
 // floating marks and HUD identification still require the Creative tool.
 pub(crate) fn light_outline(block: rustcraft_voxel::Block, hand: Option<Stack>) -> bool {
     block.light_level().is_some() && hand.is_some_and(|s| s.id == 4390 && s.valid())
+}
+
+#[test]
+fn guide_marks_follow_the_targeting_hand_and_reject_invalid_light_levels() {
+    use rustcraft_survival::life::Explorer;
+
+    let mut actor = Explorer::default();
+    let light = Block::light(7, false);
+    for id in 4389..=4391 {
+        actor.gear.offhand = Some(Stack::one(id));
+        for main in [None, Some(Stack::one(278))] {
+            actor.pack.items.belt[2] = main;
+            let aiming = actor.targeting_stack(2);
+            assert_eq!(held(Mode::Creative, aiming), Some(id));
+            assert_eq!(held(Mode::Survival, aiming), None);
+            assert_eq!(light_outline(light, aiming), id == 4390);
+            assert_eq!(actor.pack.items.belt[2], main);
+        }
+        actor.pack.items.belt[2] = Some(Stack::one(4));
+        let aiming = actor.targeting_stack(2);
+        assert_eq!(held(Mode::Creative, aiming), None);
+        assert!(!light_outline(light, aiming));
+    }
+    actor.pack.items.belt[2] = Some(Stack {
+        meta: 17,
+        ..Stack::one(4390)
+    });
+    assert_eq!(held(Mode::Creative, actor.targeting_stack(2)), None);
 }
 
 #[test]

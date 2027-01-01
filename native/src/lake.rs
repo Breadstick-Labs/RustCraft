@@ -141,6 +141,7 @@ impl Lake {
                 fish: None,
                 elixirs: None,
                 notes: &[],
+                devices: Default::default(),
                 listener: view.eye.to_array(),
                 view_yaw: 0.,
                 encounter: &Default::default(),

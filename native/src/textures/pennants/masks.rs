@@ -2,12 +2,14 @@
 //! inventory and terrain shader sample the same masks and dyed fabric.
 use rustcraft_survival::Stack;
 
-pub(crate) const MASKS: [u32; 512] = masks();
+// The first plane has one word per pixel. The second has one halfword
+// per pixel, with the even pixel in the low half. See voxel.wgsl.
+pub(crate) const MASKS: [u32; 768] = masks();
 
-const fn masks() -> [u32; 512] {
-    let mut table = [0; 512];
+const fn masks() -> [u32; 768] {
+    let mut table = [0; 768];
     let mut i = 0;
-    while i < table.len() {
+    while i < 512 {
         let x = (i % 16) as i32;
         let y = (i / 16) as i32;
         let dx = (2 * x - 15).abs();
@@ -56,6 +58,36 @@ const fn masks() -> [u32; 512] {
             table[i] |= (marks[n] as u32) << n;
             n += 1;
         }
+        // Stencils in the append-only order of stations::STENCILS. Use
+        // strong central silhouettes so each reads on both sides of a flag.
+        let radius = dx * dx + dy * dy;
+        let stripe = (x + (y / 4 % 2) * 4) % 8;
+        let ring = radius >= 110 && radius <= 166;
+        let curl = ((x - 7) * (x - 7) + (y - 15) * (y - 15)) as usize;
+        let sigils = [
+            dx >= 15 - (y % 5) || dy >= 31 - (x % 5),
+            (radius <= 152 && (dx <= 3 || dy <= 3 || (dx - dy).abs() <= 2)) || radius <= 32,
+            y % 4 != 0 && stripe > 0,
+            (y >= 7 && y <= 24) && ((y - (x / 3 % 2) * 2) % 6 < 3),
+            (radius < 116 && radius > 12 && (dx <= 3 || dy <= 3 || (dx - dy).abs() <= 3)),
+            ring || (radius < 110 && (dy <= 1 || dx <= 1 || dy == 7 || 3 * dx + dy == 18)),
+            (curl >= 27 && curl <= 43 && (x > 8 || y > 12))
+                || (curl >= 6 && curl <= 15 && (x < 7 || y < 18))
+                || (y >= 9 && y <= 12 && x == 7),
+            (dy < 17 && dx + (dy / 2 - 4).abs() <= 8 && (dx >= 5 || dy >= 9))
+                || (dx <= 3 && dy <= 3),
+            (dx <= 11 && dy <= 7 && !(dy <= 3 && dx >= 3 && dx <= 5))
+                || (dy >= 9 && dy <= 11 && dx <= 5),
+            (dx * dx + (dy - 3) * (dy - 3) < 102
+                && y <= 18
+                && !(y >= 13 && y <= 15 && dx >= 3 && dx <= 7))
+                || (y >= 17 && y <= 22 && dx <= 7 && x % 3 != 0),
+        ];
+        let mut s = 0;
+        while s < sigils.len() {
+            table[512 + i / 2] |= (sigils[s] as u32) << (s + i % 2 * 16);
+            s += 1;
+        }
         i += 1;
     }
     table
@@ -79,15 +111,62 @@ pub(crate) fn packed(stack: Stack) -> u64 {
     (bits & ((1 << 54) - 1)) | (pattern << 54)
 }
 
+pub(crate) fn ink(pattern: u8, pixel: usize) -> bool {
+    match pattern {
+        1..=32 => MASKS[pixel] & (1 << (pattern - 1)) != 0,
+        35..=44 => {
+            MASKS[512 + pixel / 2] & (1 << (pixel % 2 * 16 + usize::from(pattern - 35))) != 0
+        }
+        _ => false,
+    }
+}
+
 pub(crate) fn colors(stack: Stack) -> [u8; 512] {
     let mut result = [(stack.id - 4257) as u8; 512];
     for (pattern, dye) in stack.banner_layers() {
-        let bit = 1 << (pattern - 1);
-        for (pixel, mask) in result.iter_mut().zip(&MASKS) {
-            if mask & bit != 0 {
+        for (i, pixel) in result.iter_mut().enumerate() {
+            if ink(pattern, i) {
                 *pixel = dye;
             }
         }
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustcraft_survival::stations::{STENCILS, stencil_pattern, weave};
+
+    #[test]
+    fn every_stencil_and_dye_matches_its_gpu_halfword_in_all_six_layers() {
+        let mut patterns = std::collections::HashSet::new();
+        for &(id, _) in STENCILS {
+            let stencil = Stack::one(id);
+            let pattern = stencil_pattern(stencil).unwrap();
+            let mut bits = [false; 512];
+            for (i, value) in bits.iter_mut().enumerate() {
+                let word = MASKS[512 + i / 2];
+                *value = word & (1 << (16 * (i % 2) + usize::from(pattern - 35))) != 0;
+            }
+            assert!(bits.contains(&true) && bits.contains(&false));
+            assert!(patterns.insert(bits));
+            for color in 0..16 {
+                let base = (color + 1) % 16;
+                let mut cloth = Stack::one(4257 + u16::from(base));
+                let dye = Stack::dye(15 - color).unwrap();
+                for i in 0..6 {
+                    cloth = weave([cloth, dye], pattern, Some(stencil)).unwrap();
+                    assert_eq!(
+                        packed(cloth) >> (10 * i),
+                        u64::from(pattern) << 4 | u64::from(color)
+                    );
+                    assert_eq!(
+                        colors(cloth),
+                        bits.map(|set| if set { color } else { base })
+                    );
+                }
+            }
+        }
+    }
 }

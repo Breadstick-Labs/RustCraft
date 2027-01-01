@@ -52,31 +52,15 @@ impl Furnace {
     pub fn result_at(block: Block, stack: Stack) -> Option<Stack> {
         match block.launch_id() {
             61 | 62 => Self::result_for(stack),
-            4294 if stack.valid() => {
-                // Tools and armor may already be worn or enchanted. Do not
-                // interpret damage as a material variant or return the wear.
-                let nugget = match stack.id {
-                    256..=258 | 267 | 292 | 302..=309 | 417 => 452,
-                    283..=286 | 294 | 314..=317 => 371,
-                    722 => 606,
-                    535..=537 | 725..=728 => return Self::result_for(stack),
-                    _ if stack.meta != 0
-                        && !matches!((stack.id, stack.meta), (218, 1) | (162, 5)) =>
-                    {
-                        return None;
-                    }
-                    _ => {
-                        return Self::result_for(stack).filter(|s| {
-                            matches!(
-                                (s.id, s.meta),
-                                (263..=266 | 331 | 371 | 388 | 452 | 560 | 605 | 606 | 647, 0)
-                                    | (351, 4)
-                            )
-                        });
-                    }
-                };
-                Some(Stack::one(nugget))
-            }
+            // Both ovens use the same recycling recipes, including worn
+            // and enchanted gear. Only ore variants can carry block metadata.
+            4294 => Self::result_for(stack).filter(|s| match (s.id, s.meta) {
+                (371 | 452 | 606, 0) => true,
+                (263..=266 | 331 | 388 | 560 | 605 | 647 | 775, 0) => {
+                    stack.meta == 0 || matches!((stack.id, stack.meta), (218, 1) | (162, 5))
+                }
+                _ => false,
+            }),
             4295 if stack.meta == 0 && stack.valid() => Self::result_for(stack).filter(|s| {
                 matches!(
                     s.id,
@@ -102,10 +86,12 @@ impl Furnace {
         }
     }
 
-    /// Equipment takes the full ten seconds to recycle even in a blast
-    /// furnace. Burn rate still depends on the station, independent of input.
+    /// A saved blast furnace may be past the new 100-tick deadline.
+    /// Finish that piece on its original schedule. New jobs never reach
+    /// this range, so we need no version field or persistent speed flag.
     pub fn recipe_ticks(&self, block: Block) -> u16 {
         if block.launch_id() == 4294
+            && (100..200).contains(&self.cook_ticks)
             && self
                 .input
                 .and_then(|s| Self::result_at(block, s))
@@ -120,7 +106,6 @@ impl Furnace {
     /// Progress belongs to the recipe. Swapping emerald ore grades
     /// changes the recipe even though both produce the same gem.
     pub(crate) fn input_changed(&mut self, previous: Option<Stack>) {
-        // Distinct recyclable equipment has no ordinary smelting recipe.
         if previous.map(|s| s.id) != self.input.map(|s| s.id)
             || previous.and_then(Self::recipe) != self.input.and_then(Self::recipe)
         {
@@ -156,6 +141,11 @@ impl Furnace {
         // even if there is no room for another finished item.
         if self.burn_left == 0 && (self.fuel.is_none() || self.input.is_none()) {
             self.cook_ticks = self.cook_ticks.saturating_sub(2).min(cook_time);
+            // Keep the same fraction if a legacy piece cools back into
+            // the range shared with new blast furnace jobs.
+            if block.launch_id() == 4294 && cook_time == 200 && self.cook_ticks < 100 {
+                self.cook_ticks /= 2;
+            }
             return;
         }
         let Some(product) = self.product_at(block) else {

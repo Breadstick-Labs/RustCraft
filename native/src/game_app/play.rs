@@ -280,7 +280,7 @@ impl Desktop {
         }
         self.menu = Menu::Paused;
         self.previous_feet = None;
-        self.preview_feet = None;
+        self.preview_player = None;
         self.palette.cancel_drag();
         self.palette.crafting_requested = false;
         self.input.cancel_use();
@@ -302,6 +302,11 @@ impl Desktop {
     }
 
     fn turn(&mut self, radians: egui::Vec2) {
+        let radians = if self.scoping() {
+            radians * 0.1
+        } else {
+            radians
+        };
         self.player.yaw = self.boat_look.turn(self.player.yaw, radians.x);
         self.player.pitch = (self.player.pitch - radians.y).clamp(-1.54, 1.54);
     }

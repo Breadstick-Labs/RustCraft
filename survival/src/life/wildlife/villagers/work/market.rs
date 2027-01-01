@@ -19,7 +19,8 @@ enum Counters {
     Fisherman([u8; 12]),
     OriginalCleric([u8; 2]),
     Cleric {
-        cleric: [u8; 10],
+        #[serde(deserialize_with = "read_cleric_stock")]
+        cleric: [u8; 11],
     },
     Armorer {
         armorer: [u8; 18],
@@ -34,9 +35,17 @@ enum Counters {
     },
     Librarian {
         librarian: [u8; 15],
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        expanded: bool,
     },
     Cartographer {
-        cartographer: [u8; 6],
+        #[serde(deserialize_with = "read_chart_stock")]
+        cartographer: [u8; 10],
+    },
+    // Keep the old board and depleted banners for established customers.
+    // A new resident draws from thirteen possible rows, ten at most active.
+    RegionalCartographer {
+        cartographer: [u8; 13],
     },
     Leatherworker {
         leatherworker: [u8; 12],
@@ -50,6 +59,43 @@ enum Counters {
     Weaponsmith {
         weaponsmith: [u8; 9],
     },
+}
+
+// Only the added master's bottle starts at full stock.
+fn read_cleric_stock<'de, D: serde::Deserializer<'de>>(de: D) -> Result<[u8; 11], D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Saved {
+        Current([u8; 11]),
+        Earlier([u8; 10]),
+    }
+    Ok(match Saved::deserialize(de)? {
+        Saved::Current(stock) => stock,
+        Saved::Earlier(old) => {
+            let mut stock = [0; 11];
+            stock[..10].copy_from_slice(&old);
+            stock
+        }
+    })
+}
+
+// Preserve the first six trade positions, including depleted offers.
+// Only accept the two actual array lengths. The new four rows start fresh.
+fn read_chart_stock<'de, D: serde::Deserializer<'de>>(de: D) -> Result<[u8; 10], D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Saved {
+        Current([u8; 10]),
+        Earlier([u8; 6]),
+    }
+    Ok(match Saved::deserialize(de)? {
+        Saved::Current(stock) => stock,
+        Saved::Earlier(old) => {
+            let mut stock = [0; 10];
+            stock[..6].copy_from_slice(&old);
+            stock
+        }
+    })
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -67,7 +113,9 @@ impl Supply {
             Counters::Toolsmith { .. } => Profession::Toolsmith,
             Counters::Fletcher { .. } => Profession::Fletcher,
             Counters::Librarian { .. } => Profession::Librarian,
-            Counters::Cartographer { .. } => Profession::Cartographer,
+            Counters::Cartographer { .. } | Counters::RegionalCartographer { .. } => {
+                Profession::Cartographer
+            }
             Counters::Leatherworker { .. } => Profession::Leatherworker,
             Counters::Mason { .. } => Profession::Mason,
             Counters::Shepherd { .. } => Profession::Shepherd,
@@ -85,8 +133,9 @@ impl Supply {
             Counters::Armorer { armorer, .. } => armorer,
             Counters::Toolsmith { toolsmith } => toolsmith,
             Counters::Fletcher { fletcher } => fletcher,
-            Counters::Librarian { librarian } => librarian,
+            Counters::Librarian { librarian, .. } => librarian,
             Counters::Cartographer { cartographer } => cartographer,
+            Counters::RegionalCartographer { cartographer } => cartographer,
             Counters::Leatherworker { leatherworker } => leatherworker,
             Counters::Mason { mason } => mason,
             Counters::Shepherd { shepherd } => shepherd,
@@ -104,8 +153,9 @@ impl Supply {
             Counters::Armorer { armorer, .. } => armorer,
             Counters::Toolsmith { toolsmith } => toolsmith,
             Counters::Fletcher { fletcher } => fletcher,
-            Counters::Librarian { librarian } => librarian,
+            Counters::Librarian { librarian, .. } => librarian,
             Counters::Cartographer { cartographer } => cartographer,
+            Counters::RegionalCartographer { cartographer } => cartographer,
             Counters::Leatherworker { leatherworker } => leatherworker,
             Counters::Mason { mason } => mason,
             Counters::Shepherd { shepherd } => shepherd,
@@ -123,7 +173,7 @@ impl TryFrom<Counters> for Supply {
     fn try_from(value: Counters) -> Result<Self, Self::Error> {
         let supply = match value {
             Counters::OriginalCleric(pair) => {
-                let mut cleric = [0; 10];
+                let mut cleric = [0; 11];
                 cleric[..2].copy_from_slice(&pair);
                 Self(Counters::Cleric { cleric })
             }
@@ -146,9 +196,10 @@ pub struct MarketStock {
     pub id: u64,
     level: u8,
     sold_out: u16,
-    // Compact frames use a positional encoding. Always emit this bit.
-    #[serde(default)]
-    expanded_armorer: bool,
+    // Compact frames keep the same positional bit. The job determines
+    // whether to expand armor, map or enchanted book sales.
+    #[serde(default, rename = "expanded_armorer")]
+    expanded_draw: bool,
     #[serde(default)]
     prices: Option<[i8; 10]>,
 }
@@ -163,6 +214,12 @@ pub struct MarketOffer {
 }
 
 impl MarketOffer {
+    /// Keep saved rows and hotbar positions stable in worlds without landmarks.
+    /// The ordinary blank map still works there.
+    pub fn available_in(self, generator: rustcraft_voxel::Generator) -> bool {
+        generator.has_landmarks() || self.goods.explorer_landmark().is_none()
+    }
+
     /// An emerald selects a sale. Draw the second stack from
     /// the customer's belt and bag. Apply nothing until all goods fit.
     pub fn exchange(self, items: &Inventory, slot: usize) -> Option<Inventory> {
@@ -175,6 +232,21 @@ impl MarketOffer {
             consume(&mut result.belt[slot]);
         }
         self.deliver(&mut result).then_some(result)
+    }
+
+    /// A price can be paid from the offhand only when the selected slot
+    /// is empty. That slot remains available for the goods, even if the
+    /// payment leaves change in the offhand.
+    pub fn payable(self, items: &Inventory, slot: usize, offhand: Option<Stack>) -> bool {
+        match items.belt.get(slot) {
+            Some(None) => {
+                !self.sold_out
+                    && offhand.is_some_and(|s| s.covers(self.cost))
+                    && self.deliver(&mut items.clone())
+            }
+            Some(Some(_)) => self.exchange(items, slot).is_some(),
+            None => false,
+        }
     }
 
     pub(super) fn deliver(self, result: &mut Inventory) -> bool {
@@ -231,10 +303,13 @@ impl MarketStock {
             Profession::Fisherman => (0x6965_8343_f26b_f5b7, 4, [0, 0, 2, 3, 5]),
             Profession::Librarian => return listings::lectern(self.id, self.level).into(),
             Profession::Weaponsmith => return listings::grindstone(self.id, self.level).into(),
+            Profession::Cartographer if self.expanded_draw => {
+                return listings::guild::regional(self.id, self.level);
+            }
             Profession::Mason | Profession::Shepherd | Profession::Cartographer => {
                 return listings::guild::draw(job, self.id, self.level);
             }
-            _ => return listings::forge::draw(job, self.id, self.level, self.expanded_armorer),
+            _ => return listings::forge::draw(job, self.id, self.level, self.expanded_draw),
         };
         let draw = mix(self.id ^ salt);
         let first = draw % count;
@@ -251,15 +326,24 @@ impl MarketStock {
     }
 
     // Send the variant only when it changes a currently visible row.
-    fn distinct_armorer_draw(self, job: Profession) -> bool {
-        job == Profession::Armorer
-            && (3..=5).contains(&self.level)
-            && listings::forge::draw(job, self.id, self.level, true)
-                != listings::forge::draw(job, self.id, self.level, false)
+    fn alternative(self, job: Profession) -> bool {
+        match job {
+            Profession::Armorer => {
+                (3..=5).contains(&self.level)
+                    && listings::forge::draw(job, self.id, self.level, true)
+                        != listings::forge::draw(job, self.id, self.level, false)
+            }
+            Profession::Cartographer => (2..=5).contains(&self.level),
+            // The four lectern tiers can each omit their book sale.
+            Profession::Librarian => {
+                self.choices(job) & ((1 << 1) | (1 << 4) | (1 << 7) | (1 << 10)) != 0
+            }
+            _ => false,
+        }
     }
 
     fn fits(self, job: Profession) -> bool {
-        if self.expanded_armorer && !self.distinct_armorer_draw(job) {
+        if self.expanded_draw && !self.alternative(job) {
             return false;
         }
         let choices = self.choices(job);
@@ -340,7 +424,8 @@ impl MarketStock {
             return None;
         }
         let choices = self.choices(look.profession);
-        let mut offers = listings::offers(look, self.id, self.sold_out, choices);
+        let mut offers =
+            listings::offers(look, self.id, self.sold_out, choices, self.expanded_draw);
         let sales = hand.is_some_and(|s| s.id == EMERALD);
         offers
             .clone()
@@ -384,7 +469,7 @@ impl Career {
                 self.produce = None;
             } else if let Some(post) = self.site.and_then(|p| w.loaded_block(p)) {
                 self.produce = match (job, post.launch_id()) {
-                    (Profession::Cleric, 117) => Some(Supply(Counters::Cleric { cleric: [0; 10] })),
+                    (Profession::Cleric, 117) => Some(Supply(Counters::Cleric { cleric: [0; 11] })),
                     (Profession::Armorer, 4294) => {
                         if self.produce.as_ref().is_some_and(|s| s.job() == job) {
                             return;
@@ -400,12 +485,15 @@ impl Career {
                     (Profession::Fletcher, 4292) => {
                         Some(Supply(Counters::Fletcher { fletcher: [0; 12] }))
                     }
-                    (Profession::Librarian, 4290) => {
-                        Some(Supply(Counters::Librarian { librarian: [0; 15] }))
-                    }
-                    (Profession::Cartographer, 4291) => Some(Supply(Counters::Cartographer {
-                        cartographer: [0; 6],
+                    (Profession::Librarian, 4290) => Some(Supply(Counters::Librarian {
+                        librarian: [0; 15],
+                        expanded: true,
                     })),
+                    (Profession::Cartographer, 4291) => {
+                        Some(Supply(Counters::RegionalCartographer {
+                            cartographer: [0; 13],
+                        }))
+                    }
                     (Profession::Leatherworker, 118) => Some(Supply(Counters::Leatherworker {
                         leatherworker: [0; 12],
                     })),
@@ -439,11 +527,15 @@ impl Career {
             id,
             level,
             sold_out: 0,
-            expanded_armorer: false,
+            expanded_draw: false,
             prices: None,
         };
-        stock.expanded_armorer = matches!(&supply.0, Counters::Armorer { expanded: true, .. })
-            && stock.distinct_armorer_draw(job);
+        stock.expanded_draw = matches!(
+            supply.0,
+            Counters::Armorer { expanded: true, .. }
+                | Counters::RegionalCartographer { .. }
+                | Counters::Librarian { expanded: true, .. }
+        ) && stock.alternative(job);
         let choices = stock.choices(job);
         for (i, (&used, listing)) in supply.used().iter().zip(listings(job)).enumerate() {
             if choices & (1 << i) != 0 && used >= listing.limit {

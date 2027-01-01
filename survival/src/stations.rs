@@ -6,6 +6,8 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 
+mod shields;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Finish {
     pub station: Cell,
@@ -51,8 +53,41 @@ pub const PATTERNS: &[&str] = &[
     "Base Gradient",
 ];
 
+// Appearance words 33 and 34 expand the two historical outpost tails in
+// the terrain shader. Keep them invalid in saved banner layers.
+const FIRST_STENCIL: u8 = 35;
+pub(crate) const GLOBE: u16 = 770;
+pub(crate) const FLOW: u16 = 768;
+pub(crate) const GUSTER: u16 = 771;
+pub(crate) const SNOUT: u16 = 773;
+pub const STENCILS: &[(u16, &str)] = &[
+    (765, "Bordure Indented"),
+    (766, "Creeper Charge"),
+    (767, "Field Masoned"),
+    (FLOW, "Flow"),
+    (769, "Flower Charge"),
+    (GLOBE, "Globe"),
+    (GUSTER, "Guster"),
+    (772, "Thing"),
+    (SNOUT, "Snout"),
+    (774, "Skull Charge"),
+];
+const _: () = assert!(PATTERNS.len() == 32 && STENCILS.len() + FIRST_STENCIL as usize <= 64);
+
+pub fn stencil_pattern(stack: Stack) -> Option<u8> {
+    let i = STENCILS.iter().position(|&(id, _)| id == stack.id)?;
+    stack.valid().then_some(FIRST_STENCIL + i as u8)
+}
+
+pub fn pattern_name(pattern: u8) -> Option<&'static str> {
+    if let Some(i) = pattern.checked_sub(FIRST_STENCIL) {
+        return STENCILS.get(usize::from(i)).map(|&(_, name)| name);
+    }
+    PATTERNS.get(usize::from(pattern.checked_sub(1)?)).copied()
+}
+
 fn known(pattern: u8) -> bool {
-    pattern > 0 && usize::from(pattern) <= PATTERNS.len()
+    pattern_name(pattern).is_some()
 }
 
 // The six loom slots retain their original ten-bit packing. The high nibble
@@ -171,6 +206,19 @@ impl Stack {
 }
 
 pub fn preview([banner, dye]: [Stack; 2], pattern: u8) -> Option<Stack> {
+    weave([banner, dye], pattern, None)
+}
+
+/// The pattern uniquely identifies its reusable stencil. Recheck the actual
+/// third slot here so an earlier quote cannot survive a stencil swap.
+pub fn weave([banner, dye]: [Stack; 2], pattern: u8, stencil: Option<Stack>) -> Option<Stack> {
+    if let Some(stack) = stencil {
+        if stencil_pattern(stack)? != pattern {
+            return None;
+        }
+    } else if usize::from(pattern) > PATTERNS.len() {
+        return None;
+    }
     let color = dye.dye_color()?;
     if !banner.is_banner() || !banner.valid() || !known(pattern) {
         return None;
@@ -187,6 +235,14 @@ pub fn preview([banner, dye]: [Stack; 2], pattern: u8) -> Option<Stack> {
     })
 }
 
+impl Stack {
+    /// The route stores its validated target directly. Copying it needs no
+    /// atlas lookup. Its destination remains fixed.
+    pub fn marked_route(self) -> bool {
+        (820..=835).contains(&self.id) && self.meta != 0 && self.valid()
+    }
+}
+
 impl Station {
     pub fn input_slot(&self, stack: Stack) -> Option<Slot> {
         if !stack.valid() {
@@ -196,7 +252,9 @@ impl Station {
             (Self::Beacon(_), _, _) if crate::channel::payment(stack) => Some(Slot::Grid(0)),
             (Self::Loom(_), 4257..=4272, _) => Some(Slot::Grid(0)),
             (Self::Loom(_), _, _) if stack.dye_color().is_some() => Some(Slot::Grid(1)),
+            (Self::Loom(_), _, _) if stencil_pattern(stack).is_some() => Some(Slot::Grid(2)),
             (Self::Cartography(..), 358 | 339 | 102, 0) => Some(Slot::Grid(1)),
+            (Self::Cartography(..), _, _) if stack.marked_route() => Some(Slot::Grid(0)),
             (Self::Cartography(..), 358, _)
                 if matches!(
                     stack.components(),
@@ -225,9 +283,20 @@ impl Station {
     }
 }
 
-pub fn map_action(info: Option<(u8, bool)>, material: Option<Stack>) -> Option<&'static str> {
-    let (level, locked) = info?;
+pub fn map_action(
+    info: Option<(u8, bool)>,
+    source: Option<Stack>,
+    material: Option<Stack>,
+) -> Option<&'static str> {
+    let map = source?;
     let item = material.filter(|s| s.valid() && s.meta == 0)?;
+    if map.marked_route() {
+        return (item.id == 358).then_some("Clone");
+    }
+    if map.id != 358 || map.meta == 0 || !map.valid() {
+        return None;
+    }
+    let (level, locked) = info?;
     match item.id {
         358 => Some("Clone"),
         102 if !locked => Some("Lock"),

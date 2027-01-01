@@ -10,6 +10,7 @@ use rustcraft_survival::{
 };
 use std::sync::OnceLock;
 
+mod fireworks;
 mod magic;
 pub(crate) use magic::casting;
 
@@ -25,6 +26,8 @@ enum Model {
     BrownEgg,
     Pearl,
     Splash,
+    Experience,
+    Rocket,
     Ghast,
     Blaze,
     Eye,
@@ -65,6 +68,12 @@ pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &ActorView) {
             },
             velocity,
         ),
+        Body::Thrown {
+            item: rustcraft_survival::fireworks::ROCKET,
+            velocity,
+        } => {
+            return fireworks::draw(vertices, e, velocity);
+        }
         Body::Thrown { item, velocity } => (
             match item {
                 262 => Model::Arrow,
@@ -75,6 +84,7 @@ pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &ActorView) {
                 },
                 368 => Model::Pearl,
                 373 => Model::Splash,
+                841 => Model::Experience,
                 51 => Model::Ghast,
                 377 => Model::Blaze,
                 _ => Model::Snowball,
@@ -236,10 +246,16 @@ fn orientation([x, y, z]: Point) -> Mat3 {
     Mat3::from_quat(rotation)
 }
 
+const EYE_HALF_DEPTH: f32 = 0.126;
+
 // An inserted eye shows the same iris on the upward face of its socket.
 pub(crate) fn eye(vertices: &mut Vec<Vertex>, at: Point, inserted: bool) {
     let transform = if inserted {
+        // Fit the model between the rim and the top
+        // of the cell while leaving a thrown eye unchanged.
+        let half = (16. - f32::from(rustcraft_voxel::shape::END_FRAME_HEIGHT)) / 32.;
         Mat3::from_quat(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
+            * Mat3::from_diagonal(Vec3::new(1., 1., half / EYE_HALF_DEPTH))
     } else {
         // In flight the Classic eye is the size of other thrown items.
         // It fills a half-block socket once placed.
@@ -276,7 +292,9 @@ impl Model {
                 Self::SkeletonArrow => arrow(&mut mesh, true, None),
                 Self::Ghast => fireball(&mut mesh, false),
                 Self::Blaze => fireball(&mut mesh, true),
-                Self::Splash => splash(&mut mesh, None),
+                Self::Splash => splash(&mut mesh, None, false),
+                Self::Experience => splash(&mut mesh, None, true),
+                Self::Rocket => fireworks::shell(&mut mesh),
                 Self::Snowball
                 | Self::GolemSnowball
                 | Self::IceBall
@@ -356,7 +374,7 @@ fn round(out: &mut Vec<Vertex>, model: Model) {
         }
         // The wider Classic corners otherwise touch the pearl’s dark rim.
         Model::Pearl => (368, [0.104; 3], [5.30; 2]),
-        Model::Eye => (381, [0.25, 0.25, 0.126], [5.95; 2]),
+        Model::Eye => (381, [0.25, 0.25, EYE_HALF_DEPTH], [5.95; 2]),
         Model::GolemSnowball => (332, [0.096; 3], [4.95; 2]),
         Model::IceBall => (rustcraft_survival::alchemy::ICE_BALL, [0.125; 3], [4.8; 2]),
         _ => (332, [0.092; 3], [4.95; 2]),
@@ -521,7 +539,7 @@ fn loaded(stack: Stack) -> Option<&'static [Vertex]> {
             if form == Delivery::Tipped {
                 arrow(&mut mesh, false, Some(ProjectileInk::Coated(f)));
             } else {
-                splash(&mut mesh, Some((f, form)));
+                splash(&mut mesh, Some((f, form)), false);
             }
         }
         mesh
@@ -694,6 +712,7 @@ fn splash(
         rustcraft_survival::alchemy::Formula,
         rustcraft_survival::alchemy::Delivery,
     )>,
+    experience: bool,
 ) {
     // Original projectiles have no associated dose. Preserve the violet
     // glass in old worlds and ungraded Studio shots.
@@ -713,7 +732,9 @@ fn splash(
     // Each row starts a band of glass, fluid or cork, bottom to top.
     let uncraftable =
         recipe.is_some_and(|(f, _)| f.kind() == rustcraft_survival::alchemy::Kind::Uncraftable);
-    let [base, dose, rim] = if let Some((f, _)) = recipe {
+    let [base, dose, rim] = if experience {
+        [[0.08, 0.34, 0.34], [0.38, 0.83, 0.25], [0.90, 1., 0.43]]
+    } else if let Some((f, _)) = recipe {
         let dye = item_art::solution(f).map(|n| f32::from(n) / 255.);
         [dye.map(|v| v * 0.62), dye, dye.map(|v| v * 0.68 + 0.32)]
     } else {
@@ -1121,6 +1142,8 @@ mod tests {
             Model::BrownEgg,
             Model::Pearl,
             Model::Splash,
+            Model::Experience,
+            Model::Rocket,
             Model::Ghast,
             Model::Blaze,
             Model::WindCharge,

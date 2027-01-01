@@ -156,8 +156,9 @@ pub struct Column {
     chests: Option<Arc<Vec<(u32, ChestSource)>>>,
     // Chest positions reflect live blocks, including edits and unlooted chests.
     chest_cells: Option<Arc<Vec<u32>>>,
-    // Generated tower mounts only. A player replacement is always an edit.
+    // Generated mounts and trial pots only. A player replacement is always an edit.
     site_banners: Option<Arc<Vec<u32>>>,
+    site_pots: Option<Arc<Vec<u32>>>,
     nests: Option<Arc<honey::Nests>>,
     pollen: Option<Arc<Vec<u32>>>,
     // Track only cage cells. Installing terrain must not scan all 32,768 blocks.
@@ -218,6 +219,7 @@ impl Column {
             chests: None,
             chest_cells: None,
             site_banners: None,
+            site_pots: None,
             nests: None,
             pollen: None,
             cages: None,
@@ -262,11 +264,11 @@ impl Column {
                     .collect(),
             ));
         }
-        if let Some(banners) = &self.site_banners {
-            dest.site_banners = Some(Arc::new(
-                banners.iter().copied().filter_map(translate).collect(),
-            ));
-        }
+        let remap = |indices: &Arc<Vec<u32>>| {
+            Arc::new(indices.iter().copied().filter_map(translate).collect())
+        };
+        dest.site_banners = self.site_banners.as_ref().map(remap);
+        dest.site_pots = self.site_pots.as_ref().map(remap);
         if let Some(nests) = &self.nests {
             Arc::make_mut(dest.nests.get_or_insert_with(Arc::default)).wild =
                 nests.wild.iter().copied().filter_map(translate).collect();
@@ -506,6 +508,19 @@ impl Column {
 
     pub fn site_banners(&self, pos: ChunkPos) -> impl Iterator<Item = [i32; 3]> + '_ {
         self.indexed_positions(pos, &self.site_banners)
+    }
+
+    pub(crate) fn place_trial_pot(&mut self, x: usize, y: i32, z: usize, turn: u8) {
+        if self.get_signed(x, y, z) != Block::Air || !self.get_signed(x, y - 1, z).is_solid() {
+            return;
+        }
+        self.set_signed(x, y, z, Block::decorated_pot(turn, false, false));
+        let key = (((y - self.min_y) as usize * WIDTH + z) * WIDTH + x) as u32;
+        Arc::make_mut(self.site_pots.get_or_insert_with(Arc::default)).push(key);
+    }
+
+    pub(crate) fn site_pots(&self, pos: ChunkPos) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.indexed_positions(pos, &self.site_pots)
     }
 
     pub fn creaking_hearts(&self, pos: ChunkPos) -> impl Iterator<Item = [i32; 3]> + '_ {

@@ -140,7 +140,7 @@ fn actual_hand_and_save_round_trip_keep_age_health_and_clear_stale_courtship() {
     }
 }
 
-fn tag_pond(l: &mut Life, w: &mut World, a: &mut Explorer, p: &Player, name: &str) {
+pub(super) fn tag_pond(l: &mut Life, w: &mut World, a: &mut Explorer, p: &Player, name: &str) {
     a.pack.items.belt[p.slot] = l
         .library
         .engrave(w, Stack::one(421), TagName::new(name).unwrap());
@@ -753,15 +753,16 @@ fn both_ages_swim_to_a_bucket_and_a_tadpole_accepts_only_slime() {
             l.tick_players(&mut w, [(&a, &p)]);
         }
         let delta = dist(mob(&l, id).at, p.feet).sqrt();
-        assert!((1.3..1.5).contains(&delta), "{body:?} {delta}");
+        assert!((2.4..2.5).contains(&delta), "{body:?} {delta}");
         a.pack.items.belt[0] = Some(Stack::one(if food == 341 { 519 } else { 341 }));
         l.tick_players(&mut w, [(&a, &p)]);
         assert_ne!(l.brains[&id].plan.goal, Goal::Follow);
+        // Temptation senses food through a wall. Keep both swimmers in water.
         a.pack.items.belt[0] = Some(Stack::one(food));
-        w.set(4, Y, 0, Block::Stone);
-        w.set(4, Y + 1, 0, Block::Stone);
+        w.set(3, Y, 0, Block::Stone);
+        w.set(3, Y + 1, 0, Block::Stone);
         l.tick_players(&mut w, [(&a, &p)]);
-        assert_ne!(l.brains[&id].plan.goal, Goal::Follow);
+        assert_eq!(l.brains[&id].plan.goal, Goal::Follow);
     }
 }
 

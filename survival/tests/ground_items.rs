@@ -64,6 +64,84 @@ fn log(life: &Life) -> Point {
 }
 
 #[test]
+fn a_drop_dampens_its_own_landing_or_lands_on_a_quiet_surface() {
+    use Block::*;
+    let sensor = [-2, 110, -3];
+    for (item, base, surface, x, height, frequency) in [
+        (Stone, Stone, Air, 0.5, 110., 2),
+        (WhiteWoolSlab, Stone, Air, 0.5, 110., 0),
+        (BlackWoolStairs, Stone, Air, 0.5, 110., 0),
+        (Stone, Stone, WhiteCarpet, 0.5, 110.0625, 0),
+        (Stone, Stone, BlackWoolSlab, 0.5, 110.5, 0),
+        (Stone, BlackWool, Slab, 0.5, 110.5, 2),
+        // For equal-height contacts, choose the closest support, then the higher x.
+        (Stone, BlackWool, Air, -0.0625, 110., 2),
+        (Stone, BlackWool, Air, 0., 110., 0),
+        (Stone, BlackWool, Air, 0.0625, 110., 0),
+        // The edge of a stack touches the carpet up to 1/8 block away.
+        (Stone, Stone, WhiteCarpet, -0.0625, 110.0625, 0),
+        (Stone, Stone, WhiteCarpet, -0.1875, 110., 2),
+    ] {
+        let (mut world, mut life, _) = field();
+        world.set(sensor[0], sensor[1], sensor[2], SculkSensor);
+        world.set(0, 109, -3, base);
+        world.set(0, 110, -3, surface);
+        let stack = rustcraft_survival::placement::pick(item).unwrap();
+        life.drop_stack([x, 112., -2.5], stack);
+        for _ in 0..16 {
+            life.tick(&mut world, &[FEET]);
+        }
+        let drop = life
+            .entities
+            .iter()
+            .find(|e| matches!(e.body, Body::Drop(s) if s == stack))
+            .unwrap();
+        assert_eq!(
+            (drop.at[1], life.machines.sculk_frequency(sensor)),
+            (height, frequency),
+            "{item:?} on {surface:?} over {base:?} at x={x}"
+        );
+    }
+}
+
+#[test]
+fn submerged_touchdown_on_a_waterlogged_slab_is_quiet() {
+    use Block::*;
+    let (mut world, mut life, _) = field();
+    world.set(-2, 110, -3, SculkSensor);
+    world.set(0, 110, -3, WetSlab);
+    life.drop_stack([0.5, 112., -2.5], Stack::one(17));
+    let mut touched = false;
+    for _ in 0..16 {
+        life.tick(&mut world, &[FEET]);
+        touched |= log(&life)[1] == 110.5;
+    }
+    assert!(touched);
+    assert_eq!(life.machines.sculk_frequency([-2, 110, -3]), 0);
+}
+
+#[test]
+fn a_toss_can_slide_to_another_surface_or_off_the_edge_on_touchdown() {
+    use Block::*;
+    use rustcraft_voxel::player::{move_pickup, pickup_support};
+    let (mut world, _, _) = field();
+    for (from, to, expected) in [
+        (Stone, BlackWool, BlackWool),
+        (BlackWool, Stone, Stone),
+        (BlackWool, Air, BlackWool),
+    ] {
+        world.set(-1, 109, -3, from);
+        world.set(0, 109, -3, to);
+        let start = [-0.25, 110.125, -2.5];
+        let mut at = start;
+        let mut velocity = [0.5, -0.25, 0.];
+        move_pickup(&mut world, &mut at, &mut velocity);
+        assert_eq!(at, [0.25, 110., -2.5]);
+        assert_eq!(pickup_support(&mut world, at, start), Some(expected));
+    }
+}
+
+#[test]
 fn a_log_on_top_of_an_adjacent_stump_is_reachable_at_chest_height() {
     let (mut world, mut life, mut actor) = field();
     world.set(0, 110, -1, Block::Log);
@@ -183,6 +261,9 @@ fn check_partial_pickup(mode: Mode) {
     let (mut world, mut life, mut actor) = field();
     actor.mode = mode;
     actor.journal.award(Goal::Pack);
+    // Start the player with empty hands. The full stacks below are test
+    // fixtures, not evidence of a log collected before joining the world.
+    life.tick_actor(&mut world, &mut actor, FEET, false);
     let logs = |count| {
         Some(Stack {
             count,

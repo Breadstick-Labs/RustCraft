@@ -17,6 +17,37 @@ pub(super) struct Plan {
 }
 
 impl Plan {
+    // Dynamic recipes keep the exact colors in their results. Generate
+    // the illustrated example with the same grid used by the player.
+    fn sample(inputs: &[Ingredient]) -> Self {
+        let mut cells = [None; 9];
+        for (i, &input) in inputs.iter().enumerate() {
+            cells[i / 2 * 3 + i % 2] = Some(input);
+        }
+        let grid = rustcraft_survival::CraftGrid {
+            slots: cells.map(|i| i.map(|input| input.stack)),
+        };
+        Self {
+            output: grid.result(false).expect("valid crafting example"),
+            cells,
+            side: 2,
+            shapeless: true,
+        }
+    }
+
+    fn fireworks() -> [Self; 3] {
+        use rustcraft_survival::fireworks;
+        let powder = Ingredient::any(289);
+        let paper = Ingredient::any(339);
+        let red = Self::sample(&[powder, Ingredient::any_dye(1).unwrap()]);
+        let mut star = Ingredient::any(fireworks::STAR);
+        star.stack = red.output;
+        let fade = Self::sample(&[star, Ingredient::any_dye(15).unwrap()]);
+        star.stack = fade.output;
+        let rocket = Self::sample(&[paper, powder, star]);
+        [red, fade, rocket]
+    }
+
     fn craft(r: &Recipe) -> Self {
         let shapeless = r.width == 0;
         let table = r.width.max(r.height) > 2 || shapeless && r.inputs.len() > 4;
@@ -42,7 +73,13 @@ impl Plan {
 
     fn smelt(&(input, output): &(Ingredient, Stack)) -> Self {
         let mut cells = [None; 9];
-        cells[0] = Some(input);
+        // Some original recycling rows show undamaged equipment, but
+        // the furnace also takes the same item after wear or enchanting.
+        cells[0] = Some(if matches!(output.id, 371 | 452 | 606) {
+            Ingredient::any(input.stack.id)
+        } else {
+            input
+        });
         Self {
             output,
             cells,
@@ -106,25 +143,36 @@ pub(super) struct Catalog {
     pub items: Vec<Entry>,
 }
 
+// A pigment is a choice in a recipe, not a separate search result.
+// Keep the three different flight durations as separate plans.
+fn entry_key(stack: Stack) -> (u16, u64) {
+    use rustcraft_survival::fireworks;
+    let meta = match stack.id {
+        fireworks::STAR | rustcraft_survival::life::combat::SHIELD => 0,
+        fireworks::ROCKET => {
+            fireworks::Rocket::read(stack.meta).map_or(stack.meta, |r| u64::from(r.flight - 1))
+        }
+        _ => stack.meta,
+    };
+    (stack.id, meta)
+}
+
 impl Catalog {
     pub fn new() -> Self {
         let plans: Vec<_> = RECIPES
             .iter()
             .map(Plan::craft)
             .chain(SMELTING.iter().map(Plan::smelt))
+            .chain([Plan::sample(&Ingredient::shield_materials())])
+            .chain(Plan::fireworks())
             .collect();
         let mut stacks: Vec<_> = (0..creative::PALETTE.len())
             .filter_map(creative::stack)
-            .map(|stack| (stack.id, stack.meta))
+            .map(entry_key)
             .collect();
         for plan in &plans {
-            stacks.push((plan.output.id, plan.output.meta));
-            stacks.extend(
-                plan.cells
-                    .iter()
-                    .flatten()
-                    .map(|i| (i.stack.id, i.stack.meta)),
-            );
+            stacks.push(entry_key(plan.output));
+            stacks.extend(plan.cells.iter().flatten().map(|i| entry_key(i.stack)));
         }
         stacks.sort_unstable();
         stacks.dedup();
@@ -136,13 +184,17 @@ impl Catalog {
             }
             let mut entry = Entry {
                 stack,
-                label: labels::name(Some(stack)),
+                label: if id == rustcraft_survival::fireworks::ROCKET {
+                    format!("{} · Flight {}", labels::name(Some(stack)), meta + 1)
+                } else {
+                    labels::name(Some(stack))
+                },
                 flower: None,
                 recipes: vec![],
                 uses: vec![],
             };
             for (index, plan) in plans.iter().enumerate() {
-                if (plan.output.id, plan.output.meta) == (id, meta) {
+                if entry_key(plan.output) == (id, meta) {
                     entry.recipes.push(index);
                 }
                 if plan.cells.iter().flatten().any(|i| i.accepts(stack)) {
@@ -196,7 +248,9 @@ impl Catalog {
     }
 
     pub fn results(&self, query: &str, section: Section) -> Vec<usize> {
-        let query = query.trim().to_lowercase().replace('_', " ");
+        let query = query.trim().to_lowercase();
+        let exact = creative::selection(&query).map(|(_, stack)| stack);
+        let query = query.replace('_', " ");
         // Keep the item and ingredient names shown in the pack. Also accept
         // the recipe names, including on the stew's source-flower caption.
         let matches_name = |label: &str| {
@@ -209,7 +263,8 @@ impl Catalog {
                     _ => false,
                 }
         };
-        self.items
+        let mut results: Vec<_> = self
+            .items
             .iter()
             .enumerate()
             .filter_map(|(index, e)| {
@@ -225,13 +280,24 @@ impl Catalog {
                     return None;
                 }
                 (query.is_empty()
+                    || exact.is_some_and(|stack| e.stack.matches(stack))
                     || food && query == "food"
                     || matches_name(&e.label)
                     || e.flower.as_deref().is_some_and(matches_name)
                     || id.to_string() == query)
                     .then_some(index)
             })
-            .collect()
+            .collect();
+        // A key can also be a generic label. Keep the requested variant
+        // first without hiding ingredient names or the other recipe pages.
+        if let Some(stack) = exact
+            && let Some(pos) = results
+                .iter()
+                .position(|&i| self.items[i].stack.matches(stack))
+        {
+            results[..=pos].rotate_right(1);
+        }
+        results
     }
 
     // A Uses diagram's output links back to the exact recipe, including
@@ -244,7 +310,7 @@ impl Catalog {
             } == stack
         });
         self.items.iter().enumerate().find_map(|(item, entry)| {
-            if entry.stack != stack {
+            if entry_key(entry.stack) != entry_key(stack) {
                 return None;
             }
             let page = match source {
@@ -354,6 +420,49 @@ mod tests {
     }
 
     #[test]
+    fn creative_keys_find_their_exact_stack_before_related_guide_entries() {
+        use std::collections::BTreeSet;
+        let guide = Catalog::new();
+        let items: BTreeSet<_> = guide
+            .items
+            .iter()
+            .map(|entry| (entry.stack.id, entry.stack.meta))
+            .collect();
+        let mut books = 0;
+        for (slot, stack, label) in creative::search("") {
+            let key = creative::key(slot.into()).unwrap();
+            assert_eq!(creative::selection(key), Some((slot, stack)));
+            // The stew's Creative stack has no effect. Its guide pages
+            // belong to the individual flower recipes instead.
+            if stack.id == 682 {
+                assert_eq!(guide.results(key, Section::Food).len(), 17);
+                continue;
+            }
+            assert!(items.contains(&(stack.id, stack.meta)), "{key}");
+            if stack.id == 403 {
+                books += 1;
+                let hits = guide.results(key, Section::All);
+                let first = &guide.items[hits[0]];
+                assert!(first.stack.matches(stack));
+                assert_eq!(first.label, label);
+                assert!(guide.results(key, Section::Food).is_empty());
+            }
+        }
+        assert_eq!(books, 81);
+        for key in [
+            "ominous_banner",
+            "enchanted_book_sharpness_5",
+            "enchanted_book",
+            "charcoal",
+        ] {
+            let (_, stack) = creative::selection(key).unwrap();
+            let hits = guide.results(&format!(" {} ", key.to_uppercase()), Section::All);
+            assert!(guide.items[hits[0]].stack.matches(stack));
+        }
+        assert_eq!(guide.results("enchanted book", Section::All).len(), books);
+    }
+
+    #[test]
     fn cooking_search_finds_steak_by_recipe_name() {
         let guide = Catalog::new();
         let steak = guide.results("steak", Section::Cooking);
@@ -410,7 +519,9 @@ mod tests {
         for entry in &book.items {
             for &index in &entry.recipes {
                 let output = book.plans[index].output;
-                assert_eq!(Stack { count: 1, ..output }, entry.stack);
+                // Group dynamic results by item and flight as in the index.
+                // The layout test below also compares the complete payload.
+                assert_eq!(entry_key(output), (entry.stack.id, entry.stack.meta));
             }
             for &index in &entry.uses {
                 assert!(
@@ -436,9 +547,107 @@ mod tests {
     }
 
     #[test]
+    fn shield_guide_links_all_base_colors_to_the_same_checked_decorating_plan() {
+        let book = Catalog::new();
+        let bare = Stack::one(rustcraft_survival::life::combat::SHIELD);
+        let (index, _) = book.target(bare, None).unwrap();
+        let entry = &book.items[index];
+        assert_eq!(entry.recipes.len(), 2);
+        let plan_index = entry.recipes[1];
+        let plan = &book.plans[plan_index];
+        assert!(plan.shapeless);
+        assert_eq!(plan.output.shield_banner(), Some(Stack::ominous_banner()));
+        assert_eq!(book.target(plan.output, Some(plan_index)), Some((index, 1)));
+        let [base, flag] = [0, 1].map(|i| plan.cells[i].unwrap());
+        assert!(base.accepts(Stack { meta: 335, ..bare }));
+        assert!(!base.accepts(plan.output));
+        for id in 4257..=4272 {
+            let banner = Stack::one(id);
+            let (page, _) = book.target(banner, None).unwrap();
+            assert!(book.items[page].uses.contains(&plan_index));
+            assert!(flag.accepts(banner));
+        }
+        assert!(!flag.accepts(bare));
+        let mut too_many = Stack::one(4257);
+        for i in [1, 2, 3, 4, 5] {
+            too_many = rustcraft_survival::stations::preview([too_many, Stack::dye(i).unwrap()], i)
+                .unwrap();
+        }
+        assert!(!flag.accepts(too_many));
+    }
+
+    #[test]
+    fn firework_pages_follow_the_chosen_dye_through_the_star_fade_and_rocket() {
+        let book = Catalog::new();
+        let stars = book.results("Firework Star", Section::All);
+        let rockets = book.results("Firework Rocket", Section::All);
+        assert_eq!(stars.len(), 1);
+        assert_eq!(rockets.len(), 3);
+        let entry = &book.items[stars[0]];
+        assert_eq!(entry.recipes.len(), 2);
+        let [start, fade, launch] = Plan::fireworks();
+        let pigment = start.cells[1].unwrap();
+        for color in 0..16 {
+            assert!(pigment.accepts(Stack::dye(color).unwrap()));
+        }
+        assert!(!pigment.accepts(Stack {
+            meta: 15,
+            ..Stack::one(351)
+        }));
+        assert!(fade.cells[0].unwrap().accepts(start.output));
+        assert!(launch.cells[3].unwrap().accepts(fade.output));
+        assert_eq!(book.target(start.output, None), Some((stars[0], 0)));
+        assert_eq!(
+            book.target(fade.output, Some(entry.recipes[1])),
+            Some((stars[0], 1))
+        );
+        let (index, page) = book
+            .target(
+                Stack {
+                    count: 1,
+                    ..launch.output
+                },
+                Some(book.plans.len() - 1),
+            )
+            .unwrap();
+        assert_eq!(book.items[index].recipes[page], book.plans.len() - 1);
+        assert!(book.items[index].label.contains("Flight 1"));
+    }
+
+    #[test]
+    fn recycling_pages_show_both_furnaces_and_accept_damaged_equipment() {
+        let book = Catalog::new();
+        let mut pieces = std::collections::BTreeSet::new();
+        for (page, plan) in book.plans.iter().enumerate() {
+            if plan.side != 1 || !matches!(plan.output.id, 371 | 452 | 606) {
+                continue;
+            }
+            assert_eq!(plan.station(), "Furnace or blast furnace");
+            assert!(!plan.cooking());
+            let input = plan.cells[0].unwrap();
+            let id = input.stack.id;
+            assert!(pieces.insert(id));
+            let (index, _) = book.target(input.stack, None).unwrap();
+            assert!(book.items[index].uses.contains(&page));
+            let (index, result) = book.target(plan.output, Some(page)).unwrap();
+            assert_eq!(book.items[index].recipes[result], page);
+            let sample = Stack {
+                meta: 1,
+                ..input.stack
+            };
+            assert_eq!(input.accepts(sample), sample.valid());
+            assert_eq!(
+                Furnace::result_for(sample),
+                sample.valid().then_some(plan.output)
+            );
+        }
+        assert_eq!(pieces.len(), 40);
+    }
+
+    #[test]
     fn every_displayed_layout_produces_its_advertised_stack() {
         let book = Catalog::new();
-        assert_eq!(book.plans.len(), RECIPES.len() + SMELTING.len());
+        assert_eq!(book.plans.len(), RECIPES.len() + SMELTING.len() + 4);
         for plan in book.plans {
             if plan.side == 1 {
                 let mut furnace = Furnace {

@@ -51,7 +51,7 @@ impl Shot {
             let id = observer
                 .filter(|o| o.owner != 0 || o.gaze != [0.; 3])
                 .map(|o| o.owner);
-            let body = Bounds::player(feet, id);
+            let body = Bounds::player(feet, observer, id);
             if let Some(owner) = self.owner {
                 if id.is_some_and(|other| other != owner) {
                     if !pvp {
@@ -100,13 +100,7 @@ impl Life {
         motion: Point,
         owner: Option<u64>,
     ) -> u64 {
-        let (power, spread) = if owner.is_some() {
-            (1.5, 1.)
-        } else {
-            (1.1, 6.)
-        };
-        let velocity = self.projectile_velocity(direction, power, spread, motion);
-        let shot = self.launch_projectile(at, velocity, 332, owner);
+        let shot = self.launch_ball(at, direction, motion, owner, 332);
         self.alchemy.payloads.insert(shot, Stack::one(ICE_BALL));
         shot
     }

@@ -1,6 +1,6 @@
 //! Missing food and farming entries in generated stores. A ticket for an
 //! existing prize does nothing. Keep unrelated prizes in their slots.
-use super::{Cell, Chest, ChestSource, Stack, mix, site_seed};
+use super::{Cell, Chest, ChestSource, Stack, finds, mix, site_seed};
 use crate::alchemy::CARROT;
 use crate::orchard::{
     BAKED_POTATO, BEETROOT_SEEDS, BEETROOT_SOUP, POISONOUS_POTATO, POTATO, PUMPKIN_PIE,
@@ -14,7 +14,10 @@ use rustcraft_voxel::{
 
 const ENCHANTED_GOLDEN_APPLE: u16 = 701;
 
+pub(super) mod books;
 mod coast;
+mod keepsakes;
+pub(super) use keepsakes::add as add_keepsakes;
 mod settlements;
 use settlements::{camp, house, mason};
 
@@ -142,6 +145,9 @@ pub(super) fn city(slots: &mut Chest, roll: u64) {
             *slot = Some(stack);
         }
     }
+    // The central shrine uses a different, fixed table. Only these
+    // side chambers contain shards and pieces of the broken record.
+    keepsakes::city(slots, roll);
     keep_one(slots, removed, tickets(roll, (5, 10), 87), |t| match t {
         2..=3 => Some((345, 0, 1, 1)),
         8..=9 => Some((420, 0, 1, 1)),
@@ -157,6 +163,7 @@ pub(super) fn city(slots: &mut Chest, roll: u64) {
         80..=86 => Some((263, 0, 6, 15)),
         _ => None,
     });
+    finds::city(slots, roll);
 }
 
 // One draw from the ruin's equipment and map pool. A rod carries one
@@ -179,6 +186,8 @@ fn ruin(slots: &mut Chest, roll: u64, large: bool) {
         let mut rod = Stack::one(346);
         rod.enchant(spells);
         *slot = Some(rod);
+    } else if ticket >= if large { 13 } else { 7 } {
+        *slot = Some(Stack::one(823));
     }
 }
 
@@ -298,6 +307,8 @@ pub(super) fn add(seed: u64, p: Cell, source: ChestSource, slots: &mut Chest) {
         Landmark(WoodlandMansion) => {
             if mansion_marker(seed, p) {
                 room_loot(slots, site, roll, true);
+                finds::mansion(slots, site);
+                books::mansion(slots, site);
             }
             return;
         }
@@ -421,10 +432,12 @@ pub(super) fn add(seed: u64, p: Cell, source: ChestSource, slots: &mut Chest) {
                 }
                 if kind == AbandonedCamp {
                     if let Some(block) = site.original_container(seed, p) {
-                        return camp(slots, roll, block);
+                        camp(slots, roll, block);
+                        return keepsakes::camp(slots, roll, block);
                     }
                 } else if let Some(biome) = site.house_biome(seed, p) {
-                    return house(slots, roll, biome);
+                    house(slots, roll, biome);
+                    return keepsakes::house(slots, roll);
                 } else if kind == SavannaVillage
                     && site
                         .original_container(seed, p)
@@ -465,7 +478,7 @@ pub(super) fn add(seed: u64, p: Cell, source: ChestSource, slots: &mut Chest) {
             0..=9 => Some((265, 0, 1, 5)),
             10..=14 => Some((266, 0, 1, 3)),
             15..=19 => Some((331, 0, 4, 9)),
-            20..=24 => Some((351, 4, 4, 9)),
+            20..=24 => Some((775, 0, 4, 9)),
             25..=27 => Some((264, 0, 1, 2)),
             28..=37 => Some((263, 0, 3, 8)),
             _ => None,

@@ -194,29 +194,40 @@ fn disabled_defers_while_peaceful_and_death_consume_guards_on_shared_visits() {
         l.tick(&mut w, &players);
         let stamps = l.sentries.occupied.clone();
         assert!(stamps.contains(&SENTRY));
-        assert_eq!(
-            l.sentries.residents.is_empty(),
-            difficulty == Difficulty::Peaceful
-        );
         let ids = l.sentries.residents.clone();
+        let mut piglins: BTreeSet<_> = l
+            .entities
+            .iter()
+            .filter(|e| ids.contains(&e.id) && matches!(e.body, Body::Creature(Piglin)))
+            .map(|e| e.id)
+            .collect();
+        assert!(!piglins.is_empty());
+        assert_eq!(piglins == ids, difficulty == Difficulty::Peaceful);
         assert!(ids.iter().all(|id| !l.wild_since.contains_key(id)));
         l = reload(&l);
         l.spawn_near(&mut w, &[players[1], feet]);
         assert_eq!(l.sentries.residents, ids);
         if difficulty == Difficulty::Normal {
             l.entities.retain(|e| !ids.contains(&e.id));
+            piglins.clear();
         } else {
             l.rules.difficulty = Difficulty::Peaceful;
         }
         l.tick(&mut w, &players);
-        assert!(!l.entities.iter().any(|e| ids.contains(&e.id)));
+        let survivors: BTreeSet<_> = l
+            .entities
+            .iter()
+            .map(|e| e.id)
+            .filter(|id| ids.contains(id))
+            .collect();
+        assert_eq!(survivors, piglins);
         l = reload(&l);
         l.rules.difficulty = Difficulty::Hard;
         // Resident IDs are pruned on the next population tick. The marker
         // must already prevent replacement before that cleanup runs.
         l.time = 39;
         l.tick(&mut w, &players);
-        assert!(l.sentries.residents.is_empty());
+        assert_eq!(l.sentries.residents, piglins);
         assert_eq!(l.sentries.occupied, stamps);
     }
 }

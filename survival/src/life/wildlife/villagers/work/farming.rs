@@ -110,6 +110,9 @@ impl Farm {
         players: &[Observer],
         profession: Profession,
     ) -> Option<Point> {
+        if !l.rules.mob_griefing {
+            return None;
+        }
         let mut closest = None;
         let mut best = 16.;
         for e in &mut l.entities {
@@ -236,9 +239,15 @@ impl Farm {
                     .position(|s| s.is_some_and(|s| s.matches(BONE_MEAL)))
             })
             .flatten();
+        // Harvesting and sowing obey mob griefing. Fertilizing a growing
+        // crop with a stored meal is a separate job.
+        let harvest = l.rules.mob_griefing;
+        if !harvest && meal.is_none() {
+            return;
+        }
         // A nearer plot may be dark, fully grown or blocked overhead.
         // Try the next candidate only if no work was done on this one.
-        for (p, b) in plots(w, m, planting.is_some(), meal.is_some()) {
+        for (p, b) in plots(w, m, harvest, planting.is_some(), meal.is_some()) {
             if !near(cell(m.at), p) {
                 self.destination = Some(center(p));
                 return;
@@ -307,6 +316,7 @@ fn near(a: Cell, b: Cell) -> bool {
 fn plots(
     w: &mut World,
     m: Mob,
+    harvest: bool,
     planting: bool,
     feeding: bool,
 ) -> impl Iterator<Item = (Cell, Block)> + use<> {
@@ -323,7 +333,14 @@ fn plots(
                     continue;
                 }
                 let Some(b) = w.loaded_block(p) else { continue };
-                if ripe(b) || (b == Block::Air && planting) || feeding && b.crop_age().is_some() {
+                let available = if ripe(b) {
+                    harvest
+                } else if b == Block::Air {
+                    harvest && planting
+                } else {
+                    feeding && b.crop_age().is_some()
+                };
+                if available {
                     // All adjacent plots have d <= 3. Beyond that only
                     // the nearest walking destination can be used.
                     if !near([x, y, z], p) {

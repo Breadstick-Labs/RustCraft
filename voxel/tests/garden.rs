@@ -57,10 +57,64 @@ fn garden_properties_cover_every_pose_without_exposing_extra_stacks() {
     assert_eq!(
         counts,
         [
-            1, 1, 1, 1, 1, 1, 1, 2, 2, 1, 1, 4, 4, 2, 1, 1, 16, 54, 16, 40
+            1, 1, 1, 1, 1, 1, 1, 16, 2, 1, 1, 4, 4, 2, 1, 1, 16, 54, 16, 40
         ]
     );
     assert_eq!(wet, 33);
+}
+
+#[test]
+fn pale_carpet_edges_follow_full_faces_and_the_saved_upper_mask() {
+    use Block::*;
+    assert_eq!(Block::moss_fringe(0), None);
+    assert_eq!(Block::moss_fringe(16), None);
+    assert_eq!(Block::moss_fringe(15), Some(PaleMossFringe));
+    for mask in 0..16 {
+        let top = Block::moss_fringe(mask).unwrap_or(Air);
+        assert_eq!(top.moss_fringe_mask(), mask);
+        for lower in 0u8..16 {
+            for upper in 0u8..16 {
+                let read = |[x, y, z]: [i32; 3]| {
+                    if x == 0 && z == 0 {
+                        return if y == 0 { PaleMossCarpet } else { top };
+                    }
+                    let i = Block::MOSS_SIDES
+                        .iter()
+                        .position(|&d| d == [x, 0, z])
+                        .unwrap();
+                    let walls = if y == 0 { lower } else { upper };
+                    if walls & (1 << i) == 0 { Slab } else { Stone }
+                };
+                let edges = shape::moss_edges(PaleMossCarpet, [0; 3], read);
+                for (i, h) in edges.into_iter().enumerate() {
+                    let bit = 1 << i;
+                    assert_eq!(
+                        h,
+                        if lower & bit == 0 {
+                            0
+                        } else if upper & mask & bit != 0 {
+                            16
+                        } else {
+                            10
+                        }
+                    );
+                }
+                let pick = shape::resolve(PaleMossCarpet, [0; 3], false, read);
+                assert_eq!(pick.parts().len(), 1 + lower.count_ones() as usize);
+                assert_eq!(
+                    shape::resolve(PaleMossCarpet, [0; 3], true, read)
+                        .parts()
+                        .len(),
+                    1
+                );
+                assert!(
+                    shape::resolve(top, [0, 1, 0], true, read)
+                        .parts()
+                        .is_empty()
+                );
+            }
+        }
+    }
 }
 
 #[test]

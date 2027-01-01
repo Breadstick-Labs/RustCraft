@@ -570,3 +570,122 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 727,Copper Leggings,,copper_leggings,1,165,0
 728,Copper Boots,,copper_boots,1,143,0
 729,Tide Armor Trim Smithing Template,,tide_armor_trim_smithing_template,64,0,0
+780,Bundle,,bundle,1,0,0
+781,White Bundle,,white_bundle,1,0,0
+782,Orange Bundle,,orange_bundle,1,0,0
+783,Magenta Bundle,,magenta_bundle,1,0,0
+784,Light Blue Bundle,,light_blue_bundle,1,0,0
+785,Yellow Bundle,,yellow_bundle,1,0,0
+786,Lime Bundle,,lime_bundle,1,0,0
+787,Pink Bundle,,pink_bundle,1,0,0
+788,Gray Bundle,,gray_bundle,1,0,0
+789,Light Gray Bundle,,light_gray_bundle,1,0,0
+790,Cyan Bundle,,cyan_bundle,1,0,0
+791,Purple Bundle,,purple_bundle,1,0,0
+792,Blue Bundle,,blue_bundle,1,0,0
+793,Brown Bundle,,brown_bundle,1,0,0
+794,Green Bundle,,green_bundle,1,0,0
+795,Red Bundle,,red_bundle,1,0,0
+796,Black Bundle,,black_bundle,1,0,0
+2270,Music disc 5,,item.record,1,0,0
+2271,Music disc Bounce,,item.record,1,0,0
+2272,Music disc Creator,,item.record,1,0,0
+2273,Music disc Creator Music Box,,item.record,1,0,0
+2274,Music disc Flurry,,item.record,1,0,0
+2275,Music disc Otherside,,item.record,1,0,0
+2276,Music disc Pigstep,,item.record,1,0,0
+2277,Music disc Precipice,,item.record,1,0,0
+2278,Music disc Relic,,item.record,1,0,0
+817,Disc Fragment 5,,disc_fragment_5,64,0,0
+818,Echo Shard,,echo_shard,64,0,0
+819,Recovery Compass,,recovery_compass,64,0,0
+820,Abandoned Camp Map,,abandoned_camp_map,64,0,0
+821,Buried Ancient City Map,,buried_ancient_city_map,64,0,0
+822,Buried Mineshaft Map,,buried_mineshaft_map,64,0,0
+823,Buried Treasure Map,,buried_treasure_map,64,0,0
+824,Buried Trial Chambers Map,,buried_trial_chambers_map,64,0,0
+825,Desert Pyramid Map,,desert_pyramid_map,64,0,0
+826,Desert Village Map,,desert_village_map,64,0,0
+827,Jungle Pyramid Map,,jungle_pyramid_map,64,0,0
+828,Ocean Monument Map,,ocean_monument_map,64,0,0
+829,Plains Village Map,,plains_village_map,64,0,0
+830,Savanna Village Map,,savanna_village_map,64,0,0
+831,Snowy Village Map,,snowy_village_map,64,0,0
+832,Swamp Hut Map,,swamp_hut_map,64,0,0
+833,Taiga Village Map,,taiga_village_map,64,0,0
+834,Warm Ocean Ruins Map,,warm_ocean_ruins_map,64,0,0
+835,Woodland Mansion Map,,woodland_mansion_map,64,0,0
+800,White Cushion,,white_cushion,16,0,50
+801,Orange Cushion,,orange_cushion,16,0,50
+802,Magenta Cushion,,magenta_cushion,16,0,50
+803,Light Blue Cushion,,light_blue_cushion,16,0,50
+804,Yellow Cushion,,yellow_cushion,16,0,50
+805,Lime Cushion,,lime_cushion,16,0,50
+806,Pink Cushion,,pink_cushion,16,0,50
+807,Gray Cushion,,gray_cushion,16,0,50
+808,Light Gray Cushion,,light_gray_cushion,16,0,50
+809,Cyan Cushion,,cyan_cushion,16,0,50
+810,Purple Cushion,,purple_cushion,16,0,50
+811,Blue Cushion,,blue_cushion,16,0,50
+812,Brown Cushion,,brown_cushion,16,0,50
+813,Green Cushion,,green_cushion,16,0,50
+814,Red Cushion,,red_cushion,16,0,50
+815,Black Cushion,,black_cushion,16,0,50
+838,Item Frame,,item_frame,64,0,0
+839,Glow Item Frame,,glow_item_frame,64,0,0
+816,Armor Stand,,armor_stand,16,0,0
+840,Spyglass,,spyglass,1,0,0
+841,Bottle o' Enchanting,,experience_bottle,64,0,0
+845,Written Book,,written_book,16,0,0
+846,Knowledge Book,,knowledge_book,1,0,0
+730,Archer Pottery Sherd,,archer_pottery_sherd,64,0,0
+731,Burn Pottery Sherd,,burn_pottery_sherd,64,0,0
+732,Danger Pottery Sherd,,danger_pottery_sherd,64,0,0
+733,Flow Pottery Sherd,,flow_pottery_sherd,64,0,0
+734,Friend Pottery Sherd,,friend_pottery_sherd,64,0,0
+735,Guster Pottery Sherd,,guster_pottery_sherd,64,0,0
+736,Heart Pottery Sherd,,heart_pottery_sherd,64,0,0
+737,Heartbreak Pottery Sherd,,heartbreak_pottery_sherd,64,0,0
+738,Howl Pottery Sherd,,howl_pottery_sherd,64,0,0
+739,Miner Pottery Sherd,,miner_pottery_sherd,64,0,0
+740,Prize Pottery Sherd,,prize_pottery_sherd,64,0,0
+741,Scrape Pottery Sherd,,scrape_pottery_sherd,64,0,0
+742,Sheaf Pottery Sherd,,sheaf_pottery_sherd,64,0,0
+743,Skull Pottery Sherd,,skull_pottery_sherd,64,0,0
+744,Bolt Armor Trim Smithing Template,,bolt_armor_trim_smithing_template,64,0,0
+745,Coast Armor Trim Smithing Template,,coast_armor_trim_smithing_template,64,0,0
+746,Dune Armor Trim Smithing Template,,dune_armor_trim_smithing_template,64,0,0
+747,Eye Armor Trim Smithing Template,,eye_armor_trim_smithing_template,64,0,0
+748,Flow Armor Trim Smithing Template,,flow_armor_trim_smithing_template,64,0,0
+749,Host Armor Trim Smithing Template,,host_armor_trim_smithing_template,64,0,0
+750,Raiser Armor Trim Smithing Template,,raiser_armor_trim_smithing_template,64,0,0
+751,Rib Armor Trim Smithing Template,,rib_armor_trim_smithing_template,64,0,0
+752,Sentry Armor Trim Smithing Template,,sentry_armor_trim_smithing_template,64,0,0
+753,Shaper Armor Trim Smithing Template,,shaper_armor_trim_smithing_template,64,0,0
+754,Silence Armor Trim Smithing Template,,silence_armor_trim_smithing_template,64,0,0
+755,Snout Armor Trim Smithing Template,,snout_armor_trim_smithing_template,64,0,0
+756,Spire Armor Trim Smithing Template,,spire_armor_trim_smithing_template,64,0,0
+757,Vex Armor Trim Smithing Template,,vex_armor_trim_smithing_template,64,0,0
+758,Ward Armor Trim Smithing Template,,ward_armor_trim_smithing_template,64,0,0
+759,Wayfinder Armor Trim Smithing Template,,wayfinder_armor_trim_smithing_template,64,0,0
+760,Wild Armor Trim Smithing Template,,wild_armor_trim_smithing_template,64,0,0
+761,Copper Sword,,copper_sword,1,190,0
+762,Copper Pickaxe,,copper_pickaxe,1,190,0
+763,Copper Shovel,,copper_shovel,1,190,0
+764,Copper Axe,,copper_axe,1,190,0
+765,Bordure Indented Banner Pattern,,bordure_indented_banner_pattern,1,0,0
+766,Creeper Charge Banner Pattern,,creeper_banner_pattern,1,0,0
+767,Field Masoned Banner Pattern,,field_masoned_banner_pattern,1,0,0
+768,Flow Banner Pattern,,flow_banner_pattern,1,0,0
+769,Flower Charge Banner Pattern,,flower_banner_pattern,1,0,0
+770,Globe Banner Pattern,,globe_banner_pattern,1,0,0
+771,Guster Banner Pattern,,guster_banner_pattern,1,0,0
+772,Thing Banner Pattern,,mojang_banner_pattern,1,0,0
+773,Snout Banner Pattern,,piglin_banner_pattern,1,0,0
+774,Skull Charge Banner Pattern,,skull_banner_pattern,1,0,0
+775,Lapis Lazuli,,lapis_lazuli,64,0,0
+842,Elytra,,elytra,1,432,0
+843,Firework Star,,firework_star,64,0,0
+844,Firework Rocket,,firework_rocket,64,0,0
+836,Minecart with Command Block,,command_block_minecart,1,0,0
+837,Debug Stick,,debug_stick,1,0,0

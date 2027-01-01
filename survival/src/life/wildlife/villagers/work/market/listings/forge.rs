@@ -3,23 +3,18 @@ use super::*;
 use crate::alchemy::TIPPED;
 
 // The first two positions match existing brewing stand saves.
-pub(super) const CLERIC: [Listing; 10] = [
+pub(super) const CLERIC: [Listing; 11] = [
     buy(367, 32, 16, 2),
     sell(331, 2, 1, 12, 1),
     buy(266, 3, 12, 10),
-    Listing {
-        goods: Stack {
-            meta: 4,
-            ..Stack::one(351)
-        },
-        ..sell(351, 1, 1, 12, 5)
-    },
+    sell(775, 1, 1, 12, 5),
     buy(586, 2, 12, 20),
     sell(89, 1, 4, 12, 10),
     buy(589, 4, 12, 30),
     buy(374, 9, 12, 30),
     sell(368, 1, 5, 12, 15),
     buy(372, 22, 12, 30),
+    sell(841, 1, 3, 12, 30),
 ];
 
 pub(super) const TOOLSMITH: [Listing; 16] = [
@@ -89,7 +84,7 @@ pub(in super::super) fn draw(job: Profession, id: u64, level: u8, expanded_armor
         Profession::Armorer => (0x2195_3a69_2b62_5f90, [5, 4, 5, 2, 2]),
         Profession::Toolsmith => (0x5248_49ff_5d4a_d329, [5, 2, 5, 3, 1]),
         Profession::Fletcher => (0x8f16_47b8_5f06_5bde, [3, 2, 2, 2, 3]),
-        Profession::Cleric => (0x74e3_ca45_ba5d_b293, [2, 2, 2, 3, 1]),
+        Profession::Cleric => (0x74e3_ca45_ba5d_b293, [2, 2, 2, 3, 2]),
         _ => return 0,
     };
     let mut draw = mix(id ^ salt);

@@ -155,10 +155,10 @@ fn purrs_continue_across_the_settling_pose_and_stop_on_a_hiss() {
 #[test]
 fn timing_and_voice_are_independent_of_the_coat() {
     for id in 0..256 {
-        let domestic = perch::pause(Cat, id, 20);
+        let domestic = perch::pause(Cat, id, 20, false);
         assert!(domestic >= 122);
-        assert_eq!(perch::pause(Parrot, id, 20), domestic);
-        assert_eq!(perch::pause(Ocelot, id, 20), domestic + 780);
+        assert_eq!(perch::pause(Parrot, id, 20, false), domestic);
+        assert_eq!(perch::pause(Ocelot, id, 20, false), domestic + 780);
     }
     let call = |young, coat, voice, bonded| {
         let mut e = resident(if young {
@@ -183,4 +183,70 @@ fn timing_and_voice_are_independent_of_the_coat() {
     assert_eq!(call(false, 0, 0, true), call(false, 5, 0, true));
     assert_ne!(call(false, 0, 0, true), call(false, 0, 1, true));
     assert_ne!(call(false, 0, 0, true), call(false, 0, 0, false));
+}
+
+#[test]
+fn ambient_rest_period_depends_on_species_before_the_shared_retry_roll() {
+    for id in [7, 29, 300] {
+        let retry = perch::pause(Zombie, id, 42, false) - 80;
+        assert!((2..=1001).contains(&retry));
+        for (kind, ticks) in [
+            (Allay, 80),
+            (WanderingTrader, 80),
+            (Cow, 120),
+            (Hoglin, 120),
+            (Shulker, 120),
+            (ZombieNautilus, 120),
+            (Guardian, 160),
+            (ElderGuardian, 160),
+            (Turtle, 200),
+            (Horse, 400),
+            (Mule, 400),
+            (TraderLlama, 400),
+            (CamelHusk, 400),
+            (Ocelot, 900),
+        ] {
+            assert_eq!(perch::pause(kind, id, 42, false), ticks + retry, "{kind:?}");
+        }
+    }
+}
+
+#[test]
+fn a_passenger_lengthens_the_next_ghast_pause_including_after_a_hit() {
+    for mounted in [false, true] {
+        let mut scene = Nearby::default();
+        let mut e = resident(Body::Creature(HappyGhast));
+        assert!(listen(&mut scene, &e, 1).is_none());
+        scene.residents.get_mut(&e.id).unwrap().idle = 2;
+        for tick in [2, 3] {
+            if tick == 3 {
+                e.health -= 1;
+            }
+            let (v, _) = scene
+                .sample_with_riders(
+                    std::slice::from_ref(&e),
+                    tick,
+                    [0.; 3],
+                    1.,
+                    &VillageView::default(),
+                    |id| mounted && id == e.id,
+                )
+                .unwrap();
+            assert_eq!(v.sound, if tick == 2 { Sound::Idle } else { Sound::Hurt });
+            let elapsed = scene.residents[&e.id].idle - tick;
+            let rest = perch::pause(HappyGhast, e.id, tick, false);
+            assert_eq!(elapsed, rest + if mounted { 600 } else { 0 });
+        }
+    }
+}
+
+#[test]
+fn a_hatchling_is_quiet_between_injuries() {
+    let mut scene = Nearby::default();
+    let mut e = resident(Body::Young(Turtle));
+    assert!(listen(&mut scene, &e, 1).is_none());
+    scene.residents.get_mut(&e.id).unwrap().idle = 2;
+    assert!(listen(&mut scene, &e, 2).is_none());
+    e.health -= 1;
+    assert_eq!(listen(&mut scene, &e, 3).unwrap().sound, Sound::Hurt);
 }

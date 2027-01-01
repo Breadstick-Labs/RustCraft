@@ -46,6 +46,9 @@ pub struct Journey {
     pub ending: crate::encounter::Ending,
     charge: u8,
     cooldown: u16,
+    /// A recovery compass follows its present bearer, even after trade.
+    #[serde(default)]
+    last_death: Option<(Dimension, Cell)>,
     // Transient cause of the same-tick transfer. Death also returns home,
     // and the persisted ending flag only controls the first showing.
     #[serde(skip)]
@@ -58,6 +61,10 @@ pub struct Journey {
     /// The host also supplies it to graphical clients away from home.
     #[serde(skip)]
     pub home_emeralds: bool,
+    // Regional Nether and End terrain is shared by several home profiles.
+    // Only the authority needs this flag. Gear carries the live table quote.
+    #[serde(skip)]
+    home_fields: bool,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Travel {
@@ -66,6 +73,32 @@ pub struct Travel {
     pub return_home: bool,
 }
 impl Journey {
+    pub(crate) fn died_at(&mut self, at: Cell) {
+        self.last_death = Some((self.dimension, at));
+    }
+
+    pub fn recovery_target(&self) -> Option<Cell> {
+        let (layer, at) = self.last_death?;
+        (layer == self.dimension).then_some(at)
+    }
+
+    /// Derive progression rules from the verified Overworld on every resume
+    /// or connection, including players who saved while visiting another realm.
+    pub fn set_home(&mut self, home: Generator) {
+        self.home_emeralds = home.has_emeralds();
+        self.home_fields = home.has_fields();
+    }
+
+    /// The host applies home progression rules to shared destination
+    /// generators. A remote enchanting menu reads its replicated offer.
+    pub fn fields_rules(&self, here: Generator) -> bool {
+        if here.is_overworld() {
+            here.has_fields()
+        } else {
+            self.home_fields
+        }
+    }
+
     pub fn emerald_market(&self, here: Generator) -> bool {
         match here {
             g if !g.is_overworld() => self.home_emeralds,

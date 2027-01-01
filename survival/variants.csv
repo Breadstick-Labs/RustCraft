@@ -1211,7 +1211,6 @@ slot,id,meta,key,variant_name
 ,43,3,cobblestone_double_slab,Cobblestone Double slab
 ,43,4,brick_double_slab,Brick Double slab
 ,43,5,stone_brick_double_slab,Stone brick Double slab
-,263,1,charcoal,Charcoal
 1189,220,0,cut_copper,
 1190,220,1,exposed_cut_copper,Exposed Cut Copper
 1191,220,2,weathered_cut_copper,Weathered Cut Copper
@@ -1833,3 +1832,204 @@ slot,id,meta,key,variant_name
 1780,727,0,copper_leggings,
 1781,728,0,copper_boots,
 1782,729,0,tide_armor_trim_smithing_template,
+1783,780,0,bundle,
+1784,781,0,white_bundle,
+1785,782,0,orange_bundle,
+1786,783,0,magenta_bundle,
+1787,784,0,light_blue_bundle,
+1788,785,0,yellow_bundle,
+1789,786,0,lime_bundle,
+1790,787,0,pink_bundle,
+1791,788,0,gray_bundle,
+1792,789,0,light_gray_bundle,
+1793,790,0,cyan_bundle,
+1794,791,0,purple_bundle,
+1795,792,0,blue_bundle,
+1796,793,0,brown_bundle,
+1797,794,0,green_bundle,
+1798,795,0,red_bundle,
+1799,796,0,black_bundle,
+1800,2270,0,music_disc_5,
+1801,2271,0,music_disc_bounce,
+1802,2272,0,music_disc_creator,
+1803,2273,0,music_disc_creator_music_box,
+1804,2274,0,music_disc_flurry,
+1805,2275,0,music_disc_otherside,
+1806,2276,0,music_disc_pigstep,
+1807,2277,0,music_disc_precipice,
+1808,2278,0,music_disc_relic,
+1809,817,0,disc_fragment_5,
+1810,818,0,echo_shard,
+1811,819,0,recovery_compass,
+1812,820,0,abandoned_camp_map,
+1813,821,0,buried_ancient_city_map,
+1814,822,0,buried_mineshaft_map,
+1815,823,0,buried_treasure_map,
+1816,824,0,buried_trial_chambers_map,
+1817,825,0,desert_pyramid_map,
+1818,826,0,desert_village_map,
+1819,827,0,jungle_pyramid_map,
+1820,828,0,ocean_monument_map,
+1821,829,0,plains_village_map,
+1822,830,0,savanna_village_map,
+1823,831,0,snowy_village_map,
+1824,832,0,swamp_hut_map,
+1825,833,0,taiga_village_map,
+1826,834,0,warm_ocean_ruins_map,
+1827,835,0,woodland_mansion_map,
+1828,800,0,white_cushion,
+1829,801,0,orange_cushion,
+1830,802,0,magenta_cushion,
+1831,803,0,light_blue_cushion,
+1832,804,0,yellow_cushion,
+1833,805,0,lime_cushion,
+1834,806,0,pink_cushion,
+1835,807,0,gray_cushion,
+1836,808,0,light_gray_cushion,
+1837,809,0,cyan_cushion,
+1838,810,0,purple_cushion,
+1839,811,0,blue_cushion,
+1840,812,0,brown_cushion,
+1841,813,0,green_cushion,
+1842,814,0,red_cushion,
+1843,815,0,black_cushion,
+1844,838,0,item_frame,
+1845,839,0,glow_item_frame,
+1846,816,0,armor_stand,
+1847,840,0,spyglass,
+1848,841,0,experience_bottle,
+1849,730,0,archer_pottery_sherd,
+1850,731,0,burn_pottery_sherd,
+1851,732,0,danger_pottery_sherd,
+1852,733,0,flow_pottery_sherd,
+1853,734,0,friend_pottery_sherd,
+1854,735,0,guster_pottery_sherd,
+1855,736,0,heart_pottery_sherd,
+1856,737,0,heartbreak_pottery_sherd,
+1857,738,0,howl_pottery_sherd,
+1858,739,0,miner_pottery_sherd,
+1859,740,0,prize_pottery_sherd,
+1860,741,0,scrape_pottery_sherd,
+1861,742,0,sheaf_pottery_sherd,
+1862,743,0,skull_pottery_sherd,
+1863,744,0,bolt_armor_trim_smithing_template,
+1864,745,0,coast_armor_trim_smithing_template,
+1865,746,0,dune_armor_trim_smithing_template,
+1866,747,0,eye_armor_trim_smithing_template,
+1867,748,0,flow_armor_trim_smithing_template,
+1868,749,0,host_armor_trim_smithing_template,
+1869,750,0,raiser_armor_trim_smithing_template,
+1870,751,0,rib_armor_trim_smithing_template,
+1871,752,0,sentry_armor_trim_smithing_template,
+1872,753,0,shaper_armor_trim_smithing_template,
+1873,754,0,silence_armor_trim_smithing_template,
+1874,755,0,snout_armor_trim_smithing_template,
+1875,756,0,spire_armor_trim_smithing_template,
+1876,757,0,vex_armor_trim_smithing_template,
+1877,758,0,ward_armor_trim_smithing_template,
+1878,759,0,wayfinder_armor_trim_smithing_template,
+1879,760,0,wild_armor_trim_smithing_template,
+1880,761,0,copper_sword,
+1881,762,0,copper_pickaxe,
+1882,763,0,copper_shovel,
+1883,764,0,copper_axe,
+1884,765,0,bordure_indented_banner_pattern,
+1885,766,0,creeper_banner_pattern,
+1886,767,0,field_masoned_banner_pattern,
+1887,768,0,flow_banner_pattern,
+1888,769,0,flower_banner_pattern,
+1889,770,0,globe_banner_pattern,
+1890,771,0,guster_banner_pattern,
+1891,772,0,mojang_banner_pattern,
+1892,773,0,piglin_banner_pattern,
+1893,774,0,skull_banner_pattern,
+1894,775,0,lapis_lazuli,
+1895,263,1,charcoal,Charcoal
+1896,842,0,elytra,
+1897,78,0,snow,Snow Layer
+1898,97,0,infested_stone,Infested Stone
+1899,120,0,end_portal_frame,End Portal Frame
+1900,122,0,dragon_egg,
+1901,843,0,firework_star,
+1902,844,0,firework_rocket,
+1903,403,0,enchanted_book,Enchanted Book · Frost Walker I
+1904,403,1,enchanted_book_frost_walker_2,Enchanted Book · Frost Walker II
+1905,403,257,enchanted_book_luck_of_the_sea_1,Enchanted Book · Luck of the Sea I
+1906,403,258,enchanted_book_luck_of_the_sea_2,Enchanted Book · Luck of the Sea II
+1907,403,259,enchanted_book_luck_of_the_sea_3,Enchanted Book · Luck of the Sea III
+1908,403,260,enchanted_book_lure_1,Enchanted Book · Lure I
+1909,403,264,enchanted_book_lure_2,Enchanted Book · Lure II
+1910,403,268,enchanted_book_lure_3,Enchanted Book · Lure III
+1911,403,320,enchanted_book_soul_speed_1,Enchanted Book · Soul Speed I
+1912,403,384,enchanted_book_soul_speed_2,Enchanted Book · Soul Speed II
+1913,403,448,enchanted_book_soul_speed_3,Enchanted Book · Soul Speed III
+1914,403,1025,enchanted_book_protection_1,Enchanted Book · Protection I
+1915,403,1026,enchanted_book_protection_2,Enchanted Book · Protection II
+1916,403,1027,enchanted_book_protection_3,Enchanted Book · Protection III
+1917,403,1028,enchanted_book_protection_4,Enchanted Book · Protection IV
+1918,403,1033,enchanted_book_fire_protection_1,Enchanted Book · Fire Protection I
+1919,403,1034,enchanted_book_fire_protection_2,Enchanted Book · Fire Protection II
+1920,403,1035,enchanted_book_fire_protection_3,Enchanted Book · Fire Protection III
+1921,403,1036,enchanted_book_fire_protection_4,Enchanted Book · Fire Protection IV
+1922,403,1041,enchanted_book_feather_falling_1,Enchanted Book · Feather Falling I
+1923,403,1042,enchanted_book_feather_falling_2,Enchanted Book · Feather Falling II
+1924,403,1043,enchanted_book_feather_falling_3,Enchanted Book · Feather Falling III
+1925,403,1044,enchanted_book_feather_falling_4,Enchanted Book · Feather Falling IV
+1926,403,1049,enchanted_book_blast_protection_1,Enchanted Book · Blast Protection I
+1927,403,1050,enchanted_book_blast_protection_2,Enchanted Book · Blast Protection II
+1928,403,1051,enchanted_book_blast_protection_3,Enchanted Book · Blast Protection III
+1929,403,1052,enchanted_book_blast_protection_4,Enchanted Book · Blast Protection IV
+1930,403,1057,enchanted_book_projectile_protection_1,Enchanted Book · Projectile Protection I
+1931,403,1058,enchanted_book_projectile_protection_2,Enchanted Book · Projectile Protection II
+1932,403,1059,enchanted_book_projectile_protection_3,Enchanted Book · Projectile Protection III
+1933,403,1060,enchanted_book_projectile_protection_4,Enchanted Book · Projectile Protection IV
+1934,403,1065,enchanted_book_respiration_1,Enchanted Book · Respiration I
+1935,403,1066,enchanted_book_respiration_2,Enchanted Book · Respiration II
+1936,403,1067,enchanted_book_respiration_3,Enchanted Book · Respiration III
+1937,403,1073,enchanted_book_aqua_affinity_1,Enchanted Book · Aqua Affinity I
+1938,403,1153,enchanted_book_sharpness_1,Enchanted Book · Sharpness I
+1939,403,1154,enchanted_book_sharpness_2,Enchanted Book · Sharpness II
+1940,403,1155,enchanted_book_sharpness_3,Enchanted Book · Sharpness III
+1941,403,1156,enchanted_book_sharpness_4,Enchanted Book · Sharpness IV
+1942,403,1157,enchanted_book_sharpness_5,Enchanted Book · Sharpness V
+1943,403,1161,enchanted_book_smite_1,Enchanted Book · Smite I
+1944,403,1162,enchanted_book_smite_2,Enchanted Book · Smite II
+1945,403,1163,enchanted_book_smite_3,Enchanted Book · Smite III
+1946,403,1164,enchanted_book_smite_4,Enchanted Book · Smite IV
+1947,403,1165,enchanted_book_smite_5,Enchanted Book · Smite V
+1948,403,1169,enchanted_book_bane_of_arthropods_1,Enchanted Book · Bane of Arthropods I
+1949,403,1170,enchanted_book_bane_of_arthropods_2,Enchanted Book · Bane of Arthropods II
+1950,403,1171,enchanted_book_bane_of_arthropods_3,Enchanted Book · Bane of Arthropods III
+1951,403,1172,enchanted_book_bane_of_arthropods_4,Enchanted Book · Bane of Arthropods IV
+1952,403,1173,enchanted_book_bane_of_arthropods_5,Enchanted Book · Bane of Arthropods V
+1953,403,1177,enchanted_book_knockback_1,Enchanted Book · Knockback I
+1954,403,1178,enchanted_book_knockback_2,Enchanted Book · Knockback II
+1955,403,1185,enchanted_book_fire_aspect_1,Enchanted Book · Fire Aspect I
+1956,403,1186,enchanted_book_fire_aspect_2,Enchanted Book · Fire Aspect II
+1957,403,1193,enchanted_book_looting_1,Enchanted Book · Looting I
+1958,403,1194,enchanted_book_looting_2,Enchanted Book · Looting II
+1959,403,1195,enchanted_book_looting_3,Enchanted Book · Looting III
+1960,403,1281,enchanted_book_efficiency_1,Enchanted Book · Efficiency I
+1961,403,1282,enchanted_book_efficiency_2,Enchanted Book · Efficiency II
+1962,403,1283,enchanted_book_efficiency_3,Enchanted Book · Efficiency III
+1963,403,1284,enchanted_book_efficiency_4,Enchanted Book · Efficiency IV
+1964,403,1285,enchanted_book_efficiency_5,Enchanted Book · Efficiency V
+1965,403,1289,enchanted_book_silk_touch_1,Enchanted Book · Silk Touch I
+1966,403,1297,enchanted_book_unbreaking_1,Enchanted Book · Unbreaking I
+1967,403,1298,enchanted_book_unbreaking_2,Enchanted Book · Unbreaking II
+1968,403,1299,enchanted_book_unbreaking_3,Enchanted Book · Unbreaking III
+1969,403,1305,enchanted_book_fortune_1,Enchanted Book · Fortune I
+1970,403,1306,enchanted_book_fortune_2,Enchanted Book · Fortune II
+1971,403,1307,enchanted_book_fortune_3,Enchanted Book · Fortune III
+1972,403,1353,enchanted_book_lunge_1,Enchanted Book · Lunge I
+1973,403,1354,enchanted_book_lunge_2,Enchanted Book · Lunge II
+1974,403,1355,enchanted_book_lunge_3,Enchanted Book · Lunge III
+1975,403,1409,enchanted_book_power_1,Enchanted Book · Power I
+1976,403,1410,enchanted_book_power_2,Enchanted Book · Power II
+1977,403,1411,enchanted_book_power_3,Enchanted Book · Power III
+1978,403,1412,enchanted_book_power_4,Enchanted Book · Power IV
+1979,403,1413,enchanted_book_power_5,Enchanted Book · Power V
+1980,403,1417,enchanted_book_punch_1,Enchanted Book · Punch I
+1981,403,1418,enchanted_book_punch_2,Enchanted Book · Punch II
+1982,403,1425,enchanted_book_flame_1,Enchanted Book · Flame I
+1983,403,1433,enchanted_book_infinity_1,Enchanted Book · Infinity I

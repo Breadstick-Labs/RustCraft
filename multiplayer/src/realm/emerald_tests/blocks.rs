@@ -136,6 +136,20 @@ async fn added_blocks_cross_chunk_seams_on_native_and_browser_after_restart() ->
             + 68 // directional rails, including waterlogged states
             + 14 // young pumpkin and melon stems
             + 7 // lava flow levels 2–7 and falling lava
+            + 7 // snow depths 2–8
+            + 4 // oriented portal frames
+            + 31 // climbing vine faces
+            + 57 // common and rare trail gravel, pyramid sand
+            + 16 // iron doors with a left hinge
+            + 3 // carved lantern headings
+            + 48 // mounted levers and buttons
+            + 126 // joined mushroom caps
+            + 14 // partial upper pale moss fringes
+            + 2 // isolated redstone dots
+            + 1 // unstable TNT
+            + 15 // fire ages after the initial flame
+            + 4 // repeater output directions
+            + 4 // powered repeater output directions
     );
     let mut world = World::with_generator(51, Generator::EmeraldHighlands);
     for &([x, y, z], b) in &cells {

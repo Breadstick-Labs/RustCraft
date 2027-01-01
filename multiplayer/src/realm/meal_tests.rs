@@ -121,6 +121,63 @@ fn swimming_with_bread_moves_and_finishes_one_meal() -> Result<()> {
 }
 
 #[test]
+fn releasing_use_with_bread_finishes_the_meal_or_the_offhand_draw() -> Result<()> {
+    use rustcraft_survival::life::Body;
+
+    for full in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let mut r = setup(dir.path())?;
+        r.online
+            .get_mut(&B)
+            .unwrap()
+            .player
+            .relocate([4.5, 116., 0.5]);
+        let actor = r.explorers.get_mut(&A).unwrap();
+        actor.vitals.food = if full { 20 } else { 10 };
+        let bread = Some(Stack::one(297));
+        let arrow = Some(Stack::one(262));
+        actor.pack.items.belt[0] = bread;
+        actor.pack.items.belt[1] = arrow;
+        actor.gear.offhand = Some(Stack::one(261));
+
+        tick(&mut r, Some(Command::Use))?;
+        for _ in 1..32 {
+            tick(&mut r, None)?;
+        }
+        let observer = snapshot(&r, B)?;
+        assert_eq!(observer.peers[0].offhand.unwrap().pose.is_some(), full);
+        assert_eq!(observer.peers[0].gesture.meal_tick.is_some(), !full);
+        // The native client sends the same edge regardless of the host's choice.
+        tick(&mut r, Some(Command::EndMeal))?;
+        let owner = snapshot(&r, A)?;
+        assert!(!owner.interaction.eating());
+        assert_eq!(
+            owner.explorer.pack.items.belt[0],
+            if full { bread } else { None }
+        );
+        assert_eq!(
+            owner.explorer.pack.items.belt[1],
+            if full { None } else { arrow }
+        );
+        assert_eq!(
+            owner.explorer.gear.offhand.unwrap().damage(),
+            u16::from(full)
+        );
+        let observer = snapshot(&r, B)?;
+        assert_eq!(observer.peers[0].offhand.unwrap().pose, None);
+        assert_eq!(
+            observer
+                .entities
+                .iter()
+                .filter(|e| matches!(e.body, Body::Thrown { item: 262, .. }))
+                .count(),
+            usize::from(full)
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn stale_input_and_agent_release_both_end_an_idle_chorus_hold() -> Result<()> {
     for agent_release in [false, true] {
         let dir = tempfile::tempdir()?;

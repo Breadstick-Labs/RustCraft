@@ -1,5 +1,5 @@
-//! RustCraft completes a stroke on a sampled signal edge. Check what
-//! survives the next edge before a client collects the changed cells.
+//! Check a sticky release during the first two ticks and after a full
+//! stroke, including a checkpoint between the sampled signal edges.
 use rustcraft_survival::{
     Stack,
     life::{Body, Life},
@@ -94,7 +94,7 @@ impl Circuit {
 #[test]
 fn a_sticky_pull_returns_only_surviving_payloads_without_duplicate_drops() {
     use Block::*;
-    for width in [1, 3] {
+    for width in [1, 2, 3] {
         for (payload, moved) in [
             (Cobweb, Air),
             (WetTubeCoral, Air),
@@ -113,7 +113,7 @@ fn a_sticky_pull_returns_only_surviving_payloads_without_duplicate_drops() {
                 // Use a cobweb as a positive control for a single string drop.
                 c.expected_drop = (payload == Cobweb).then(|| Stack::one(287));
                 c.pulse(width, moved);
-                let expected = if motor == StickyPiston {
+                let expected = if motor == StickyPiston && width >= 3 {
                     [moved, Air]
                 } else {
                     [Air, moved]
@@ -136,7 +136,7 @@ fn an_empty_extension_can_pull_a_wall_fan_but_cannot_leave_it_floating() {
     use Block::*;
     let fan = WetDeadHornCoralWallFanNorth;
     let support_z = HEAD[2] + fan.support().unwrap()[2];
-    for width in [1, 3] {
+    for width in [1, 2, 3] {
         for backed in [false, true] {
             let mut c = Circuit::new(StickyPiston);
             c.set([16, 111, support_z], Stone);
@@ -165,7 +165,7 @@ fn an_empty_extension_can_pull_a_wall_fan_but_cannot_leave_it_floating() {
 fn pulling_the_anchor_back_does_not_restore_the_abandoned_growth() {
     use Block::*;
     let above = [15, 112, 15];
-    for width in [1, 3] {
+    for width in [1, 2, 3] {
         for (fan, remaining) in [
             (WetBrainCoralFan, Water),
             (WetDeadBrainCoralFan, Water),
@@ -176,8 +176,8 @@ fn pulling_the_anchor_back_does_not_restore_the_abandoned_growth() {
             c.set(HEAD, Stone);
             c.set(above, fan);
             c.pulse(width, Stone);
-            assert_eq!(c.read(HEAD), Stone);
-            assert_eq!(c.read(FRONT), Air);
+            assert_eq!(c.read(HEAD), if width >= 3 { Stone } else { Air });
+            assert_eq!(c.read(FRONT), if width >= 3 { Air } else { Stone });
             assert_eq!(c.read(above), remaining, "{fan:?} width {width}");
             c.step();
             assert_eq!(c.read(above), remaining);
@@ -188,8 +188,7 @@ fn pulling_the_anchor_back_does_not_restore_the_abandoned_growth() {
 #[test]
 fn pulled_coral_starts_a_fresh_dry_clock_and_checks_for_water_when_due() {
     use Block::*;
-    let beside = [15, 111, 16];
-    for width in [1, 3] {
+    for width in [1, 2, 3] {
         for rescue in [false, true] {
             let mut c = Circuit::new(StickyPiston);
             c.set(HEAD, TubeCoralBlock);
@@ -199,22 +198,29 @@ fn pulled_coral_starts_a_fresh_dry_clock_and_checks_for_water_when_due() {
                 let _ = c.life.take_changes();
             }
             c.pulse(width, TubeCoralBlock);
-            let returned = c.life.time;
-            assert_eq!(c.read(FRONT), Air);
-            while c.life.time < returned + 59 {
-                assert_eq!(c.read(HEAD), TubeCoralBlock);
+            // A short pulse moves the block only once, so its dry
+            // clock starts at extension.
+            let (rest, gap, moved) = if width >= 3 {
+                (HEAD, FRONT, c.life.time)
+            } else {
+                (FRONT, HEAD, c.life.time - width)
+            };
+            let beside = [rest[0], 111, 16];
+            assert_eq!(c.read(gap), Air);
+            while c.life.time < moved + 59 {
+                assert_eq!(c.read(rest), TubeCoralBlock);
                 c.step();
             }
-            assert_eq!(c.read(HEAD), TubeCoralBlock);
+            assert_eq!(c.read(rest), TubeCoralBlock);
             if rescue {
                 c.set(beside, BlueStainedGlassPaneWaterlogged);
             }
             c.reload();
-            while c.life.time < returned + 99 {
+            while c.life.time < moved + 99 {
                 c.step();
             }
             assert_eq!(
-                c.read(HEAD),
+                c.read(rest),
                 if rescue {
                     TubeCoralBlock
                 } else {
@@ -230,7 +236,7 @@ fn pulling_a_reef_payload_reopens_only_its_own_water_outlet() {
     use Block::*;
     let other = [16, 111, 17];
     let mut wrong_arrivals = Vec::new();
-    for width in [1, 3] {
+    for width in [1, 2, 3] {
         for payload in [
             Stone,
             Rail,
@@ -268,6 +274,19 @@ fn pulling_a_reef_payload_reopens_only_its_own_water_outlet() {
             assert_eq!(c.read(FRONT), Air);
             let dry = payload.with_waterlogged(false);
             c.pulse(width, dry);
+            if width < 3 {
+                // No return stroke opens the nearer exit. The other
+                // pending wave must still arrive at its original time.
+                assert_eq!(c.read(HEAD), Air);
+                assert_eq!(c.read(FRONT), dry);
+                while c.life.time < 5 {
+                    assert!(!c.read(other).is_water());
+                    c.step();
+                }
+                assert!(c.read(other).is_water());
+                assert_eq!(c.read(FRONT).with_waterlogged(false), dry);
+                continue;
+            }
             assert_eq!(c.read(HEAD), dry);
             assert_eq!(c.read(FRONT), Air);
             let due = c.life.time + 5;
@@ -297,8 +316,13 @@ fn pulling_a_reef_payload_reopens_only_its_own_water_outlet() {
 #[test]
 fn the_column_above_a_submerged_fan_refills_only_the_vacated_cell() {
     use Block::*;
-    for width in [1, 3] {
-        for (motor, fan, gap) in [(Piston, FRONT, HEAD), (StickyPiston, HEAD, FRONT)] {
+    for width in [1, 2, 3] {
+        for motor in [Piston, StickyPiston] {
+            let (fan, gap) = if motor == StickyPiston && width >= 3 {
+                (HEAD, FRONT)
+            } else {
+                (FRONT, HEAD)
+            };
             let mut c = Circuit::new(motor);
             for x in [15, 16] {
                 c.set([x, 110, 15], Stone);
@@ -366,7 +390,7 @@ fn a_piston_breaks_a_plate_once_and_the_outlet_waits_for_retraction() {
 #[test]
 fn an_unsupported_fan_breaks_before_a_short_pull_can_recover_it() {
     use Block::*;
-    for width in [1, 3] {
+    for width in [1, 2, 3] {
         for motor in [Piston, StickyPiston] {
             let mut c = Circuit::new(motor);
             c.set([15, 110, 15], Stone);

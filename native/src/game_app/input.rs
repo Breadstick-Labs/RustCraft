@@ -10,7 +10,7 @@ use eframe::egui::{self, Key};
 use glam::Vec2;
 use rustcraft_survival::{
     encounter::Ending,
-    life::{Command, Explorer, Station, combat, consumable_stack},
+    life::{Command, Explorer, Hand, Station, combat, consumable_stack},
     placement,
     progress::Mode,
 };
@@ -103,7 +103,9 @@ pub(super) struct PlayInput {
     use_edges: VecDeque<(Command, Option<bool>)>,
     ordinary_press: Option<bool>,
     repeat_placement: bool,
-    pub(super) brushing: bool,
+    brushing: bool,
+    bundle_hand: Option<Hand>,
+    pub(super) scoping: bool,
     meal_buttons: u8,
     wheel_remainder: f32,
     placement: RepeatPlacement,
@@ -144,7 +146,10 @@ impl PlayInput {
     }
 
     fn interrupt_gesture(&mut self) {
-        if self.weapon_pressed || self.meal_buttons != 0 {
+        if self.weapon_pressed
+            || self.meal_buttons != 0
+            || matches!(self.use_edges.front(), Some((Command::ReleaseWeapon, _)))
+        {
             self.command = Some(Command::CancelWeapon);
         } else if matches!(self.use_edges.front(), Some((Command::EndMeal, _))) {
             // A release can arrive a draw before a blur or a device change.
@@ -171,6 +176,8 @@ impl PlayInput {
         self.meal_buttons = 0;
         self.repeat_placement = false;
         self.brushing = false;
+        self.bundle_hand = None;
+        self.scoping = false;
         self.use_edges.clear();
         self.placement = Default::default();
         self.ordinary_press = None;
@@ -216,6 +223,10 @@ impl PlayInput {
         self.command = Some(Command::CancelWeapon);
     }
 
+    pub(super) fn repeating_use(&self) -> bool {
+        self.brushing || self.bundle_hand.is_some()
+    }
+
     /// Preserve press/release order when several input frames fit into one tick.
     pub(super) fn next_action(&mut self) -> (Option<Command>, bool) {
         let mut descend = self.descend;
@@ -234,9 +245,9 @@ impl PlayInput {
             })
             .or_else(|| std::mem::take(&mut self.dismount_pending).then_some(Command::Dismount))
             .or_else(|| std::mem::take(&mut self.repeat_placement).then_some(Command::RepeatUse))
-            // A brush advances once per simulation tick, even when a slow
+            // Sample held items once per simulation tick, even when a slow
             // rendering frame spans multiple ticks. The host validates aim.
-            .or(self.brushing.then_some(Command::RepeatUse));
+            .or(self.repeating_use().then_some(Command::RepeatUse));
         (command, descend)
     }
 
@@ -335,7 +346,11 @@ impl PlayInput {
             self.pad.sneak || actions.held(Binding::Sneak) || actions.pressed(Binding::Sneak);
         if matches!(
             explorer.mount,
-            Some(rustcraft_survival::life::Ride::Craft(_) | rustcraft_survival::life::Ride::Pig(_))
+            Some(
+                rustcraft_survival::life::Ride::Craft(_)
+                    | rustcraft_survival::life::Ride::Pig(_)
+                    | rustcraft_survival::life::Ride::Cushion(_)
+            )
         ) {
             // A quick tap can end before the next simulation step. Preserve
             // earlier use edges and never send a second command for a hold.
@@ -425,13 +440,30 @@ impl PlayInput {
             let end_meal = explorer.interaction.eating()
                 || self.meal_buttons != 0
                 || matches!(self.use_edges.front(), Some((Command::EndMeal, _)));
+            let end_hold =
+                self.scoping || explorer.using_spyglass(slot) || self.bundle_hand.is_some();
             self.use_edges.clear();
             self.meal_buttons = 0;
             self.weapon_pressed = false;
             self.repeat_placement = false;
             self.brushing = false;
-            if end_meal && self.command.is_none() {
-                self.command = Some(Command::EndMeal);
+            self.bundle_hand = None;
+            self.scoping = false;
+            if end_hold && selected == slot && self.command.is_none() {
+                // A scroll away and back in one draw never changes the host's slot.
+                self.command = Some(Command::CancelWeapon);
+            } else if end_meal && self.command.is_none() {
+                // The host may have started an offhand draw instead of a
+                // meal. Scrolling away and back must never fire that draw.
+                let weapon = explorer
+                    .gear
+                    .offhand
+                    .is_some_and(|s| combat::holdable(s.id));
+                self.command = Some(if weapon {
+                    Command::CancelWeapon
+                } else {
+                    Command::EndMeal
+                });
             }
             // A previous frame may have queued Use between simulation ticks.
             // Only a fresh press may use the newly selected stack.
@@ -537,6 +569,8 @@ impl PlayInput {
             self.weapon_pressed = false;
             self.meal_buttons = 0;
             self.brushing = false;
+            self.bundle_hand = None;
+            self.scoping = false;
             self.ordinary_press = None;
             self.repeat_placement = false;
             self.placement = Default::default();
@@ -676,16 +710,14 @@ impl PlayInput {
         let weapon = continuing && self.weapon_pressed;
         if continuing && self.meal_buttons != 0 || !weapon && held.is_some_and(consumable_stack) {
             UseGesture::Meal
-        } else if held.is_some_and(|stack| combat::holdable(stack.id)) {
+        } else if held.is_some_and(|stack| combat::holdable(stack.id) || stack.is_bundle()) {
             UseGesture::Weapon
         } else if !weapon && explorer.gear.offhand.is_some_and(consumable_stack) {
             UseGesture::OffhandMeal
-        } else if explorer
-            .gear
-            .offhand
-            .is_some_and(|s| combat::holdable(s.id))
-        {
-            // The host decides whether a placement or the weapon took the press.
+        } else if explorer.gear.offhand.is_some_and(|s| {
+            combat::holdable(s.id) || s.is_bundle() && explorer.targeting_stack(slot) == Some(s)
+        }) {
+            // The host decides which hand took the press.
             UseGesture::Offhand
         } else if weapon {
             UseGesture::Weapon
@@ -697,7 +729,7 @@ impl PlayInput {
     fn ordinary_use(&self, explorer: &Explorer, slot: usize, continuing: bool) -> bool {
         // Slot changes cancel held gestures, writing and continuous brushing.
         self.use_gesture(explorer, slot, continuing) == UseGesture::Ordinary
-            && !explorer.pack.items.belt[slot].is_some_and(|s| matches!(s.id, 386 | 679))
+            && !explorer.pack.items.belt[slot].is_some_and(|s| matches!(s.id, 386 | 679 | 845))
     }
 
     fn pointer_edit(
@@ -708,7 +740,6 @@ impl PlayInput {
         cancelled: bool,
         first_use: usize,
     ) -> Option<EditIntent> {
-        let held = explorer.pack.items.belt[slot];
         // Direct Eat is independent of the main weapon's Use gesture.
         let gesture = if !self.weapon_pressed
             && explorer.gear.offhand.is_some_and(consumable_stack)
@@ -724,6 +755,8 @@ impl PlayInput {
             self.meal_buttons = 0;
             self.repeat_placement = false;
             self.brushing = false;
+            self.bundle_hand = None;
+            self.scoping = false;
             self.ordinary_press = None;
             self.placement = Default::default();
             self.use_edges.clear();
@@ -795,25 +828,47 @@ impl PlayInput {
         let use_edge = actions.edges[first_use..]
             .iter()
             .position(|&e| e == (Binding::Use, true));
+        // Keep the meal's single Use/release pair. If hunger gives the
+        // offhand priority, also start its held action.
+        let target = explorer.targeting_stack(slot);
+        let offhand = target != explorer.pack.items.belt[slot];
+        let fallback = gesture == UseGesture::Meal && offhand;
+        let fresh = self.pad.hit(gamepad::LT) || use_edge.is_some();
         let pressed = !self.mine_held
-            && matches!(
-                gesture,
-                UseGesture::Ordinary | UseGesture::Offhand | UseGesture::OffhandMeal
-            )
-            && (self.pad.hit(gamepad::LT) || use_edge.is_some());
-        let brush = held.is_some_and(|stack| stack.id == 679)
-            || explorer.targeting_stack(slot).is_some_and(|s| s.id == 679);
-        self.brushing = brush
-            && !cancelled
+            && (fallback
+                || matches!(
+                    gesture,
+                    UseGesture::Ordinary | UseGesture::Offhand | UseGesture::OffhandMeal
+                ))
+            && fresh;
+        let holding_use = !cancelled
             && !self.mine_held
             && !explorer.interaction.resting()
-            && (pressed || self.brushing)
             && (self.pad.held(gamepad::LT) || actions.held(Binding::Use));
-        let repeatable = !explorer.interaction.resting()
-            && explorer
-                .targeting_stack(slot)
-                .and_then(placement::block)
-                .is_some();
+        // A main-hand scope uses the held press/release queue. Only the
+        // server knows if a chest or a creature claimed that press first.
+        let scope = target.is_some_and(|s| s.id == combat::SPYGLASS);
+        self.scoping = holding_use
+            && (scope && fresh || self.scoping && (scope || explorer.using_spyglass(slot)));
+        // Several frames can see the previous interaction hand before
+        // the host processes Use. Follow the hand chosen on this press.
+        // The host verifies the bundle's new ticket after each withdrawal.
+        let hand = if fresh {
+            Some(if offhand { Hand::Off } else { Hand::Main })
+        } else {
+            self.bundle_hand
+        };
+        self.bundle_hand = hand.filter(|&hand| {
+            holding_use
+                && explorer
+                    .stack_in(hand, slot)
+                    .is_some_and(|s| s.is_bundle() && s.meta != 0)
+        });
+        let using_stack = explorer.targeting_for_use(slot, !pressed);
+        let brush = using_stack.is_some_and(|s| s.id == 679);
+        self.brushing = holding_use && brush && (pressed || self.brushing);
+        let repeatable =
+            !explorer.interaction.resting() && using_stack.and_then(placement::block).is_some();
         let repeat = self.placement.repeat(
             now,
             slot,
@@ -1121,6 +1176,127 @@ mod tests {
         assert!(!before.use_press);
         let (_, after) = sample(vec![switch, secondary(true)], &mut explorer);
         assert!(after.use_press);
+    }
+
+    #[test]
+    fn an_offhand_spyglass_yields_to_main_hand_placement_and_weapon_use() {
+        let mut explorer = Explorer::default();
+        explorer.gear.offhand = Some(rustcraft_survival::Stack::one(840));
+        for (item, scopes) in [
+            (None, true),
+            (Some(264), true),
+            (Some(1), false),
+            (Some(837), false),
+            (Some(261), false),
+        ] {
+            explorer.pack.items.belt[0] = item.map(rustcraft_survival::Stack::one);
+            let (input, _) = sample(vec![secondary(true)], &mut explorer);
+            assert_eq!(input.scoping, scopes, "{item:?}");
+        }
+    }
+
+    #[test]
+    fn offhand_zoom_and_placement_start_only_when_the_main_food_yields_use() {
+        use rustcraft_survival::Stack;
+        for (mode, food, main, yields) in [
+            (Mode::Survival, 20, 297, true),
+            (Mode::Survival, 19, 297, false),
+            (Mode::Creative, 20, 297, false),
+            (Mode::Survival, 20, 322, false), // golden apple
+            (Mode::Survival, 20, 585, false), // plantable carrot
+        ] {
+            for left in [840, 4] {
+                let mut explorer = Explorer::default();
+                explorer.mode = mode;
+                explorer.vitals.food = food;
+                explorer.pack.items.belt[0] = Some(Stack::one(main));
+                explorer.gear.offhand = Some(Stack::one(left));
+                assert_eq!(
+                    explorer.targeting_stack(0).unwrap().id,
+                    if yields { left } else { main }
+                );
+                let (mut input, _) = sample(vec![secondary(true)], &mut explorer);
+                assert_eq!(input.scoping, yields && left == 840);
+                assert_eq!(input.placement.0.is_some(), yields && left == 4);
+                assert!(matches!(input.next_command(), Some(Command::Use)));
+                assert!(input.next_command().is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn moving_a_spyglass_to_the_other_hand_requires_a_new_use_press() {
+        use rustcraft_survival::{
+            Stack,
+            life::{Aim, Life},
+        };
+        let mut world = rustcraft_voxel::World::new(33);
+        let mut life = Life::default();
+        let mut explorer = Explorer::default();
+        let mut input = PlayInput::default();
+        let ctx = egui::Context::default();
+        let aim = Aim {
+            feet: [0.5, 116., 0.5],
+            direction: [0., 0., -1.],
+            slot: 0,
+            hit: None,
+            can_place: false,
+        };
+        explorer.pack.items.belt[0] = Some(Stack::one(840));
+        let swap = |pressed| egui::Event::Key {
+            key: Key::X,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let mut step = |events| {
+            ctx.begin_pass(egui::RawInput {
+                events,
+                ..Default::default()
+            });
+            ctx.input(|i| input.sample(i, &Preferences::default(), &mut explorer, 0));
+            let _ = ctx.end_pass();
+            let command = input.next_command();
+            life.act(&mut world, &mut explorer, aim, false, command);
+            (input.scoping, command, explorer.gear.offhand)
+        };
+        for offhand in [Some(Stack::one(840)), None] {
+            assert!(step(vec![secondary(true)]).0);
+            assert!(step(vec![]).0);
+            let (zoomed, command, held) = step(vec![swap(true)]);
+            assert!(matches!(command, Some(Command::SwapHands)));
+            assert_eq!(held, offhand);
+            assert!(!zoomed);
+            assert!(!step(vec![swap(false)]).0);
+            assert!(!step(vec![]).0);
+            assert!(!step(vec![secondary(false)]).0);
+        }
+    }
+
+    #[test]
+    fn spyglass_requires_a_fresh_use_and_cancels_on_release_or_slot_change() {
+        let mut explorer = Explorer::default();
+        let mut input = PlayInput::default();
+        let ctx = egui::Context::default();
+        let mut step = |id, events| {
+            explorer.pack.items.belt[0] = Some(rustcraft_survival::Stack::one(id));
+            ctx.begin_pass(egui::RawInput {
+                events,
+                ..Default::default()
+            });
+            ctx.input(|i| input.sample(i, &Preferences::default(), &mut explorer, 0));
+            let _ = ctx.end_pass();
+            input.scoping
+        };
+        assert!(!step(840, vec![]));
+        assert!(step(840, vec![secondary(true)]));
+        assert!(step(840, vec![]));
+        assert!(!step(840, vec![secondary(false)]));
+        assert!(step(840, vec![secondary(true)]));
+        assert!(!step(841, vec![]));
+        assert!(!step(840, vec![]));
+        assert!(!step(840, vec![secondary(false)]));
     }
 
     #[test]

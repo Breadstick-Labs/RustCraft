@@ -396,7 +396,11 @@ fn a_late_send_cannot_rewrite_the_last_displayed_frame() {
     let drawn = start + Duration::from_millis(56);
     let before = motion.position(drawn).unwrap();
     motion.sent(start + TICK_DURATION, walk, None, &actor, &mut world);
-    let after = motion.position(drawn + Duration::from_millis(2)).unwrap();
+    let next = drawn + Duration::from_millis(2);
+    let preview = motion.preview_position(next).unwrap();
+    assert_eq!(motion.path.as_ref().unwrap().drawn, drawn);
+    let after = motion.position(next).unwrap();
+    assert_eq!(after, preview);
     assert!((before.z - after.z - 4.317 * 0.002).abs() < 0.00001);
 }
 
@@ -1034,6 +1038,112 @@ fn pending_strokes_lose_grace_independently_of_slowness_and_replay_the_same_path
         assert_eq!(motion.path.as_ref().unwrap().to.feet, host.feet);
         assert_eq!(remaining.gear.effects[0].ticks, grace - 1);
     }
+}
+
+#[test]
+fn predicted_and_confirmed_glides_pick_from_the_low_eye_with_live_controls() {
+    use super::super::with_live_controls;
+    let (mut world, _, _) = runway();
+    for z in 8..=11 {
+        world.set(8, 122, z, Block::Stone);
+    }
+    world.set(8, 121, 9, Block::Log);
+    let mut actor = Explorer::default();
+    actor.gear.armor[1] = Some(rustcraft_survival::Stack::one(842));
+    let mut host = Player::from_pose([8.5, 121.22, 12.5], 0., 0., 0);
+    host.reconcile_launch(Some([0., -2., -20.]));
+    let mut live = host;
+    live.yaw = 0.02;
+    live.pitch = -0.01;
+    live.slot = 4;
+    live.sneaking = true;
+    let now = Instant::now();
+    let mut motion = Motion::default();
+    motion.receive(now, 0, host, 0, &actor, &mut world);
+    let input = Input {
+        jump: true,
+        ..Input::default()
+    };
+    motion.sent(now, input, None, &actor, &mut world);
+    let prediction = motion.predicted_player().unwrap();
+    assert!(!live.prone() && prediction.gliding());
+    input.step_player(&mut world, &mut host, &actor).unwrap();
+    motion.receive(now + TICK_DURATION, 1, host, 0, &actor, &mut world);
+    let loaded = world.loaded_count();
+    for sample in [prediction, host, motion.predicted_player().unwrap()] {
+        let view = with_live_controls(sample, live);
+        assert_eq!(view.feet, host.feet);
+        assert_eq!(view.eye(), host.eye());
+        assert_eq!(view.forward(), live.forward());
+        assert!(view.sneaking && view.slot == live.slot);
+        assert!(view.can_occupy_loaded_at(&world, view.feet));
+        assert!(!rustcraft_voxel::player::can_occupy_loaded(
+            &world, view.feet
+        ));
+        assert_eq!(
+            view.target(&mut world).unwrap().cell.to_array(),
+            [8, 121, 9]
+        );
+    }
+    assert_eq!(world.loaded_count(), loaded);
+}
+
+#[test]
+fn pending_glide_turns_lose_rocket_thrust_on_the_same_tick_as_the_host() {
+    let (mut world, _, _) = runway();
+    let mut host = Player::from_pose([8.5, 130., 12.5], 0., 0., 0);
+    let mut actor = Explorer::default();
+    actor.gear.armor[1] = Some(rustcraft_survival::Stack::one(842));
+    actor
+        .move_player(&mut world, &mut host, [0.; 2], true, false, false)
+        .apply(&mut actor);
+    assert!(host.gliding());
+    actor.rocket_boost = 6;
+    let mut motion = Motion::default();
+    let now = Instant::now();
+    motion.receive(now, 0, host, 0, &actor, &mut world);
+    let mut actual = actor.clone();
+    let mut first = None;
+    for t in 0..3 {
+        // Turn on the first unpowered tick. A stale boost would pull
+        // the player sharply sideways instead of banking gradually.
+        let input = Input {
+            yaw: if t == 2 {
+                std::f32::consts::FRAC_PI_2
+            } else {
+                0.
+            },
+            ..Default::default()
+        };
+        motion.sent(now + TICK_DURATION * t, input, None, &actor, &mut world);
+        host.yaw = input.yaw;
+        for _ in 0..STEPS_PER_TICK {
+            actual
+                .move_player(&mut world, &mut host, [0.; 2], false, false, false)
+                .apply(&mut actual);
+        }
+        assert_eq!(motion.predicted_feet(), Some(host.feet));
+        if t == 0 {
+            first = Some((host, actual.clone()));
+        }
+    }
+    assert_eq!(actor.rocket_boost, 6);
+    let (confirmed, remaining) = first.unwrap();
+    motion.receive(
+        now + TICK_DURATION * 3,
+        1,
+        confirmed,
+        2,
+        &remaining,
+        &mut world,
+    );
+    assert_eq!(remaining.rocket_boost, 3);
+    assert_eq!(motion.predicted_feet(), Some(host.feet));
+    // A delayed acknowledgement spans the last powered tick and the turn.
+    assert_eq!(actual.rocket_boost, 0);
+    let replay = motion.retire(3, 2, &actual, &mut world).unwrap();
+    assert_eq!(replay.feet, host.feet);
+    assert_eq!(replay.launch_velocity(), host.launch_velocity());
 }
 
 #[test]

@@ -20,6 +20,7 @@ struct Transfer {
     chests: Option<Arc<Vec<(u32, ChestSource)>>>,
     chest_cells: Option<Arc<Vec<u32>>>,
     site_banners: Option<Arc<Vec<u32>>>,
+    site_pots: Option<Arc<Vec<u32>>>,
     nests: Option<Arc<honey::Nests>>,
     pollen: Option<Arc<Vec<u32>>>,
     cages: Option<Arc<Vec<u32>>>,

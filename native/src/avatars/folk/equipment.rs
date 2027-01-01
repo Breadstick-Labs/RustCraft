@@ -14,6 +14,7 @@ pub(in crate::avatars) fn equipment(
         vertices,
         seam: 0.18,
     };
+    let dye = rustcraft_survival::trim::worn_dye(id);
     let (id, trim) = rustcraft_survival::trim::worn_piece(id);
     if matches!(id, 298..=317 | rustcraft_survival::alchemy::SHELL | 668..=671 | 725..=728) {
         let (metal, slot) = match id {
@@ -25,6 +26,7 @@ pub(in crate::avatars) fn equipment(
                 (id - 298) % 4,
             ),
         };
+        let metal = dye.map_or(metal, |[r, g, b]| u32::from_be_bytes([0, r, g, b]));
         let edge = if id >= 725 { 0x558e81 } else { 0x55585c };
         match slot {
             0 => {
@@ -86,6 +88,7 @@ pub(in crate::avatars) fn equipment(
             276..=279 => 0x49e2e2,
             283..=286 => 0xf7c534,
             663..=667 => 0x53465c,
+            761..=764 => 0xcd724a,
             _ => 0xced4df,
         };
         let x = 11;
@@ -95,15 +98,15 @@ pub(in crate::avatars) fn equipment(
         } else {
             m.part([x, 36, -19], [2, 14, 2], 0x6d4330);
             match id {
-                267 | 268 | 272 | 276 | 283 | 663 => {
+                267 | 268 | 272 | 276 | 283 | 663 | 761 => {
                     m.part([x, 41, -19], [2, 2, 10], 0xe7a94f);
                     m.part([x, 49, -19], [2, 14, 4], color);
                     m.part([x, 57, -19], [2, 2, 2], color);
                 }
-                256 | 269 | 273 | 277 | 284 | 665 => {
+                256 | 269 | 273 | 277 | 284 | 665 | 763 => {
                     m.part([x, 47, -19], [2, 9, 7], color);
                 }
-                257 | 270 | 274 | 278 | 285 | 664 => {
+                257 | 270 | 274 | 278 | 285 | 664 | 762 => {
                     m.part([x, 45, -19], [3, 4, 15], color);
                 }
                 667 => {

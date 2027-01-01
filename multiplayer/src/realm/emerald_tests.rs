@@ -1,5 +1,6 @@
 //! Matching QUIC, browser and text clients on new and historical terrain.
 mod blocks;
+mod books;
 mod bridge;
 mod garden;
 mod joinery;

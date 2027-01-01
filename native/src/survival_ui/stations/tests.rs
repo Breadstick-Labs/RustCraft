@@ -74,6 +74,8 @@ fn loom_and_map_results_guard_every_gesture_and_cancel_on_close() {
             let Some(Command::Finish(f)) = result else {
                 panic!()
             };
+            let (_, icon) = selection.result(&a, Target::Cursor).unwrap();
+            assert_eq!(icon.count, if material == 358 { 2 } else { 1 });
             assert_eq!(f.station, [4, 5, 6]);
             assert_eq!(f.input.map(Some), a.pack.grid.slots[..2]);
             assert_eq!(f.pattern, 0);
@@ -151,9 +153,9 @@ fn station_controls_survive_small_windows_mouse_touch_and_pad() {
             frame(&a, vec![]);
         }
         let (_, slots) = frame(&a, vec![]);
-        assert_eq!(slots.len(), 2 + 32 + 1 + 36, "{size:?} {slots:?}");
-        let last = slots[33];
-        let output = slots[34];
+        assert_eq!(slots.len(), 3 + 32 + 1 + 36, "{size:?} {slots:?}");
+        let last = slots[34];
+        let output = slots[35];
         for pos in [output, last] {
             assert!(
                 frame(&a, vec![Event::PointerMoved(pos), button(pos, true)])
@@ -293,4 +295,46 @@ fn six_weaves_cycle_through_the_belt_then_reopen_without_losing_the_design() {
     let bolt = crate::textures::pennants::masks::colors(restored);
     assert_eq!(bolt[31 * 16 + 7], 15);
     assert_eq!(bolt[5], 13);
+}
+
+#[test]
+fn reusable_stencil_overrides_the_free_board_and_previews_the_actual_weave() {
+    let mut actor = actor();
+    let mut selection = Selection::default();
+    let take = Command::QuickMove(Slot::CraftResult);
+    for &(id, _) in rustcraft_survival::stations::STENCILS {
+        let stencil = Stack::one(id);
+        actor.pack.grid.slots[2] = Some(stencil);
+        let pattern = stencil_pattern(stencil).unwrap();
+        let (finish, design) = selection.result(&actor, Target::Inventory).unwrap();
+        assert_eq!(finish.pattern, pattern);
+        assert_eq!(design.banner_layers().collect::<Vec<_>>(), [(pattern, 15)]);
+        assert!(
+            matches!(selection.command(&actor,take),Some(Command::Finish(received)) if received == finish)
+        );
+    }
+    actor.pack.grid.slots[2] = None;
+    assert!(selection.command(&actor, take).is_none());
+}
+
+#[test]
+fn cartography_previews_two_routes_while_guarding_the_original_stack() {
+    let selection = Selection::default();
+    let mut actor = actor();
+    actor.station = Station::Cartography([1, -54, 3], None);
+    for id in 820..=835 {
+        let source = Stack::checked(id, (16_000_007 << 25) | 15_999_995, 49).unwrap();
+        actor.pack.grid.slots[0] = Some(source);
+        actor.pack.grid.slots[1] = Some(Stack::one(358));
+        let (request, preview) = selection.result(&actor, Target::Cursor).unwrap();
+        assert_eq!(request.input, [source, Stack::one(358)]);
+        assert_eq!(preview, Stack { count: 2, ..source });
+        for other in [339, 102] {
+            actor.pack.grid.slots[1] = Some(Stack::one(other));
+            assert!(selection.result(&actor, Target::Cursor).is_none());
+        }
+        actor.pack.grid.slots[0] = Some(Stack::one(id));
+        actor.pack.grid.slots[1] = Some(Stack::one(358));
+        assert!(selection.result(&actor, Target::Cursor).is_none());
+    }
 }

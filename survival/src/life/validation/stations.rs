@@ -280,7 +280,10 @@ fn cartography_clones_share_but_lock_and_zoom_fork_only_after_capacity_check() {
             panic!()
         };
         assert_eq!(info, Some((3, false)));
-        assert_eq!(map_action(info, Some(input[1])), Some(label));
+        assert_eq!(
+            map_action(info, Some(input[0]), Some(input[1])),
+            Some(label)
+        );
         assert_eq!(a.chart.len(), 31 * 31);
         assert!(a.chart.iter().any(|&ink| ink != 0));
         assert_eq!(a.chart, l.atlas.preview(sheet).unwrap().2);
@@ -288,9 +291,11 @@ fn cartography_clones_share_but_lock_and_zoom_fork_only_after_capacity_check() {
         let cmd = finish(input, 0, Target::Cursor);
         a.pack.items.belt.fill(Some(Stack::one(1)));
         a.pack.items.bag.fill(Some(Stack::one(1)));
-        if id != 358 {
-            a.pack.cursor = Some(Stack::one(1));
-        }
+        a.pack.cursor = if id == 358 {
+            Some(Stack { count: 63, ..map })
+        } else {
+            Some(Stack::one(1))
+        };
         act(&mut l, &mut w, &mut a, cmd);
         assert_eq!(a.pack.grid.slots[..2], input.map(Some));
         assert_eq!(l.atlas.next_sheet(), next);
@@ -302,8 +307,8 @@ fn cartography_clones_share_but_lock_and_zoom_fork_only_after_capacity_check() {
         assert_eq!(a.pack.grid.slots, [None; 9]);
         assert!(a.chart.is_empty());
         if id == 358 {
-            assert_eq!(a.pack.items.belt[0], Some(map));
-            assert_eq!(map, result);
+            assert_eq!(a.pack.items.belt[0], None);
+            assert_eq!(Stack { count: 2, ..map }, result);
             assert_eq!(l.atlas.next_sheet(), next);
         } else {
             assert_eq!(Some(result.meta as u16), next);
@@ -522,7 +527,7 @@ fn ominous_layers_name_and_copy_limits_survive_each_wash() {
                 })
             );
             if copy {
-                assert_eq!(crate::crafting::container_item(original), Some(flag));
+                assert_eq!(crate::crafting::container_item(original, flag), Some(flag));
             }
         }
         if n > 0 {
@@ -639,4 +644,269 @@ fn ominous_banner_can_only_be_taken_from_the_palette_in_creative() {
             (mode == Mode::Creative).then_some(full)
         );
     }
+}
+
+#[test]
+fn reusable_stencils_authorize_exactly_one_motif_in_the_third_loom_slot() {
+    use crate::stations::{STENCILS, pattern_name, stencil_pattern, weave};
+    for (i, &(id, name)) in STENCILS.iter().enumerate() {
+        let stencil = Stack::one(id);
+        let pattern = 35 + i as u8;
+        assert_eq!(stencil_pattern(stencil), Some(pattern));
+        assert_eq!(pattern_name(pattern), Some(name));
+        assert_eq!(Station::Loom(SITE).input_slot(stencil), Some(Slot::Grid(2)));
+        assert_eq!(Station::Cartography(SITE, None).input_slot(stencil), None);
+        for color in 0..16 {
+            let input = [
+                Stack::one(4257 + u16::from(color)),
+                Stack::dye(color).unwrap(),
+            ];
+            assert!(preview(input, pattern).is_none());
+            assert!(weave(input, 1, Some(stencil)).is_none());
+            assert!(weave(input, pattern, Some(Stack { meta: 1, ..stencil })).is_none());
+            let result = weave(input, pattern, Some(stencil)).unwrap();
+            assert_eq!(
+                result.banner_layers().collect::<Vec<_>>(),
+                [(pattern, 15 - color)]
+            );
+            assert_eq!(reload(&result), result);
+            assert_eq!(result.wash_banner(), Some(input[0]));
+        }
+        let (mut life, mut world, mut actor) =
+            (Life::default(), World::new(32), Explorer::default());
+        world.set(0, 116, -2, LoomWest);
+        act(&mut life, &mut world, &mut actor, Command::Use);
+        let input = [Stack::one(4259), Stack::dye(5).unwrap()];
+        fill(&mut life, &mut world, &mut actor, input);
+        let request = finish(input, pattern, Target::Cursor);
+        act(&mut life, &mut world, &mut actor, request);
+        assert!(actor.pack.cursor.is_none());
+        let other = Stack::one(STENCILS[(i + 1) % STENCILS.len()].0);
+        actor.pack.items.bag[2] = Some(other);
+        act(
+            &mut life,
+            &mut world,
+            &mut actor,
+            Command::QuickMove(Slot::Bag(2)),
+        );
+        assert_eq!(actor.pack.grid.slots[2], Some(other));
+        act(&mut life, &mut world, &mut actor, request);
+        assert!(actor.pack.cursor.is_none());
+        assert_eq!(actor.pack.grid.slots[..2], input.map(Some));
+        actor.pack.cursor = Some(stencil);
+        act(
+            &mut life,
+            &mut world,
+            &mut actor,
+            Command::Click(Slot::Grid(2), false),
+        );
+        assert_eq!(actor.pack.cursor.take(), Some(other));
+        for _ in 0..2 {
+            act(&mut life, &mut world, &mut actor, request);
+        }
+        assert_eq!(
+            actor.pack.cursor.take(),
+            weave(input, pattern, Some(stencil))
+        );
+        assert_eq!(actor.pack.grid.slots[..3], [None, None, Some(stencil)]);
+        act(&mut life, &mut world, &mut actor, Command::Close);
+        assert_eq!(actor.pack.items.belt[0], Some(stencil));
+        assert_eq!(actor.pack.grid.slots, [None; 9]);
+    }
+    for pattern in [0, 33, 34, 45, 63] {
+        assert_eq!(pattern_name(pattern), None);
+        assert_eq!(stencil_pattern(Stack::one(u16::from(pattern))), None);
+    }
+}
+
+#[test]
+fn paper_and_material_make_six_stencils_without_substituting_other_flowers_or_heads() {
+    for (id, material, meta) in [
+        (765, 106, 0),
+        (766, 4320, 0),
+        (767, 45, 0),
+        (769, 250, 7),
+        (772, 701, 0),
+        (774, 4325, 0),
+    ] {
+        let mut grid = CraftGrid::default();
+        grid.slots[0] = Some(Stack {
+            meta,
+            ..Stack::one(material)
+        });
+        grid.slots[4] = Some(Stack::one(339));
+        assert_eq!(
+            grid.collect(false, &mut Inventory::default()),
+            Some(Stack::one(id))
+        );
+        assert_eq!(grid.slots, [None; 9]);
+    }
+    for material in [250, 4321, 322, 4330] {
+        let mut grid = CraftGrid::default();
+        grid.slots[0] = Some(Stack::one(material));
+        grid.slots[4] = Some(Stack::one(339));
+        assert!(grid.result(false).is_none());
+    }
+}
+
+#[test]
+fn cartography_preserves_all_sixteen_routes_and_only_spends_one_blank() {
+    let mut life = Life::default();
+    let mut world = World::new(7);
+    world.set(0, 116, -2, CartographyTable);
+    let next = life.atlas.next_sheet();
+    for id in 820..=835 {
+        let mut actor = Explorer::default();
+        act(&mut life, &mut world, &mut actor, Command::Use);
+        // A route seven blocks east and five north. This is not a sheet ID.
+        let route = Stack::checked(id, (16_000_007 << 25) | 15_999_995, 3).unwrap();
+        let blank = Stack::one(358);
+        let input = [route, blank];
+        assert_eq!(actor.station.input_slot(Stack::one(id)), None);
+        assert_eq!(actor.station.input_slot(route), Some(Slot::Grid(0)));
+        fill(&mut life, &mut world, &mut actor, input);
+        assert_eq!(actor.station, Station::Cartography(SITE, None));
+        assert!(actor.chart.is_empty());
+        assert_eq!(map_action(None, Some(route), Some(blank)), Some("Clone"));
+        let commit = finish(input, 0, Target::Cursor);
+        for stale in [
+            Stack {
+                meta: route.meta + 1,
+                ..route
+            },
+            Stack { count: 2, ..route },
+            Stack::one(id),
+        ] {
+            act(
+                &mut life,
+                &mut world,
+                &mut actor,
+                finish([stale, blank], 0, Target::Cursor),
+            );
+            assert!(actor.pack.cursor.is_none());
+            assert_eq!(actor.pack.grid.slots[..2], input.map(Some));
+        }
+        for bad in [339, 102] {
+            let extra = Stack::one(bad);
+            actor.pack.grid.slots[1] = Some(extra);
+            assert_eq!(map_action(Some((0, false)), Some(route), Some(extra)), None);
+            act(
+                &mut life,
+                &mut world,
+                &mut actor,
+                finish([route, extra], 0, Target::Cursor),
+            );
+            assert_eq!(actor.pack.grid.slots[..2], [Some(route), Some(extra)]);
+            assert!(actor.pack.cursor.is_none());
+        }
+        actor.pack.grid.slots[1] = Some(blank);
+        actor.pack.items.belt.fill(Some(Stack::one(1)));
+        actor.pack.items.bag.fill(Some(Stack::one(1)));
+        act(
+            &mut life,
+            &mut world,
+            &mut actor,
+            finish(input, 0, Target::Inventory),
+        );
+        for blocked in [
+            Stack { count: 63, ..route },
+            Stack {
+                meta: route.meta + 1,
+                ..route
+            },
+        ] {
+            actor.pack.cursor = Some(blocked);
+            act(&mut life, &mut world, &mut actor, commit);
+            assert_eq!(actor.pack.cursor, Some(blocked));
+            assert_eq!(actor.pack.grid.slots[..2], input.map(Some));
+            assert!(!actor.journal.made.contains_key(&id));
+        }
+        actor.pack.cursor = Some(Stack { count: 62, ..route });
+        act(&mut life, &mut world, &mut actor, commit);
+        let expected = Stack { count: 64, ..route };
+        assert_eq!(actor.pack.cursor, Some(expected));
+        assert_eq!(reload(&expected), expected);
+        assert_eq!(
+            actor.pack.grid.slots[..2],
+            [Some(Stack { count: 2, ..route }), None]
+        );
+        assert_eq!(actor.journal.made[&id], 2);
+        assert_eq!(life.atlas.next_sheet(), next);
+        // The delayed command cannot mint another pair.
+        actor.pack.cursor = None;
+        act(&mut life, &mut world, &mut actor, commit);
+        assert!(actor.pack.cursor.is_none());
+        assert_eq!(actor.journal.made[&id], 2);
+
+        // The same currently marked route can also merge into a requested
+        // slot, then into a different stack through quick move.
+        for (remaining, target, index) in [
+            (2, Target::Slot(Slot::Bag(2)), 2),
+            (1, Target::Inventory, 3),
+        ] {
+            actor.pack.items.bag[index] = Some(Stack { count: 62, ..route });
+            actor.pack.grid.slots[1] = Some(blank);
+            let fewer = Stack {
+                count: remaining,
+                ..route
+            };
+            act(
+                &mut life,
+                &mut world,
+                &mut actor,
+                finish([fewer, blank], 0, target),
+            );
+            assert_eq!(actor.pack.items.bag[index], Some(expected));
+        }
+        assert_eq!(actor.pack.grid.slots[..2], [None, None]);
+        assert_eq!(actor.journal.made[&id], 6);
+        assert_eq!(life.atlas.next_sheet(), next);
+    }
+}
+
+#[test]
+fn cartography_takes_one_pair_from_stacked_inputs_and_checks_room_for_both_copies() {
+    let mut life = Life::default();
+    let mut world = World::new(7);
+    world.set(0, 116, -2, CartographyTable);
+    let mut sheet = 0;
+    life.atlas.survey(&world, &mut sheet, [0, 0]);
+    let map = Stack::chart(sheet, Dimension::Overworld);
+    let route = Stack::one(822).mark_map([12, -41]).unwrap();
+    for source in [map, route] {
+        let mut actor = Explorer::default();
+        act(&mut life, &mut world, &mut actor, Command::Use);
+        let input = [
+            Stack { count: 3, ..source },
+            Stack::checked(358, 0, 64).unwrap(),
+        ];
+        fill(&mut life, &mut world, &mut actor, input);
+        let request = finish(input, 0, Target::Cursor);
+        actor.pack.cursor = Some(Stack {
+            count: 63,
+            ..source
+        });
+        act(&mut life, &mut world, &mut actor, request);
+        assert_eq!(actor.pack.grid.slots[..2], input.map(Some));
+        assert_eq!(actor.pack.cursor.unwrap().count, 63);
+        actor.pack.cursor = Some(Stack {
+            count: 62,
+            ..source
+        });
+        act(&mut life, &mut world, &mut actor, request);
+        assert_eq!(
+            actor.pack.cursor,
+            Some(Stack {
+                count: 64,
+                ..source
+            })
+        );
+        assert_eq!(actor.pack.grid.slots[0], Some(Stack { count: 2, ..source }));
+        assert_eq!(actor.pack.grid.slots[1], Stack::checked(358, 0, 63));
+        actor.pack.cursor = None;
+        act(&mut life, &mut world, &mut actor, request);
+        assert_eq!(actor.pack.cursor, None);
+        assert_eq!(actor.journal.made[&source.id], 2);
+    }
+    assert_eq!(life.atlas.next_sheet(), Some(sheet + 1));
 }

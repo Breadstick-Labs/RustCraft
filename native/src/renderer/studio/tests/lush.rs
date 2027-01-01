@@ -56,7 +56,7 @@ fn all_plants_have_shared_source_faces_and_real_belt_entries() {
         material.insert(id);
         states += 1;
     }
-    assert_eq!(states, 151);
+    assert_eq!(states, 165);
     assert_eq!(material.len(), 20);
 }
 

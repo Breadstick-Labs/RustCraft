@@ -48,6 +48,10 @@ fn open(life: &mut Life, w: &mut World, owner: u64, mode: Mode, stack: Stack) ->
     a.owner = owner;
     a.mode = mode;
     a.gear.levels = 50;
+    a.pack.items.bag[0] = Some(Stack {
+        count: 3,
+        ..Stack::one(775)
+    });
     a.pack.items.belt[1] = Some(stack);
     act(life, w, &mut a, Command::Use);
     assert!(matches!(a.station, Station::Enchant(TABLE)));
@@ -199,7 +203,11 @@ fn stale_or_invalid_targets_cannot_charge_or_mutate_a_replacement() {
         }
         for target in [
             None,
-            Some(Stack::one(340)),
+            Some(Stack::one(403)),
+            Some(Stack {
+                count: 2,
+                ..Stack::one(340)
+            }),
             Some(Stack {
                 count: 2,
                 ..original
@@ -294,5 +302,195 @@ fn removing_replacing_or_leaving_the_table_closes_once_without_losing_the_cursor
         life.act(&mut w, &mut a, far, false, Some(command));
         assert!(matches!(a.station, Station::Closed));
         assert_eq!((a.gear.levels, a.gear.nonce), (50, 1));
+    }
+}
+
+#[test]
+fn table_checks_real_lapis_and_levels_before_spending_either_once() {
+    use rustcraft_voxel::Generator;
+    for index in 0..3 {
+        let (mut w, mut life) = (
+            World::with_generator(49, Generator::Fields),
+            Life::default(),
+        );
+        layout(&mut w, 30);
+        let tool = Stack::one(762);
+        let mut actor = open(&mut life, &mut w, 1, Mode::Survival, tool);
+        assert_eq!(actor.enchant_lapis_costs(), [1, 2, 3]);
+        let dye = Stack {
+            count: 12,
+            meta: 4,
+            ..Stack::one(351)
+        };
+        actor.pack.items.belt[2] = Some(dye);
+        actor.pack.items.bag[0] = (index != 0).then_some(Stack {
+            count: index,
+            ..Stack::one(775)
+        });
+        let offer = quote(&actor, index);
+        let price = u32::from(actor.gear.offers[usize::from(index)]);
+        act(&mut life, &mut w, &mut actor, offer);
+        assert_eq!(actor.lapis_count(), u16::from(index));
+        assert_eq!(
+            (actor.pack.cursor, actor.gear.levels, actor.gear.nonce),
+            (Some(tool), 50, 1)
+        );
+        actor.pack.items.belt[8] = Some(Stack {
+            count: 2,
+            ..Stack::one(775)
+        });
+        actor.gear.levels = price - 1;
+        act(&mut life, &mut w, &mut actor, offer);
+        assert_eq!(actor.lapis_count(), u16::from(index) + 2);
+        assert_eq!(actor.gear.nonce, 1);
+        actor.gear.levels = 50;
+        act(&mut life, &mut w, &mut actor, offer);
+        act(&mut life, &mut w, &mut actor, offer);
+        assert_ne!(actor.pack.cursor.unwrap().spells().0, 0);
+        assert_eq!((actor.gear.levels, actor.gear.nonce), (50 - price, 2));
+        assert_eq!(actor.pack.items.belt[2], Some(dye));
+        assert_eq!(actor.pack.items.bag[0], None);
+        assert_eq!(actor.pack.items.belt[8], Some(Stack::one(775)));
+    }
+}
+
+#[test]
+fn fields_tables_quote_each_new_target_and_debit_exactly_once() {
+    use rustcraft_voxel::Generator;
+    for mode in [Mode::Survival, Mode::Creative] {
+        for id in [261, 340, 531, 532, 678] {
+            let mut w = World::with_generator(49, Generator::Fields);
+            let mut life = Life::default();
+            layout(&mut w, 30);
+            let mut input = Stack::one(id);
+            if let Some(points) = input.durability() {
+                input.set_damage(points.total - 1);
+                input.record_work(2);
+            }
+            if id == 532 {
+                input.load_arrow(Stack::one(262));
+            }
+            assert!(input.valid());
+            let mut actor = open(&mut life, &mut w, 1, mode, input);
+            let preview = actor.gear.enchant_preview(2, Some(input)).unwrap();
+            assert!(preview.valid() && preview.valid_for_transfer());
+            assert_ne!(preview.spells().0, 0);
+            if id == 340 {
+                assert_eq!(preview.id, 403);
+                assert_eq!(preview.spells().level(enchant::FROST_WALKER), 0);
+                assert_eq!(preview.spells().level(enchant::SOUL_SPEED), 0);
+            } else {
+                assert_eq!(preview.id, id);
+                assert_eq!(preview.damage(), input.damage());
+                assert_eq!(preview.previous_work(), input.previous_work());
+                assert_eq!(preview.loaded_arrow(), input.loaded_arrow());
+            }
+            let offer = quote(&actor, 2);
+            let price = u32::from(actor.gear.offers[2]);
+            actor.pack.cursor = Some(Stack::one(if id == 340 { 261 } else { 340 }));
+            act(&mut life, &mut w, &mut actor, offer);
+            assert_eq!(
+                (actor.gear.nonce, actor.gear.levels, actor.lapis_count()),
+                (1, 50, 3)
+            );
+            actor.pack.cursor = Some(input);
+            let expected = if mode == Mode::Creative { 3 } else { 0 };
+            for _ in 0..2 {
+                act(&mut life, &mut w, &mut actor, offer);
+                assert_eq!(actor.pack.cursor, Some(preview));
+                assert_eq!(
+                    (actor.gear.nonce, actor.gear.levels, actor.lapis_count()),
+                    (2, 50 - price, expected)
+                );
+            }
+            assert!(actor.gear.enchant_preview(2, actor.pack.cursor).is_none());
+            let saved: Explorer =
+                serde_json::from_slice(&serde_json::to_vec(&actor).unwrap()).unwrap();
+            assert_eq!(saved.pack.cursor, Some(preview));
+        }
+    }
+}
+
+#[test]
+fn every_compatible_crossbow_charge_survives_the_table() {
+    let (mut life, mut w) = (Life::default(), World::new(49));
+    layout(&mut w, 30);
+    let actor = open(&mut life, &mut w, 1, Mode::Survival, Stack::one(532));
+    for load in Stack::projectiles().chain([Stack::one(crate::fireworks::ROCKET)]) {
+        let mut tool = Stack::one(532);
+        tool.load_arrow(load);
+        let output = actor.gear.enchant_preview(2, Some(tool)).unwrap();
+        assert_eq!(output.loaded_arrow(), Some(load));
+        assert!(output.spells().level(34) > 0);
+        assert_eq!(output.spells().names().count(), 1);
+    }
+}
+
+#[test]
+fn historical_tables_and_creative_keep_their_existing_level_payment() {
+    use rustcraft_voxel::Generator;
+    for (generator, mode) in [
+        (Generator::Watersheds, Mode::Survival),
+        (Generator::Fields, Mode::Creative),
+    ] {
+        let (mut w, mut life) = (World::with_generator(49, generator), Life::default());
+        layout(&mut w, 30);
+        let mut actor = open(&mut life, &mut w, 1, mode, Stack::one(278));
+        actor.pack.items.bag[0] = None;
+        assert_eq!(actor.enchant_lapis_costs(), [0; 3]);
+        let price = actor.gear.offers[2];
+        let offer = quote(&actor, 2);
+        act(&mut life, &mut w, &mut actor, offer);
+        assert_eq!(actor.gear.levels, 50 - u32::from(price));
+        assert_ne!(actor.pack.cursor.unwrap().spells().0, 0);
+    }
+}
+
+#[test]
+fn identical_destination_terrain_keeps_each_homes_prices_after_travel_and_return() {
+    use crate::travel::Dimension::{End, Nether, Overworld};
+    use rustcraft_voxel::Generator;
+    for (home, earlier) in [
+        (Generator::Fields, Generator::Watersheds),
+        (Generator::FieldsWilderness, Generator::WatershedsWilderness),
+    ] {
+        assert_eq!(home.nether(), earlier.nether());
+        assert_eq!(home.end(), earlier.end());
+        for (profile, cost) in [(home, 1u8), (earlier, 0)] {
+            let mut actor = Explorer::default();
+            actor.owner = 1;
+            actor.mode = Mode::Survival;
+            actor.gear.levels = 50;
+            actor.journey.set_home(profile);
+            for destination in [Nether, End, Overworld] {
+                let mut world = World::with_generator(49, destination.generator_for(profile));
+                let mut life = Life::default();
+                layout(&mut world, 0);
+                actor.journey.teleported(destination);
+                actor.pack.items.belt[1] = Some(Stack::one(278));
+                actor.pack.items.bag[0] = Some(Stack::one(775));
+                act(&mut life, &mut world, &mut actor, Command::Use);
+                assert_eq!(actor.enchant_lapis_costs(), [cost, cost * 2, cost * 3]);
+                assert_eq!(actor.gear.can_enchant_books(), cost == 1);
+                assert_eq!(
+                    actor
+                        .gear
+                        .enchant_preview(0, Some(Stack::one(340)))
+                        .is_some(),
+                    cost == 1
+                );
+                act(
+                    &mut life,
+                    &mut world,
+                    &mut actor,
+                    Command::Click(Slot::Belt(1), false),
+                );
+                let offer = quote(&actor, 0);
+                act(&mut life, &mut world, &mut actor, offer);
+                assert_ne!(actor.pack.cursor.take().unwrap().spells().0, 0);
+                assert_eq!(actor.lapis_count(), 1 - u16::from(cost));
+                life.close(&mut actor, AIM.feet);
+            }
+        }
     }
 }

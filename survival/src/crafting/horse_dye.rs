@@ -1,4 +1,4 @@
-//! Leather horse armor and wolf armor can share the table or personal grid with
+//! Leather, horse and wolf armor can share the table or personal grid with
 //! one to eight dyes. Each occupied dye slot provides one color.
 use crate::{Stack, life::horses::Armor};
 
@@ -20,7 +20,9 @@ pub(super) fn mix(slots: &[Option<Stack>; 9]) -> Option<Stack> {
     let mut colors = [[0; 3]; 8];
     let mut count = 0;
     for &stack in slots.iter().flatten() {
-        if (stack.id == Armor::Leather as u16 || stack.id == 703) && leather.is_none() {
+        if (stack.id == Armor::Leather as u16 || matches!(stack.id, 298..=301 | 703))
+            && leather.is_none()
+        {
             leather = Some(stack);
         } else {
             *colors.get_mut(count)? = pigment(stack.dye_color()?);

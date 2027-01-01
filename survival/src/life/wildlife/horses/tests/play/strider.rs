@@ -159,10 +159,10 @@ fn baby_and_unsaddled_mounts_refuse_boarding_and_tack_has_no_inventory() {
     l.act(&mut w, &mut a, aim(FEET, PLACE), false, use_item);
     assert!(a.mount.is_none() && l.horses.is_empty());
     assert_eq!(a.pack.items.belt[0], Some(Stack::one(329)));
-    assert!(!l.dispense_tack([0, 109, -1], Stack::one(329)));
+    assert!(!l.dispense_resident(&w, [0, 109, -1], Stack::one(329)));
     l.entities[0].body = Body::Creature(Strider);
-    assert!(!l.dispense_tack([0, 109, -1], Stack::one(419)));
-    assert!(l.dispense_tack([0, 109, -1], Stack::one(329)));
+    assert!(!l.dispense_resident(&w, [0, 109, -1], Stack::one(419)));
+    assert!(l.dispense_resident(&w, [0, 109, -1], Stack::one(329)));
     let id = l.entities[0].id;
     assert!(!l.can_access_tack(&mut w, &a, FEET, id));
     w.set(0, 111, -1, Block::Stone);

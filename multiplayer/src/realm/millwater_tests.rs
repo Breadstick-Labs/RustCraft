@@ -5,7 +5,13 @@ use rustcraft_voxel::{
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
-fn digest(world: &mut World, pos: ChunkPos) -> [u8; 32] {
+#[derive(Debug, PartialEq, Eq)]
+struct ColumnDigest {
+    terrain: [u8; 32],
+    light: [u8; 32],
+}
+
+fn digest(world: &mut World, pos: ChunkPos) -> ColumnDigest {
     let center = world.column(pos).clone();
     let ring = [
         (-1, 0),
@@ -34,8 +40,10 @@ fn digest(world: &mut World, pos: ChunkPos) -> [u8; 32] {
             }
         }
     }
-    hash.update(light.center());
-    hash.finalize().into()
+    ColumnDigest {
+        terrain: hash.finalize().into(),
+        light: Sha256::digest(light.center()).into(),
+    }
 }
 
 #[test]
@@ -56,24 +64,29 @@ fn reverse_traversal_preserves_signed_borders_water_lighting_and_landmarks() {
         (4, -1),
     ]
     .map(|(x, z)| ChunkPos { x, z });
-    // Freeze the released generator, including the lit seam at each border.
-    // A new layout needs a new generation ID so unvisited old chunks agree.
-    for (seed, expected) in [
+    // Keep released state IDs separate from the derived light at each seam.
+    // A new layout needs a new generation ID. Sky through cacti (9472) and
+    // ice (0) changes the lighting alone, including water below the ice.
+    for (seed, expected_terrain, expected_light) in [
         (
             64,
-            "78db9d7e71b9d8fb2020b1202520c3dc556cc79764a267bfdd4ac0c533671942",
+            "cebc704ce12099c27f6aa42f7032c6670d00a90aa8e78fe975331144d401bb64",
+            "ea4c98264c720f860a75a9ac8ade1cd079a817e59b99cfcad7c62170f320515b",
         ),
         (
             9472,
-            "3d00f3b33ea641a218abb62f0c24cec5beed3a16c4607a573d31dbce47447906",
+            "24f1ad1b04f38c520577f36eeb4748583f5ae82e4a367857d9dbe3944363ffe8",
+            "7cca4328b28bd870ca9ab6caf1827884ca3b42ec346834dcb11f95c26bb11d3a",
         ),
         (
             u64::MAX,
-            "f17cf68040e2c14265ec20b84606080e8452000c952b4a18349f7ec2386c1206",
+            "0aa44eb3ea79fdef0fef7dcf2bd5c5b2aa1792c53afb2ad7a9d8846894f644ab",
+            "3e3ede50a41fad671cfbea1d6e731d6afeab5c1f79ccff387f32830f832331f3",
         ),
         (
             0,
-            "1882974794353c421c4f097deacbb8ee0f1a41367ca3eb779f377030406928ad",
+            "bfb3b3d61a1df923e5c3283a745cc047ce44f8d8cb0149fbe30ed16412df7073",
+            "5586a8fbefdb25255d8070f0d7bdf68f3e735204771bb79ab9e3e9a0e8957235",
         ),
     ] {
         let mut world = World::with_generator(seed, Generator::Millwater);
@@ -94,13 +107,17 @@ fn reverse_traversal_preserves_signed_borders_water_lighting_and_landmarks() {
         for p in positions.into_iter().rev() {
             assert_eq!(digest(reverse, p), first[&p], "seed={seed} {p:?}");
         }
-        let mut combined = Sha256::new();
-        for hash in first.values() {
-            combined.update(hash);
+        let mut terrain = Sha256::new();
+        let mut light = Sha256::new();
+        for column in first.values() {
+            terrain.update(column.terrain);
+            light.update(column.light);
         }
-        let hash = hex::encode(combined.finalize());
-        assert_eq!(hash, expected, "seed {seed}");
-        println!("seed {seed}: {hash}");
+        let terrain = hex::encode(terrain.finalize());
+        let light = hex::encode(light.finalize());
+        assert_eq!(terrain, expected_terrain, "terrain at seed {seed}");
+        assert_eq!(light, expected_light, "light at seed {seed}");
+        println!("seed {seed} terrain {terrain} light {light}");
         let h = millwater::deck(seed);
         assert_eq!(world.get(42, h, 0), Block::Water);
         assert_eq!(world.get(42, h + 1, 0), Block::Stone);

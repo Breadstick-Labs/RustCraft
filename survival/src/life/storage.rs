@@ -1,8 +1,11 @@
 use super::*;
 use crate::environment::{Chest, mix};
-use rustcraft_voxel::ChestSource;
+use rustcraft_voxel::{ChestSource, shape::conducts_redstone};
 use std::collections::BTreeMap;
 
+mod finds;
+mod fortress;
+mod playlists;
 mod provisions;
 mod removal;
 pub(super) use removal::has_station_data;
@@ -65,6 +68,7 @@ fn add_city_contents(generator: rustcraft_voxel::Generator, seed: u64, p: Cell, 
     }
     if generator == rustcraft_voxel::Generator::Fields {
         provisions::city(slots, roll);
+        provisions::books::city(slots, roll);
     }
 }
 
@@ -182,6 +186,9 @@ fn roll_contents(
         // Strongholds generate library chests. Replace generic provisions
         // on the same roll so both the position and quantity stay paired.
         let (id, min, range) = match (generator, source, id) {
+            // Preserve the generator's historical blue-dye loot on older
+            // sites. New caches hold the mineral in these same positions.
+            (rustcraft_voxel::Generator::Fields, _, 351) => (775, 1, max),
             (rustcraft_voxel::Generator::Fields, ChestSource::Stronghold, 297) => (340, 1, 3),
             (rustcraft_voxel::Generator::Fields, ChestSource::Stronghold, 260) => (339, 2, 6),
             _ => (id, 1, max),
@@ -220,16 +227,6 @@ fn roll_contents(
         }
     }
     chest
-}
-
-// A lid needs clearance from a full, opaque ceiling. Glass, foliage,
-// stacked chests and partial shapes may be walked on without sealing it.
-fn blocks_lid(b: Block) -> bool {
-    b.is_solid()
-        && b.launch_id() != 4286
-        && !matches!(b, Block::Glowstone | Block::TintedGlass)
-        && rustcraft_voxel::lighting::opacity(b) == 15
-        && rustcraft_voxel::shape::at(b, [Block::Air; 4], true).full()
 }
 
 fn pair(p: Cell, mate: Option<Cell>) -> [Option<Cell>; 2] {
@@ -289,6 +286,9 @@ impl Life {
         if block.is_shulker_box() {
             self.register_shulker(w, p, block);
         } else {
+            if let Some(q) = playlists::jukebox_below(w, p) {
+                self.playlists.entry(q).or_default();
+            }
             self.prepare_chest(w.seed(), w.generator(), p, w.chest_source(p));
         }
     }
@@ -383,6 +383,14 @@ impl Life {
             {
                 provisions::add(seed, p, kind, &mut slots);
             }
+            if let Some(kind) = source {
+                let site = site_seed(seed, p);
+                provisions::add_keepsakes(generator, site, kind, &mut slots);
+                finds::cache(&mut slots, site, generator, kind);
+                if generator == rustcraft_voxel::Generator::Fields {
+                    provisions::books::add(&mut slots, site, kind);
+                }
+            }
             slots
         });
     }
@@ -455,7 +463,7 @@ impl Life {
 
     pub(super) fn golem_chest_lid_clear(&self, w: &World, halves: [Option<Cell>; 2]) -> bool {
         halves.into_iter().flatten().all(|p @ [x, y, z]| {
-            !w.loaded_block([x, y + 1, z]).is_some_and(blocks_lid) && !self.cat_blocks_lid(p)
+            !w.loaded_block([x, y + 1, z]).is_some_and(conducts_redstone) && !self.cat_blocks_lid(p)
         })
     }
 
@@ -492,8 +500,10 @@ impl Life {
         }
         if block.is_chest() && block != Block::Chest {
             let cells = explicit_pair(p, block, |q| Some(at(w, q)))?;
-            return (!cells.into_iter().flatten().any(|[x, y, z]| {
-                blocks_lid(w.get(x, y + 1, z)) || self.cat_blocks_lid([x, y, z])
+            // Ender chests check only the conductor above their single lid.
+            return (!cells.into_iter().flatten().any(|q @ [x, y, z]| {
+                conducts_redstone(w.get(x, y + 1, z))
+                    || block.launch_id() != 240 && self.cat_blocks_lid(q)
             }))
             .then_some(cells);
         }
@@ -534,7 +544,7 @@ impl Life {
         if cells
             .into_iter()
             .flatten()
-            .any(|[x, y, z]| blocks_lid(w.get(x, y + 1, z)) || self.cat_blocks_lid([x, y, z]))
+            .any(|q @ [x, y, z]| conducts_redstone(w.get(x, y + 1, z)) || self.cat_blocks_lid(q))
         {
             return None;
         }
@@ -666,7 +676,7 @@ impl Life {
                     && at(w, p) == Block::EnchantingTable
                     && self.valid_window(actor, [Some(p), None]);
                 if valid {
-                    actor.gear.refresh_offers(w, p);
+                    actor.gear.refresh_offers(w, p, &actor.journey);
                 }
                 valid
             }
@@ -820,21 +830,52 @@ impl Life {
         }
     }
 
-    pub(super) fn join_chest(&mut self, w: &mut World, p: Cell, b: Block) {
-        for side in [1, 2] {
-            let half = b.chest_pose(b.chest_turn(), side);
-            let (q, mate) = half.chest_partner(p).unwrap();
-            let neighbor = at(w, q);
-            if neighbor == b
-                || (neighbor == Block::Chest
-                    && b.launch_id() == 54
-                    && adjacent(q).into_iter().all(|r| at(w, r) != Block::Chest))
-            {
-                if self.change(w, q, mate) && !self.change(w, p, half) {
-                    self.change(w, q, neighbor);
-                }
-                break;
+    /// A crouched builder chooses the partner by its side. A chest placed
+    /// normally or cast under a golem looks for a single facing the same way.
+    pub(super) fn join_chest(&mut self, w: &mut World, p: Cell, b: Block, against: Option<Cell>) {
+        let turn = if let Some(hit) = against {
+            let selected = at(w, hit);
+            if selected.launch_id() != b.launch_id() || selected.chest_side() != 0 {
+                return;
             }
+            selected.chest_turn()
+        } else {
+            b.chest_turn()
+        };
+        for side in [2, 1] {
+            let Some((q, _)) = b.chest_pose(turn, side).chest_partner(p) else {
+                continue;
+            };
+            if against.is_some_and(|hit| hit != q) {
+                continue;
+            }
+            let neighbor = at(w, q);
+            if neighbor.launch_id() != b.launch_id() || neighbor.chest_side() != 0 {
+                continue;
+            }
+            // Original unposed chests already pair by adjacency in old worlds.
+            if neighbor == Block::Chest {
+                if adjacent(q).into_iter().any(|r| at(w, r) == Block::Chest) {
+                    continue;
+                }
+            } else if neighbor.chest_turn() != turn {
+                continue;
+            }
+            let joined = if let (Some(mut finish), Some(other)) = (b.patina(), neighbor.patina()) {
+                finish.stage = finish.stage.min(other.stage);
+                finish.waxed &= other.waxed;
+                b.with_patina(finish).unwrap()
+            } else {
+                b
+            };
+            // Each half keeps its own slots. A failed second write must leave
+            // the first half with its original facing and finish.
+            if self.change(w, q, joined.chest_pose(turn, 3 - side))
+                && !self.change(w, p, joined.chest_pose(turn, side))
+            {
+                self.change(w, q, neighbor);
+            }
+            break;
         }
     }
 }

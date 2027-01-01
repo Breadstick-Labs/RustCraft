@@ -111,7 +111,7 @@ impl Environment {
         }
         let top = up(p, 1);
         if b == Netherrack {
-            return rustcraft_voxel::lighting::opacity(get(w, top)) != 15
+            return rustcraft_voxel::lighting::passes_sky(get(w, top))
                 && self.inoculate(w, t, p, bits);
         }
         if !b.nylium() || !open(w, top) {
@@ -233,9 +233,15 @@ mod tests {
             let p = up(P, -1);
             assert!(!env.fertilize(&mut w, p));
             w.set(16, 107, 16, kind);
+            for cover in [Slab, UpperSlab, Farmland, Stonecutter] {
+                w.set(15, 108, 15, cover);
+                assert!(!env.fertilize(&mut w, p), "{cover:?}");
+                assert_eq!(get(&mut w, p), Netherrack);
+            }
+            w.set(15, 108, 15, Glass);
             assert!(env.fertilize(&mut w, p));
             assert_eq!(get(&mut w, p), kind);
-            for cover in [Water, Lava, Glass, Air, kind] {
+            for cover in [Water, Lava, Glass, UpperSlab, PistonHeadUp, Air, kind] {
                 w.set(15, 108, 15, cover);
                 env.plant_tick(&mut w, 5, 0, p);
                 assert_eq!(
@@ -243,10 +249,12 @@ mod tests {
                     if cover == kind { Netherrack } else { kind }
                 );
             }
-            w.set(15, 107, 15, kind);
-            w.set(15, 108, 15, SnowLayer);
-            env.plant_tick(&mut w, 6, 0, p);
-            assert_eq!(get(&mut w, p), Netherrack);
+            for cover in [SnowLayer, Slab, PistonHeadDown, Farmland] {
+                w.set(15, 107, 15, kind);
+                w.set(15, 108, 15, cover);
+                env.plant_tick(&mut w, 6, 0, p);
+                assert_eq!(get(&mut w, p), Netherrack, "{cover:?}");
+            }
         }
     }
 

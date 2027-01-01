@@ -17,6 +17,9 @@ const STEPS: [isize; 6] = [
     PLANE as isize,
 ];
 pub const fn opacity(b: Block) -> u8 {
+    if matches!(b, Block::SnowLayer8) {
+        return 15;
+    }
     match b.water_material().launch_id() {
         137
         | 138
@@ -40,20 +43,38 @@ pub const fn opacity(b: Block) -> u8 {
         {
             0
         }
-        8 | 9 | 79 => 3,
-        4380 | 4381 => 0,
-        4385 | 4386 => 1,
-        4387 | 4388 => 0,
-        // Cage bars diffuse skylight in every occupied state.
-        18 | 30 | 52 | 154 | 193 | 194 | 238 | 4318 | 4319 => 1,
-        185 | 188..=192 | 195..=201 | 4178 | 4246 | 4247 | 4273 | 4274 | 4317 => 0,
+        8 | 9 => 3,
+        // These materials take one level off a vertical shaft. This is
+        // independent of collision, emitted light and signal conduction.
+        18
+        | 30
+        | 52
+        | 79
+        | 154
+        | 181
+        | 193
+        | 194
+        | 238
+        | 4178
+        | 4301
+        | 4302
+        | 4318
+        | 4319
+        | 4333
+        | 4337..=4353
+        | 4380
+        | 4382
+        | 4385
+        | 4386
+        | 4400 => 1,
+        185 | 188..=192 | 195..=201 | 4246 | 4247 | 4273 | 4274 | 4317 => 0,
         0
         | 6
         | 20
         | 26..=28
-        | 31
-        | 32
-        | 37..=40
+        | 31..=32
+        | 34
+        | 36..=40
         | 44
         | 50
         | 51
@@ -61,9 +82,10 @@ pub const fn opacity(b: Block) -> u8 {
         | 54
         | 239..=241
         | 55
-        | 59
+        | 59..=60
         | 63..=72
         | 75..=78
+        | 81
         | 83
         | 85
         | 90
@@ -76,8 +98,9 @@ pub const fn opacity(b: Block) -> u8 {
         | 104..=109
         | 111
         | 113..=120
+        | 122
         | 124
-        | 150
+        | 149..=150
         | 158
         | 160
         | 165
@@ -87,7 +110,6 @@ pub const fn opacity(b: Block) -> u8 {
         | 173
         | 176..=179
         | 180
-        | 181
         | 203
         | 206..=208
         | 210
@@ -131,10 +153,8 @@ pub const fn opacity(b: Block) -> u8 {
         | 4278
         | 4281
         | 4288
-        | 4289
+        | 4289..=4290
         | 4296..=4299
-        | 4301
-        | 4302
         | 4304
         | 4305
         | 4306
@@ -146,26 +166,27 @@ pub const fn opacity(b: Block) -> u8 {
         | 4332
         | 4334
         | 4354..=4371
-        | 4373
-        | 4374
-        | 4376
+        | 4373..=4376
         | 4379
-        | 4389..=4393 => 0,
+        | 4381
+        | 4387..=4393 => 0,
         _ => 15,
     }
 }
-// During the scan profiles stop direct sky like solid blocks. A temporary
-// emission puts them on the existing work queue without another per-cell
-// test. Resolve these entries before either channel can spread.
-const PROFILE: u8 = 0xf2;
+// Use a temporary emission to put shaped cells on the existing work
+// queue. Side plates leave the vertical shaft open.
+const PROFILE: u8 = 2;
 // Compute the table once per process. Constant evaluation of shape rules
 // for every saved pose would repeat at compile time for each build target.
 static OPTICS: std::sync::LazyLock<[u8; Block::ALL.len()]> = std::sync::LazyLock::new(|| {
     let mut table = [0; Block::ALL.len()];
     for &block in Block::ALL {
         table[block as usize] = if profiles::directional(block) {
-            assert!(block.emission() == 0);
-            PROFILE
+            if profiles::side_plate(block) {
+                (opacity(block) << 4) | PROFILE
+            } else {
+                0xf0 | PROFILE
+            }
         } else {
             (opacity(block) << 4) | block.emission()
         };
@@ -173,10 +194,24 @@ static OPTICS: std::sync::LazyLock<[u8; Block::ALL.len()]> = std::sync::LazyLock
     table
 });
 
-// The open-sky shortcut and cache invalidation must also consider
-// directionality, including turns induced by adjacent stair placements.
-pub(crate) fn passes_sky(b: Block) -> bool {
+/// Does a column of full skylight pass straight through this cell?
+pub fn passes_sky(b: Block) -> bool {
     OPTICS[b as usize] >> 4 == 0
+}
+
+// Stair turns change side openings but never seal the partial vertical face.
+fn open_vertical(b: Block, dir: usize) -> bool {
+    !profiles::directional(b) || profiles::open(profiles::mask(b, || [Block::Air; 4]), 0, dir)
+}
+
+/// Can full skylight enter the cell through its top face?
+pub fn receives_sky(b: Block) -> bool {
+    opacity(b) == 0 && open_vertical(b, 5)
+}
+
+/// Can any light get through the bottom face to the soil underneath?
+pub fn lights_soil(b: Block) -> bool {
+    opacity(b) < 15 && open_vertical(b, 4)
 }
 
 pub(crate) fn changes_occlusion(old: Block, new: Block) -> bool {
@@ -184,16 +219,15 @@ pub(crate) fn changes_occlusion(old: Block, new: Block) -> bool {
     let a = table[old as usize];
     let b = table[new as usize];
     a >> 4 != b >> 4
-        || (a == PROFILE && profiles::directional(old))
-        || (b == PROFILE && profiles::directional(new))
+        || (a & 15 == PROFILE && profiles::directional(old))
+        || (b & 15 == PROFILE && profiles::directional(new))
 }
 
 /// Test incoming block light at a snow, ice or precipitation site.
 /// Never generate a neighbor for a tick. Use the small five-step flood
 /// for common weather thresholds and the larger one for icicles.
 ///
-/// Unlike the rendered light field, Java weather treats water and ice as
-/// ordinary one-step paths. Skylight never contributes.
+/// Weather treats water as an ordinary one-step path. Skylight never contributes.
 pub fn receives_block_light(world: &crate::World, origin: [i32; 3], minimum: u8) -> bool {
     match minimum {
         10..=15 => incoming::<11, 129>(world, origin, minimum),
@@ -220,7 +254,24 @@ fn incoming<const WIDTH: usize, const CAP: usize>(
     let r = WIDTH / 2;
     let mut seen = [[[false; WIDTH]; WIDTH]; WIDTH];
     seen[r][r][r] = true;
+    let mask_at = |p: [i32; 3], block| {
+        if !profiles::directional(block) {
+            return 0;
+        }
+        profiles::mask(block, || {
+            [0, 1, 2, 3].map(|k| {
+                let d = DIRS[k];
+                world
+                    .loaded_block(std::array::from_fn(|j| p[j] + d[j]))
+                    .unwrap_or(Block::Air)
+            })
+        })
+    };
     let mut queue = [([0; 3], 0); CAP];
+    // A snow drift can already close the receiving face of the first step.
+    if let Some(block) = world.loaded_block(origin) {
+        queue[0].1 = mask_at(origin, block);
+    }
     let (mut start, mut end) = (0, 1);
     for required in minimum + 1..=15 {
         let frontier = end;
@@ -239,18 +290,7 @@ fn incoming<const WIDTH: usize, const CAP: usize>(
                 let Some(block) = world.loaded_block(p) else {
                     continue;
                 };
-                let other = if profiles::directional(block) {
-                    profiles::octants(block, || {
-                        [0, 1, 2, 3].map(|k| {
-                            let d = DIRS[k];
-                            world
-                                .loaded_block(std::array::from_fn(|j| p[j] + d[j]))
-                                .unwrap_or(Block::Air)
-                        })
-                    })
-                } else {
-                    0
-                };
+                let other = mask_at(p, block);
                 if !profiles::open(mask, other, dir) {
                     continue;
                 }
@@ -504,8 +544,12 @@ mod tests {
         for &block in Block::ALL {
             let entry = OPTICS[block as usize];
             if profiles::directional(block) {
-                assert_eq!((entry, block.emission()), (PROFILE, 0), "{block:?}");
-                assert!(!passes_sky(block), "{block:?}");
+                assert_eq!(entry & 15, PROFILE, "{block:?}");
+                assert_eq!(
+                    passes_sky(block),
+                    profiles::side_plate(block) && opacity(block) == 0,
+                    "{block:?}"
+                );
                 assert!(changes_occlusion(block, block), "{block:?}");
             } else {
                 assert_eq!(entry >> 4, opacity(block), "{block:?}");
@@ -513,6 +557,46 @@ mod tests {
                 assert_eq!(passes_sky(block), opacity(block) == 0, "{block:?}");
                 assert!(!changes_occlusion(block, block), "{block:?}");
             }
+        }
+    }
+
+    #[test]
+    fn material_attenuation_survives_orientation_and_retained_water() {
+        for &block in Block::ALL {
+            let expected = if block.is_waterlogged() {
+                3
+            } else if block.is_piston_head() || block.is_lower_slab() || block.is_upper_slab() {
+                0
+            } else if block.is_shulker_box() {
+                1
+            } else if block.is_double_slab() {
+                15
+            } else {
+                continue;
+            };
+            assert_eq!(opacity(block), expected, "{block:?}");
+        }
+    }
+
+    #[test]
+    fn enchanting_tables_light_the_next_column_and_repeaters_stay_dark() {
+        use Block::*;
+        let mut world = crate::World::with_generator(73, crate::Generator::Void);
+        let east = [16, 80, 8];
+        world.get(16, 80, 8);
+        for (block, emission) in [
+            (Repeater, 0u8),
+            (PoweredRepeater, 0),
+            (EnchantingTable, 7),
+            (PoweredRepeater, 0),
+        ] {
+            world.set(15, 80, 8, block);
+            assert_eq!(block.emission(), emission);
+            assert_eq!(
+                world.loaded_light_at(east, 0),
+                Some(emission.saturating_sub(1))
+            );
+            assert_eq!(receives_block_light(&world, east, 6), emission == 7);
         }
     }
 

@@ -26,10 +26,10 @@ impl crate::life::ActorView {
 }
 
 impl Body {
-    /// All living mob bodies in this simulation can board an ordinary
+    /// Living mobs other than fixed displays can board an ordinary
     /// cart. Occupancy and riders on the animal are checked at contact.
     pub fn can_ride_cart(self) -> bool {
-        matches!(self, Self::Creature(_) | Self::Young(_))
+        matches!(self, Self::Creature(k) | Self::Young(k) if !k.is_display())
     }
 
     pub fn can_ride_in(self, kind: VehicleKind) -> bool {

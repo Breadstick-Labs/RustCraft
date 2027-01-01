@@ -7,21 +7,23 @@ use rustcraft_voxel::{Block, wood};
 // A hanging panel can reflect either axis independently. Cache the four
 // extra faces per species (two reflections of each side) after the foliage.
 const REFLECTED: u32 = 256;
-const SLOTS: u32 = REFLECTED + 4 * wood::ALL.len() as u32;
+const IRON: u32 = REFLECTED + 4 * wood::ALL.len() as u32;
+const SLOTS: u32 = IRON + 2;
 pub(crate) const HEIGHT: u32 = SLOTS.div_ceil(16) * 16;
 const FIRST: u32 = 1024;
+pub(crate) const TILES: std::ops::Range<u32> = FIRST..FIRST + SLOTS;
 const CANE: u32 = 208;
 const LEAVES: u32 = 224;
 const _: () = assert!(wood::ALL.len() * 16 == CANE as usize);
 type Rgb = [u8; 3];
 
 pub(crate) fn index(tile: u32) -> Option<u32> {
-    (FIRST..FIRST + SLOTS).contains(&tile).then(|| tile - FIRST)
+    TILES.contains(&tile).then(|| tile - FIRST)
 }
 
 pub(crate) fn selector(b: Block, face: u32) -> Option<u32> {
     let offset = match b.launch_id() {
-        64 => {
+        64 | 71 => {
             let [x, _, z] = b.fixture_side()?;
             let mirror = if b.is_open_door() {
                 x > 0 || z > 0
@@ -29,6 +31,9 @@ pub(crate) fn selector(b: Block, face: u32) -> Option<u32> {
                 (x < 0 || z > 0) != b.left_hinge()
             };
             let upper = b.is_upper_door() || face == 1;
+            if b.launch_id() == 71 {
+                return (mirror && face != 2).then_some(FIRST + IRON + u32::from(upper));
+            }
             if face == 2 {
                 2
             } else {
@@ -101,7 +106,7 @@ pub(crate) fn leaves(stage: u8, center: u8) -> u32 {
 }
 
 fn unreflected(index: u32) -> u32 {
-    if index < REFLECTED {
+    if !(REFLECTED..IRON).contains(&index) {
         return index;
     }
     let pair = index - REFLECTED;
@@ -110,6 +115,9 @@ fn unreflected(index: u32) -> u32 {
 
 pub(crate) fn source(tile: u32) -> u32 {
     let index = unreflected(tile - FIRST);
+    if index >= IRON {
+        return 71 * 3 + (index - IRON);
+    }
     if index >= CANE {
         return match index - CANE {
             0 | 1 => 5 * 3,
@@ -378,6 +386,7 @@ fn foliage(index: u32, x: u32, y: u32) -> [u8; 4] {
 
 fn local(index: u32, x: u32, y: u32) -> (u32, u32) {
     match index {
+        IRON.. => (15 - x, y),
         REFLECTED.. if index.is_multiple_of(2) => (15 - x, y),
         REFLECTED.. => (x, 15 - y),
         CANE..LEAVES if matches!(index - CANE, 5 | 9) => (y, x),
@@ -393,7 +402,7 @@ fn local(index: u32, x: u32, y: u32) -> (u32, u32) {
 }
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
-    let faces = [5, 17, 64, 83, 85, 96, 107]
+    let faces = [5, 17, 64, 71, 83, 85, 96, 107]
         .map(|id| (id, [0, 1, 2].map(|f| super::is_original_face(pack, id, f))));
     let looks = std::array::from_fn::<_, { SLOTS as usize }, _>(|index| {
         let tile = source(FIRST + index as u32);
@@ -411,7 +420,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
         let kind = original / 16;
         let slot = original % 16;
         let base = match original {
-            0..16 => return Rgba(raw),
+            0..16 | IRON.. => return Rgba(raw),
             16..CANE => fitting(kind, slot, x, y),
             CANE..LEAVES => bundle(slot, x, y),
             _ => foliage(original - LEAVES, x, y),

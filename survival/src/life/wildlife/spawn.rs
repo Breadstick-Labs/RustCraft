@@ -44,21 +44,35 @@ impl Creature {
         self.species().population == super::super::species::Population::Monster
     }
 
-    /// The sleep check excludes peaceful mounts and non-aggressive inhabitants.
+    /// The spawn population also contains residents that survive a switch
+    /// to Peaceful. Use the same distinction for existing and new bodies.
+    pub(super) fn allowed_in_peaceful(self) -> bool {
+        use Creature::*;
+        !self.monster()
+            || matches!(
+                self,
+                Piglin | SulfurCube | Shulker | ZombieNautilus | ZombieHorse | CamelHusk
+            )
+    }
+
+    /// Residents that always prevent nearby sleep, even without a target.
+    /// Zombified piglins depend on the identity of the sleeper.
     pub fn hostile(self) -> bool {
         use Creature::*;
         self.monster()
             && !matches!(
                 self,
-                Blaze
+                CamelHusk
                     | Ghast
-                    | Pigman
+                    | Hoglin
                     | MagmaCube
+                    | Phantom
+                    | Pigman
+                    | Shulker
+                    | Slime
+                    | SulfurCube
                     | ZombieHorse
                     | ZombieNautilus
-                    | CamelHusk
-                    | Giant
-                    | SulfurCube
             )
     }
 
@@ -67,6 +81,16 @@ impl Creature {
     }
 }
 impl Life {
+    pub(super) fn difficulty_allows(&self, kind: Creature) -> bool {
+        self.rules.difficulty != Difficulty::Peaceful || kind.allowed_in_peaceful()
+    }
+
+    // A category turn can draw a peaceful resident from a monster table.
+    // The server switch still controls the whole table, even in Peaceful.
+    pub(super) fn monster_enabled(&self, kind: Creature) -> bool {
+        self.rules.spawn_monsters && self.difficulty_allows(kind)
+    }
+
     /// Breaking a host releases its resident even with natural spawning off.
     pub(in crate::life) fn release_silverfish(&mut self, at: Cell) {
         if self.rules.difficulty != crate::Difficulty::Peaceful {

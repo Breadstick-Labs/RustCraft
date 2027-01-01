@@ -8,6 +8,7 @@ mod cart_smoke;
 mod channel;
 mod collections;
 mod contours;
+mod displays;
 mod elixirs;
 mod fireflies;
 mod glow;
@@ -15,6 +16,7 @@ mod hearth;
 mod leads;
 mod motes;
 mod perched;
+mod pistons;
 mod rides;
 mod shelves;
 mod signals;
@@ -29,7 +31,7 @@ use super::{
     ActorFrame,
     columns::Columns,
     debris::{Burst, Chip},
-    motion::{Arrows, Instance, Motion},
+    motion::{Arrows, Instance, Inversion, Motion},
     pipeline::{Bindings, Pipelines},
 };
 use crate::{
@@ -643,6 +645,7 @@ pub(super) struct Actors {
 
     actor_vertices: Vec<Vertex>,
     pub(super) banners: Vec<[u32; 4]>,
+    pub(super) pistons: super::PistonCells,
     boards: crate::field_art::BoardView,
     dynamic_mesh: Option<(wgpu::Buffer, u32)>,
     beam_mesh: Option<(wgpu::Buffer, u32)>,
@@ -759,6 +762,7 @@ impl Actors {
             creature_models: HashMap::new(),
             actor_vertices: Vec::new(),
             banners: Vec::new(),
+            pistons: Default::default(),
             boards: Default::default(),
             dynamic_mesh: None,
             beam_mesh: None,
@@ -857,6 +861,7 @@ impl Actors {
         leads::append(&mut vertices, columns, &frame);
         archaeology::append(&mut vertices, columns, &frame);
         shelves::append(&mut vertices, columns, &frame);
+        displays::append(&mut vertices, columns, &frame);
         for (&cell, &stack) in &frame.furnishings.pots {
             let Some(block) = frame.world.loaded_block(cell) else {
                 continue;
@@ -880,6 +885,7 @@ impl Actors {
             frame.tick,
             frame.listener,
         );
+        self.pistons = pistons::append(&mut vertices, &mut self.offsets, columns, &frame);
         signals::append(
             &mut vertices,
             frame.notes,
@@ -987,11 +993,15 @@ impl Actors {
                 })
             });
             let seat = self.rides.seat(peer.feet).filter(|_| {
-                (!local || frame.local_craft) && horse.is_none() && peer.gesture.bed.is_none()
+                (!local || frame.local_craft)
+                    && horse.is_none()
+                    && peer.gesture.bed.is_none()
+                    && !peer.gesture.sitting
             });
             let mut head = None;
             let mut standing = None;
-            if local || staged || seat.is_some() || horse.is_some() || peer.gesture.bed.is_some() {
+            let resting = peer.gesture.bed.is_some() || peer.gesture.sitting;
+            if local || staged || seat.is_some() || horse.is_some() || resting {
                 gait.turn = Default::default();
             }
             if seat.is_none() {
@@ -1022,7 +1032,7 @@ impl Actors {
                     moving,
                     frame.tick,
                 );
-            } else if peer.gesture.bed.is_some() {
+            } else if resting {
                 gait.look = Default::default();
                 avatars::append_peer(vertices, peer, layer, stride);
             } else {
@@ -1038,7 +1048,7 @@ impl Actors {
                     layer,
                     stride,
                     body,
-                    false,
+                    None,
                     (moving && last != peer.feet).then_some(frame.tick),
                 );
                 if !local && !staged {
@@ -1222,7 +1232,7 @@ impl Actors {
         blend: bool,
     ) {
         if let Some(key) = CreatureModel::of(entity) {
-            let previous =
+            let (previous, flip) =
                 self.instance_creature(Some(vertices), device, columns, frame, entity, key);
             let start = vertices.len();
             let mut hand = None;
@@ -1259,6 +1269,12 @@ impl Actors {
                         }
                         _ => motion.carry(vertices, stack, entity.id, last),
                     };
+                    let offset = if let Some(flip) = flip {
+                        flip.mesh(&mut vertices[start..], motion.at);
+                        flip.vector(offset)
+                    } else {
+                        offset
+                    };
                     hand = Some((offset, vertices.len()));
                 }
                 reaction_details(vertices, entity);
@@ -1279,6 +1295,14 @@ impl Actors {
             {
                 courtship_marker(vertices, entity, frame.tick, frame.view_yaw);
                 columns.illuminate(&mut vertices[start..], entity.at);
+            }
+            if let Some(gear) = entity.display_gear() {
+                let first = vertices.len();
+                avatars::display::append_gear(vertices, entity, gear);
+                if let Some(flip) = flip {
+                    flip.mesh(&mut vertices[first..], entity.at);
+                }
+                columns.illuminate(&mut vertices[first..], entity.at);
             }
             flames(vertices, entity, frame.view_yaw);
             if start != vertices.len() && blend {
@@ -1737,7 +1761,7 @@ impl Actors {
         frame: &ActorFrame<'_>,
         entity: &ActorView,
         key: CreatureModel,
-    ) -> [f32; 3] {
+    ) -> ([f32; 3], Option<Inversion>) {
         let status = frame
             .elixirs
             .map(|e| e.creature(entity.id))
@@ -1771,6 +1795,10 @@ impl Actors {
             self.contacts
                 .add(frame.world, entity.at, instance.previous, radius);
         }
+        // Contact shadows and world-space effects stay on the actual
+        // path. Only the resident and its worn pieces turn upside down.
+        let previous = instance.previous;
+        let flip = instance.orient_name(entity, frame.village.and_then(|v| v.name_for(entity.id)));
         // A mount in a vehicle and a seated pet share the finished
         // transform with each attached piece. Sample motion only once.
         if let Some(kind) = tack
@@ -1837,6 +1865,7 @@ impl Actors {
                 let mut mirror = entity.clone();
                 for copy in copies {
                     mirror.at = copy.position();
+                    mirror.at[1] -= flip.map_or(0., |f| f.lift);
                     let start = vertices.len();
                     avatars::projectiles::casting(vertices, &mirror, frame.tick);
                     columns.illuminate(&mut vertices[start..], mirror.at);
@@ -1850,7 +1879,7 @@ impl Actors {
                 // Glowing reveals the actual caster, not the illusions.
                 self.contours.creature(key, instance);
             }
-            return instance.previous;
+            return (previous, flip);
         }
         // Bows and some raider weapons are part of the base rig. The
         // shader restricts their sheen to the weapon, including at rest.
@@ -1878,7 +1907,7 @@ impl Actors {
             // The hidden body still supplies the contour mesh.
             self.herd(device, key);
         }
-        instance.previous
+        (previous, flip)
     }
 
     pub(in crate::renderer) fn idle_mesh_bytes(&self) -> u64 {

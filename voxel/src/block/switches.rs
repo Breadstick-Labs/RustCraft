@@ -30,7 +30,16 @@ impl Block {
         Self::ALL[OakButton as usize + 24 * kind + 2 * pose + usize::from(on)]
     }
 
+    // Legacy controls keep their anchor in the machine node. New controls
+    // also store their face and horizontal turn on the visible block.
+    pub(crate) const fn mounted_control(self) -> bool {
+        matches!(self.launch_id(), 69 | 77) && self.state_id() >= LeverFloorNorth.state_id()
+    }
+
     pub(crate) fn button_pose(self) -> usize {
+        if self.mounted_control() {
+            return (self as usize - LeverFloorNorth as usize) % 24 / 2;
+        }
         if self.launch_id() == 206 {
             return (self as usize - OakButton as usize) % 24 / 2;
         }
@@ -40,18 +49,38 @@ impl Block {
             .expect("blackstone button")
     }
 
-    pub(crate) fn pressed_button(self) -> bool {
+    /// The throw of a lever or depression of a button, independent of mounting.
+    pub fn control_powered(self) -> bool {
+        if self.mounted_control() {
+            return (self as usize - LeverFloorNorth as usize) % 2 == 1;
+        }
         if self.launch_id() == 206 {
             return (self as usize - OakButton as usize) % 2 == 1;
         }
-        Self::BUTTONS[self.button_pose()][1] == self
+        matches!(self, OnLever | DownButton)
+            || self.launch_id() == 178 && Self::BUTTONS[self.button_pose()][1] == self
     }
 
     pub(crate) fn button_power(self, on: bool) -> Self {
-        self.button_at(self.button_pose(), on)
+        match self {
+            Lever | OnLever => [Lever, OnLever][usize::from(on)],
+            StoneButton | DownButton => [StoneButton, DownButton][usize::from(on)],
+            _ if self.mounted_control() || matches!(self.launch_id(), 178 | 206) => {
+                self.button_at(self.button_pose(), on)
+            }
+            _ => self,
+        }
     }
 
     pub(super) fn button_at(self, pose: usize, on: bool) -> Self {
+        if matches!(self.launch_id(), 69 | 77) {
+            let first = if self.launch_id() == 69 {
+                LeverFloorNorth
+            } else {
+                StoneButtonFloorNorth
+            };
+            return Self::ALL[first as usize + 2 * pose + usize::from(on)];
+        }
         if self.launch_id() == 206 {
             return Self::wood_button(self.wood_button_kind(), pose, on);
         }

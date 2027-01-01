@@ -81,7 +81,9 @@ fn partial_support_and_open_ledges_do_not_block_horizontal_travel() {
         (Block::Slab, 0.5),
         (Block::Farmland, 0.9375),
         (Block::SoulSand, 0.875),
-        (Block::SnowLayer, 0.0625),
+        (Block::SnowLayer, 0.),
+        (Block::SnowLayer2, 0.125),
+        (Block::SnowLayer8, 0.875),
     ] {
         for x in 0..3 {
             w.set(x, Y, 0, floor);

@@ -7,6 +7,7 @@ impl Creature {
     pub fn coats(self) -> &'static [&'static str] {
         use Creature::*;
         match self {
+            k if k.is_display() => &super::super::form::DisplayPose::NAMES,
             Pig | Cow | Chicken | Frog => &["Temperate", "Warm", "Cold"],
             Mooshroom => &["Red", "Brown"],
             Fox => &["Red", "Snow"],

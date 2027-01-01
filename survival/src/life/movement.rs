@@ -10,6 +10,8 @@ pub const PHYSICS_HZ: f32 = 60.;
 pub struct Effort {
     pub sprint: bool,
     stride: Stride,
+    glide: Option<rustcraft_voxel::player::Glide>,
+    crawling: bool,
     soul_step: Option<super::Cell>,
 }
 
@@ -150,6 +152,13 @@ impl Explorer {
         }
     }
 
+    /// The last point is reserved for an anvil repair, never consumed.
+    pub fn has_wings(&self) -> bool {
+        self.gear.armor[1].is_some_and(|s| {
+            s.id == 842 && s.valid() && s.durability().is_some_and(|d| d.remaining > 1)
+        })
+    }
+
     pub fn move_player(
         &self,
         w: &mut World,
@@ -161,6 +170,7 @@ impl Explorer {
     ) -> Effort {
         const DT: f32 = 1. / PHYSICS_HZ;
         if self.mount.is_some() {
+            player.fold_wings();
             return Effort::default();
         }
         // An open station takes the controls, but it cannot hold an
@@ -172,11 +182,13 @@ impl Explorer {
         };
         player.sneaking = descend && !self.flying;
         if self.interaction.resting() {
+            player.fold_wings();
             player.settle(w, DT);
             return Effort::default();
         }
         let sprint = self.sprinting(run, direction[1], descend);
         if self.mode == Mode::Creative && self.flying {
+            player.fold_wings();
             player.fly_with_sprint(
                 w,
                 direction.into(),
@@ -186,16 +198,31 @@ impl Explorer {
             );
             return Effort {
                 sprint,
+                crawling: player.prone(),
                 ..Effort::default()
             };
         }
         use crate::alchemy::Effect;
+        if self.has_wings() && self.gear.active(Effect::Levitation).is_none() {
+            if let Some(glide) = player.glide_step(
+                w,
+                jump,
+                self.rocket_boost != 0,
+                self.gear.active(Effect::SlowFalling).is_some(),
+            ) {
+                return Effort {
+                    glide: Some(glide),
+                    crawling: !glide.airborne && player.prone(),
+                    ..Default::default()
+                };
+            }
+        } else {
+            player.fold_wings();
+        }
         // A sprint stroke normally covers 2.8 * 1.3 m/s. Change only
         // horizontal travel in the same water volume as the controller.
         let mut speed = self.movement_speed(sprint);
-        if self.gear.active(Effect::DolphinsGrace).is_some()
-            && rustcraft_voxel::player::contact(w, player.feet).swimming()
-        {
+        if self.gear.active(Effect::DolphinsGrace).is_some() && player.contact(w).swimming() {
             speed *= 9.8 / (2.8 * 1.3);
         }
         let soul_speed = self.gear.armor[3].map_or(0, |s| {
@@ -226,6 +253,8 @@ impl Explorer {
         Effort {
             sprint,
             stride,
+            glide: None,
+            crawling: player.prone(),
             soul_step,
         }
     }
@@ -233,6 +262,13 @@ impl Explorer {
 
 impl Effort {
     pub fn apply(self, actor: &mut Explorer) {
+        actor.interaction.crawling = self.crawling;
+        actor.interaction.gliding = self.glide.is_some_and(|g| g.airborne) && actor.has_wings();
+        actor.rocket_boost = if actor.interaction.gliding {
+            actor.rocket_boost.saturating_sub(1)
+        } else {
+            0
+        };
         actor.sprint_swim = self.sprint && self.stride.swim > 0.;
         actor.sprinting_now = self.sprint;
         if self.stride.jumped {
@@ -241,20 +277,41 @@ impl Effort {
         if actor.mode == Mode::Creative {
             return;
         }
+        if let Some(glide) = self.glide {
+            if glide.impact > 0 && actor.apply_hit(glide.impact, 2, false) {
+                actor.vitals.fatal(crate::vitals::FatalHit::Fall);
+            }
+            if glide.wear
+                && actor.has_wings()
+                && let Some(wings) = actor.gear.armor[1].as_mut()
+                && crate::environment::mix(actor.owner ^ actor.journal.ticks.rotate_left(17))
+                    .is_multiple_of(1 + u64::from(wings.spells().level(34)))
+            {
+                wings.set_damage(wings.damage() + 1);
+                if !actor.has_wings() {
+                    actor.interaction.gliding = false;
+                    actor.rocket_boost = 0;
+                }
+            }
+            // The host simulates three strides before applying their wear.
+            // Keep the low body for this stride and any already flown after
+            // it. The next movement step checks clearance before standing.
+            if glide.airborne && !actor.interaction.gliding {
+                actor.interaction.crawling = true;
+            }
+        }
         if let Some([x, y, z]) = self.soul_step
             && let Some(boots) = actor.gear.armor[3]
             && boots.soul_speed_boots() > 0
         {
             // Roll once per crossed block, never during client prediction.
-            // Armor ignores Unbreaking for 60% of durability events.
             use crate::environment::mix;
             let point = ((x as u64) << 32) | u64::from(z as u32);
             let draw = mix(point
                 ^ actor.owner.rotate_left(13)
                 ^ mix(actor.journal.ticks ^ (y as u64).rotate_left(47)));
             if draw.is_multiple_of(25)
-                && (mix(draw ^ 0x50e1) % 5 < 3
-                    || mix(draw ^ 0x7a69).is_multiple_of(1 + u64::from(boots.spells().level(34))))
+                && super::equipment::wear::spends(boots.spells().level(34), draw)
             {
                 crate::wear_tool(&mut actor.gear.armor[3], 1);
             }
@@ -432,5 +489,201 @@ mod tests {
         actor.move_player(&mut world, &mut body, [0., 1.], false, false, false);
         assert!(body.feet[1] > player.feet[1]);
         assert_eq!(body.feet[2], player.feet[2]);
+    }
+}
+
+#[cfg(test)]
+mod gliding {
+    use super::*;
+    use crate::{
+        Stack,
+        life::{Aim, Command},
+        workshop::Kind,
+    };
+    use rustcraft_voxel::Generator;
+
+    #[test]
+    fn equip_swap_does_not_copy_the_displaced_chestpiece_and_wings_are_not_armor() {
+        for mode in [Mode::Survival, Mode::Creative] {
+            let mut w = World::with_generator(31, Generator::Void);
+            let mut a = Explorer {
+                mode,
+                ..Default::default()
+            };
+            let mut l = Life::default();
+            let aim = Aim {
+                feet: [8.5, 116., 8.5],
+                direction: [1., 0., 0.],
+                slot: 0,
+                hit: None,
+                can_place: false,
+            };
+            a.pack.items.belt[0] = Some(Stack::one(842));
+            a.gear.armor[1] = Some(Stack::one(311));
+            l.act(&mut w, &mut a, aim, false, Some(Command::Use));
+            assert_eq!(a.pack.items.belt[0], Some(Stack::one(311)));
+            assert!(a.has_wings());
+            assert_eq!(Stack::one(842).armor_slot(), Some(1));
+            assert!(!Stack::one(842).trimmable());
+            a.hurt(4, 0, true);
+            assert_eq!(a.gear.armor[1], Some(Stack::one(842)));
+        }
+    }
+
+    #[test]
+    fn flight_wear_is_authoritative_and_preserves_the_last_point_for_repair() {
+        for mode in [Mode::Survival, Mode::Creative] {
+            let mut w = World::with_generator(31, Generator::Void);
+            let mut actor = Explorer {
+                mode,
+                ..Default::default()
+            };
+            let mut player = Player::from_pose([8.5, 116., 8.5], 0., 0., 0);
+            let near = Stack::checked(842, 430, 1).unwrap();
+            actor.gear.armor[1] = Some(near);
+            let mut predicted = player;
+            for step in 0..60 {
+                actor.move_player(&mut w, &mut predicted, [0.; 2], step == 0, false, false);
+            }
+            assert_eq!(actor.gear.armor[1], Some(near));
+            for step in 0..60 {
+                if step == 30 {
+                    player = serde_json::from_slice(&serde_json::to_vec(&player).unwrap()).unwrap();
+                    assert!(player.gliding());
+                }
+                actor
+                    .move_player(&mut w, &mut player, [0.; 2], step == 0, false, false)
+                    .apply(&mut actor);
+            }
+            assert_eq!(player.feet, predicted.feet);
+            let worn = actor.gear.armor[1].unwrap();
+            if mode == Mode::Creative {
+                assert_eq!(worn, near);
+                continue;
+            }
+            assert_eq!(worn.damage(), 431);
+            assert!(!actor.has_wings());
+            assert_eq!(actor.body_height(), player.height());
+            assert!(actor.interaction.gesture(0).crawling);
+            actor
+                .move_player(&mut w, &mut player, [0.; 2], false, false, false)
+                .apply(&mut actor);
+            assert!(!player.gliding());
+            assert_eq!(actor.body_height(), player.height());
+            actor.station = Station::Workshop([2, 116, 0], Kind::Anvil);
+            actor.pack.grid.slots[0] = actor.gear.armor[1].take();
+            actor.pack.grid.slots[1] = Some(Stack::one(587));
+            let offer = actor.workshop().unwrap();
+            assert_eq!(offer.result.damage(), 323);
+            assert!(offer.result.valid());
+            assert_eq!(offer.levels, 1);
+        }
+    }
+
+    #[test]
+    fn worn_out_wings_keep_the_low_pose_through_the_remaining_host_strides() {
+        let mut w = World::with_generator(31, Generator::Void);
+        let mut actor = Explorer::default();
+        let mut player = Player::from_pose([8.5, 116., 8.5], 0., 0., 0);
+        actor.gear.armor[1] = Stack::checked(842, 430, 1);
+        for step in 0..59 {
+            actor
+                .move_player(&mut w, &mut player, [0.; 2], step == 0, false, false)
+                .apply(&mut actor);
+        }
+        assert!(actor.interaction.gesture(0).gliding);
+        actor.rocket_boost = 12;
+        let strides =
+            [(); 3].map(|_| actor.move_player(&mut w, &mut player, [0.; 2], false, false, false));
+        assert!(player.prone());
+        for stride in strides {
+            stride.apply(&mut actor);
+            let pose = actor.interaction.gesture(0);
+            assert!(pose.crawling && !pose.gliding);
+            assert_eq!(actor.body_height(), player.height());
+            assert_eq!(actor.eye_height(false), rustcraft_voxel::player::PRONE_EYE);
+            assert_eq!(actor.rocket_boost, 0);
+        }
+        actor
+            .move_player(&mut w, &mut player, [0.; 2], false, false, false)
+            .apply(&mut actor);
+        assert!(!player.prone() && !actor.prone());
+    }
+
+    #[test]
+    fn a_low_landing_folds_the_wings_and_allows_exit_even_after_a_reload() {
+        use rustcraft_voxel::{Block, player::PRONE_EYE};
+        let mut world = World::with_generator(31, Generator::Void);
+        for x in 0..=15 {
+            world.set(x, 113, 2, Block::Stone);
+            if (1..=4).contains(&x) {
+                // A log roof also goes through the grown-tree recovery check.
+                world.set(x, 115, 2, Block::Log);
+            }
+        }
+        let mut actor = Explorer::default();
+        actor.gear.armor[1] = Some(Stack::one(842));
+        let mut player = Player::from_pose([0.5, 114.22, 2.5], std::f32::consts::FRAC_PI_2, 0., 0);
+        player.reconcile_launch(Some([20., -2., 0.]));
+        for tick in 0..30 {
+            actor
+                .move_player(&mut world, &mut player, [0.; 2], tick == 0, false, false)
+                .apply(&mut actor);
+            if player.grounded() {
+                break;
+            }
+            assert!(actor.interaction.gesture(0).gliding);
+            assert_eq!(actor.eye_height(false), PRONE_EYE);
+        }
+        assert!(player.grounded() && player.prone() && !player.gliding());
+        let pose = actor.interaction.gesture(0);
+        assert!(pose.crawling && !pose.gliding);
+        assert!((1.0..5.).contains(&player.feet[0]));
+        // The landing posture belongs to movement, even without the equipment.
+        actor.gear.armor[1] = None;
+        let saved = serde_json::to_vec(&(actor, player)).unwrap();
+        let (mut actor, mut player): (Explorer, Player) = serde_json::from_slice(&saved).unwrap();
+        assert!(!Life::default().recover_player(&mut world, &mut player));
+        assert!(player.prone());
+        let mut peer = Player::from_pose(player.feet, player.yaw, player.pitch, player.slot);
+        assert!(peer.restore_kinematics(player.kinematics(), player.launch_velocity()));
+        for _ in 0..240 {
+            actor.move_player(&mut world, &mut peer, [0., 1.], false, false, false);
+            actor
+                .move_player(&mut world, &mut player, [0., 1.], false, false, false)
+                .apply(&mut actor);
+            assert_eq!(peer.feet, player.feet);
+            assert_eq!(peer.eye(), player.eye());
+            assert_eq!(actor.interaction.gesture(0).crawling, player.prone());
+            if !player.prone() {
+                break;
+            }
+        }
+        assert!(!player.prone() && player.feet[0] >= 5.28);
+        assert_eq!(actor.eye_height(false), 1.62);
+        assert_eq!(world.get(2, 115, 2), Block::Log);
+    }
+
+    #[test]
+    fn removing_wings_or_levitating_cancels_a_boost() {
+        for unequip in [false, true] {
+            let mut w = World::with_generator(31, Generator::Void);
+            let mut a = Explorer::default();
+            let mut p = Player::from_pose([8.5, 116., 8.5], 0., 0., 0);
+            a.gear.armor[1] = Some(Stack::one(842));
+            a.move_player(&mut w, &mut p, [0.; 2], true, false, false)
+                .apply(&mut a);
+            assert!(a.interaction.gliding);
+            a.rocket_boost = 42;
+            if unequip {
+                a.gear.armor[1] = None;
+            } else {
+                a.levitate(20);
+            }
+            a.move_player(&mut w, &mut p, [0.; 2], false, false, false)
+                .apply(&mut a);
+            assert!(!p.gliding() && !a.interaction.gliding);
+            assert_eq!(a.rocket_boost, 0);
+        }
     }
 }

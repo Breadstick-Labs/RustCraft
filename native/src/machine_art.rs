@@ -30,7 +30,7 @@ pub fn portable(b: Block) -> &'static [Vertex] {
         if let Some(sign) = b.sign() {
             crate::field_art::sign_board(&mut mesh, Vec3::ZERO, 0., sign);
         } else if b.launch_id() == 55 {
-            dust::portable(&mut mesh, b == Block::LitWire);
+            dust::portable(&mut mesh, b.wire_lit());
         } else {
             device(&mut mesh, [0.; 3], b, |_| Block::Air);
         }
@@ -60,8 +60,7 @@ pub fn device(
     b: Block,
     mut read: impl FnMut([i32; 3]) -> Block,
 ) {
-    let powered =
-        b.rail_powered() || matches!(b, Block::LitWire | Block::OnLever | Block::PoweredRepeater);
+    let powered = b.rail_powered() || b.control_powered() || b.wire_lit() || b.launch_id() == 94;
     let red = if powered {
         [1., 0.23, 0.09]
     } else {
@@ -118,13 +117,18 @@ pub fn device(
     }
     let along_x = path.is_some_and(|p| p.along_x());
     let ramp = path.and_then(|p| p.rise());
+    let mount = b.control_turn();
+    let origin = if ramp.is_some() || mount.is_some() {
+        [0.; 3]
+    } else {
+        p
+    };
     let first = mesh.len();
     let mut part = |mut offset: [f32; 3], mut half: [f32; 3], col| {
         if along_x {
             offset.swap(0, 2);
             half.swap(0, 2);
         }
-        let origin = if ramp.is_some() { [0.; 3] } else { p };
         cuboid(mesh, origin, 0., offset, half, col)
     };
     match b.launch_id() {
@@ -188,12 +192,12 @@ pub fn device(
                 part([0.5, 0.107, 0.5], [0.135, 0.008, 0.135], red);
             }
         }
-        55 => dust::placed(mesh, p, powered, read),
+        55 => dust::placed(mesh, p, powered, b.is_wire_dot(), read),
         69 => {
             part([0.5, 0.052, 0.5], [0.28, 0.052, 0.22], [0.31, 0.34, 0.37]);
             part([0.5, 0.12, 0.5], [0.25, 0.024, 0.19], [0.63, 0.65, 0.64]);
             part([0.5, 0.166, 0.5], [0.095, 0.062, 0.093], [0.23, 0.26, 0.29]);
-            let on = b == Block::OnLever;
+            let on = b.control_powered();
             let start = mesh.len();
             cuboid(
                 mesh,
@@ -203,29 +207,34 @@ pub fn device(
                 [0.052, 0.185, 0.052],
                 [0.73, 0.50, 0.29],
             );
+            let grip = if mount.is_some() { 0.07 } else { 0.072 };
             cuboid(
                 mesh,
                 [0.; 3],
                 0.,
                 [0., 0.397, 0.],
-                [0.072, 0.07, 0.072],
+                [grip, 0.07, grip],
                 if on { red } else { [0.41, 0.24, 0.16] },
             );
             let tilt = glam::Quat::from_rotation_z(if on { -0.57 } else { 0.57 });
-            let pivot = glam::Vec3::from(p) + glam::Vec3::new(0.5, 0.173, 0.5);
+            let pivot = glam::Vec3::from(origin) + glam::Vec3::new(0.5, 0.173, 0.5);
             for v in &mut mesh[start..] {
                 v.pos = (pivot + tilt * glam::Vec3::from(v.pos)).to_array();
             }
         }
         70 | 77 => {
-            let down = matches!(b, Block::DownStonePlate | Block::DownButton);
+            let down = b == Block::DownStonePlate || b.control_powered();
             let button = b.launch_id() == 77;
-            let [w, d] = if button {
+            let [w, d] = if mount.is_some() {
+                [0.1875, 0.125]
+            } else if button {
                 [0.1875, 0.157]
             } else {
                 [0.45, 0.45]
             };
-            let h = if down {
+            let h = if mount.is_some() {
+                if down { 1. / 32. } else { 1. / 16. }
+            } else if down {
                 0.012
             } else if button {
                 0.067
@@ -255,17 +264,57 @@ pub fn device(
         93 | 94 => {
             part([0.5, 0.036, 0.5], [0.47, 0.036, 0.47], [0.36, 0.38, 0.41]);
             part([0.5, 0.092, 0.5], [0.45, 0.02, 0.45], [0.82, 0.79, 0.70]);
-            part([0.5, 0.118, 0.5], [0.035, 0.006, 0.39], red);
-            for z in [0.27, 0.73] {
-                part([0.5, 0.18, z], [0.049, 0.067, 0.049], [0.49, 0.30, 0.18]);
+            let output = b.repeater_output_face();
+            let [dx, _, dz] = output.unwrap_or([0, 0, 1]);
+            let mut on_axis = |along: f32, height, mut half: [f32; 3], color| {
+                if dx != 0 {
+                    half.swap(0, 2);
+                }
                 part(
-                    [0.5, 0.286, z],
+                    [0.5 + dx as f32 * along, height, 0.5 + dz as f32 * along],
+                    half,
+                    color,
+                );
+            };
+            on_axis(0., 0.118, [0.035, 0.006, 0.39], red);
+            // A stepped arrow points from the rear post to the output.
+            // Legacy states have no visible facing and keep the plain stripe.
+            if output.is_some() {
+                for (along, width) in [(-0.0625, 0.1875), (0., 0.125), (0.0625, 0.0625)] {
+                    on_axis(along, 0.124, [width, 0.012, 0.03125], ember);
+                }
+            }
+            for along in [-0.23, 0.23] {
+                on_axis(along, 0.18, [0.049, 0.067, 0.049], [0.49, 0.30, 0.18]);
+                on_axis(
+                    along,
+                    0.286,
                     [0.078, 0.05, 0.078],
                     if powered { [1., 0.38, 0.12] } else { red },
                 );
             }
         }
         _ => {}
+    }
+    // The visible block carries the mount, so a remote client needs no
+    // access to the circuit. Keep the lever throw in the mounting plane.
+    if let Some(turn) = mount {
+        let vertical = b.support().unwrap()[1];
+        for v in &mut mesh[first..] {
+            let [mut x, y, mut z] = v.pos;
+            if b.launch_id() == 69 {
+                (x, z) = (z, 1. - x);
+            }
+            let mut q = match vertical {
+                -1 => [x, y, z],
+                1 => [x, 1. - y, 1. - z],
+                _ => [x, z, 1. - y],
+            };
+            for _ in 0..turn {
+                q = [1. - q[2], q[1], q[0]];
+            }
+            v.pos = std::array::from_fn(|axis| p[axis] + q[axis]);
+        }
     }
     // Lift every local surface, including sleepers and detector contacts,
     // before translating to world coordinates. The two edge heights are exact.
@@ -477,7 +526,7 @@ pub(crate) fn moving_vehicle(
         lid: Option<(usize, glam::Vec3)>,
     }
     // Both gathering states share the same exterior.
-    static MODELS: [OnceLock<Model>; 27] = [const { OnceLock::new() }; 27];
+    static MODELS: [OnceLock<Model>; 29] = [const { OnceLock::new() }; 29];
     let index = match kind {
         Kind::Boat => 0,
         Kind::WoodBoat(id) => 16 + usize::from(id.saturating_sub(632).min(9)),
@@ -487,6 +536,8 @@ pub(crate) fn moving_vehicle(
         Kind::FurnaceCart => 3,
         Kind::HopperCart { .. } => 4,
         Kind::TntCart => 26,
+        Kind::CommandCart => 27,
+        Kind::SpawnerCart { .. } => 28,
     };
     if kind.boat()
         && let Some(stroke) = stroke
@@ -566,6 +617,8 @@ pub(crate) fn cargo(kind: Kind) -> Option<(Block, [f32; 3])> {
         Kind::ChestBoat(_) => Some((Block::Chest, [0.52, 0.45, 0.49])),
         Kind::ChestCart => Some((Block::Chest, [0.62, 0.50, 0.66])),
         Kind::TntCart => Some((Block::Tnt, [0.7, 0.7, 0.7])),
+        Kind::CommandCart => Some((Block::CommandBlock, [0.7, 0.7, 0.7])),
+        Kind::SpawnerCart { .. } => Some((Block::Spawner, [0.72; 3])),
         Kind::FurnaceCart => Some((Block::Furnace, [0.64, 0.52, 0.68])),
         Kind::HopperCart { .. } => Some((Block::Hopper, [0.75, 0.58, 0.75])),
         Kind::Boat | Kind::WoodBoat(_) | Kind::Cart => None,
@@ -710,9 +763,9 @@ fn load_cargo(mesh: &mut Vec<Vertex>, kind: Kind) {
         return;
     };
     let start = mesh.len();
-    if kind.hopper() {
-        // The dropped sprite is flat. The cart carries an actual open
-        // funnel with a rim, four walls and a recessed grate.
+    if kind.hopper() || matches!(kind, Kind::SpawnerCart { .. }) {
+        // Model the cage directly, since no spawner item belongs
+        // in the inventory. The hopper uses its open funnel here too.
         crate::avatars::miniature_block(mesh, [0.; 3], 0., block, None);
     } else {
         crate::avatars::miniature(
@@ -799,6 +852,24 @@ mod tests {
     }
 
     #[test]
+    fn spawner_cart_carries_a_full_cage_without_an_inventory_item() {
+        for egg in [None, Some(172)] {
+            let kind = Kind::SpawnerCart { egg };
+            let mut mesh = Vec::new();
+            load_cargo(&mut mesh, kind);
+            assert!(!mesh.is_empty());
+            assert!(mesh.iter().all(|v| v.pos.into_iter().all(f32::is_finite)));
+            let low = mesh.iter().map(|v| v.pos[1]).fold(f32::INFINITY, f32::min);
+            let high = mesh
+                .iter()
+                .map(|v| v.pos[1])
+                .fold(f32::NEG_INFINITY, f32::max);
+            assert!(low.abs() < 0.001 && (high - 0.72).abs() < 0.001);
+            assert_eq!(kind.item(), Kind::Cart.item());
+        }
+    }
+
+    #[test]
     fn cargo_and_open_lids_share_the_grade_with_the_axles() {
         use glam::{Quat, Vec3};
         let yaw = -std::f32::consts::FRAC_PI_2;
@@ -809,6 +880,7 @@ mod tests {
             Kind::ChestCart,
             Kind::HopperCart { enabled: true },
             Kind::FurnaceCart,
+            Kind::SpawnerCart { egg: Some(172) },
         ] {
             {
                 let mut mesh = Vec::new();
@@ -1092,6 +1164,64 @@ mod tests {
     }
 
     #[test]
+    fn mounted_controls_touch_their_support_and_fit_inside_selection() {
+        let mut count = 0;
+        for &b in Block::ALL {
+            if !matches!(b.launch_id(), 69 | 77) || b.control_turn().is_none() {
+                continue;
+            }
+            let bounds = rustcraft_voxel::shape::at(b, [Block::Air; 4], false).parts()[0];
+            let mut mesh = Vec::new();
+            device(&mut mesh, [0.; 3], b, |_| Block::Air);
+            let mut touches = false;
+            for v in mesh {
+                for (axis, offset) in b.support().unwrap().into_iter().enumerate() {
+                    let x = v.pos[axis] * 16.;
+                    assert!(
+                        x >= f32::from(bounds.min[axis]) - 1e-4
+                            && x <= f32::from(bounds.max[axis]) + 1e-4,
+                        "{b:?} {axis} {x}"
+                    );
+                    touches |=
+                        offset == -1 && x.abs() < 1e-4 || offset == 1 && (x - 16.).abs() < 1e-4;
+                }
+            }
+            assert!(touches, "{b:?}");
+            count += 1;
+        }
+        assert_eq!(count, 48);
+    }
+
+    #[test]
+    fn repeater_posts_follow_the_line_and_the_arrow_points_to_the_output() {
+        for face @ [dx, _, dz] in [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]] {
+            for powered in [false, true] {
+                let b = Block::repeater(face, powered);
+                let mut mesh = Vec::new();
+                device(&mut mesh, [0.; 3], b, |_| Block::Air);
+                let mut posts = [false; 2];
+                let mut marker = [0.0_f32; 2];
+                for v in mesh {
+                    let [x, y, z] = v.pos;
+                    let (x, z) = (x - 0.5, z - 0.5);
+                    let along = x * dx as f32 + z * dz as f32;
+                    let across = (x * dz as f32 - z * dx as f32).abs();
+                    let end = usize::from(along > 0.);
+                    if y > 0.3 {
+                        assert!(across < 0.1 && along.abs() > 0.15, "{b:?}");
+                        assert_eq!(v.color[0] > 0.8, powered, "{b:?}");
+                        posts[end] = true;
+                    } else if y > 0.12 && along.abs() < 0.1 {
+                        marker[end] = marker[end].max(across);
+                    }
+                }
+                assert_eq!(posts, [true; 2], "{b:?}");
+                assert!(marker[0] > marker[1] && marker[1] > 0., "{b:?} {marker:?}");
+            }
+        }
+    }
+
+    #[test]
     fn switches_read_by_shape_without_relying_on_color() {
         let tip = |b| {
             portable(b)
@@ -1115,4 +1245,15 @@ mod tests {
             }
         }
     }
+}
+
+#[test]
+fn command_cart_renders_a_controller_in_the_open_chassis() {
+    let mut mesh = Vec::new();
+    build_vehicle(&mut mesh, Kind::CommandCart);
+    assert!(!mesh.is_empty());
+    assert_eq!(
+        cargo(Kind::CommandCart),
+        Some((Block::CommandBlock, [0.7; 3]))
+    );
 }

@@ -60,6 +60,7 @@ pub struct ActorFrame<'a> {
     pub cages: std::borrow::Cow<'a, [rustcraft_survival::life::CageView]>,
     pub village: Option<&'a rustcraft_survival::life::recovery::VillageView>,
     pub notes: &'a [rustcraft_voxel::machines::Note],
+    pub devices: std::borrow::Cow<'a, [rustcraft_voxel::machines::DeviceEvent]>,
     pub listener: [f32; 3],
     pub view_yaw: f32,
     pub encounter: &'a View,
@@ -72,6 +73,9 @@ pub struct ActorFrame<'a> {
 // Position and signed age. The sign selects the exposed swing axis.
 // The newest strike at each cell wins, independent of speaker volume.
 type BellSwings = [[f32; 4]; 16];
+
+// XYZ and a presence flag. Only in-flight heads replace their fixed column mesh.
+type PistonCells = [[i32; 4]; 16];
 
 // The simulation intentionally shares the note wire format. A crystal
 // tuned to the same pitch must never acquire a village bell's voice.
@@ -400,6 +404,7 @@ pub struct Landscape {
 pub struct Selection {
     cell: [i32; 3],
     bounds: rustcraft_voxel::shape::Bounds,
+    recess: u8,
     octants: u8,
     board: Option<rustcraft_voxel::signs::Board>,
 }
@@ -409,8 +414,26 @@ impl Selection {
         Self {
             cell,
             bounds,
+            recess: 0,
             octants: 0,
             board: None,
+        }
+    }
+
+    /// Keep the logical mining target while lowering the outline onto
+    /// the support. A climbing strand still reaches the next cell.
+    pub fn wire(
+        cell: [i32; 3],
+        mut bounds: rustcraft_voxel::shape::Bounds,
+        base: rustcraft_voxel::Block,
+    ) -> Self {
+        let recess = rustcraft_voxel::shape::wire_recess(base);
+        if bounds.max[1] == 16 {
+            bounds.max[1] += recess;
+        }
+        Self {
+            recess,
+            ..Self::single(cell, bounds)
         }
     }
 
@@ -444,6 +467,7 @@ impl Selection {
     pub fn stairs(cell: [i32; 3], octants: u8) -> Self {
         Self {
             cell,
+            recess: 0,
             bounds: rustcraft_voxel::shape::Bounds {
                 min: [0; 3],
                 max: [16; 3],
@@ -613,6 +637,7 @@ impl Landscape {
         }
         camera.lids = gpu.lids;
         camera.bells = gpu.bells;
+        camera.pistons = gpu.actors.pistons;
         if let Some(height) = rim_height {
             camera.rim(height);
         }

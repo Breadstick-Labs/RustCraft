@@ -1,6 +1,7 @@
 use super::*;
 
-/// Read-only preview. A redstone pulse is the only way to take the result.
+/// Preview recipes that need no world state. For map enlargement, also
+/// check the viewer's paper result. Only a pulse can take the output.
 pub fn crafter_result(slots: &[Option<Stack>]) -> Option<Stack> {
     crate::CraftGrid {
         slots: slots.try_into().ok()?,

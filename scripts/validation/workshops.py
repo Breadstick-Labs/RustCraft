@@ -12,7 +12,9 @@ def validate_furnace_credit(cases):
     batches["82:0"] = 7
     batches.update({"411:0": 7, "423:0": 7})
     # Nonstackable gear recycles to one nugget and earns 0.1 XP per item.
-    equipment = ["418:0", "513:0", "722"]
+    equipment = ["417:0", "418:0", "513:0", "722", "761", "762", "763", "764"]
+    equipment.extend(map(str, [256, 257, 258, 267, 283, 284, 285, 286, 292, 294,
+                               *range(302, 310), *range(314, 318)]))
     for group in (range(526, 529), range(535, 538), range(725, 729)):
         equipment.extend(f"{item}:0" for item in group)
     batches.update(dict.fromkeys(equipment, 2))

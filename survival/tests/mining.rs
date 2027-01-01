@@ -31,6 +31,33 @@ fn stone_uses_material_speed_and_separate_environmental_penalties() {
 }
 
 #[test]
+fn plant_cuts_pay_for_hardness_only_when_the_break_completes() {
+    for (block, tool, ticks, wear) in [
+        (Block::Bamboo, 267, 1, 2),
+        (Block::BambooShoot, 761, 1, 2),
+        (Block::Vines, 359, 3, 1),
+        (Block::GlowLichen, 359, 3, 1),
+        (Block::Pumpkin, 267, 20, 2),
+    ] {
+        let mut actor = Explorer::default();
+        actor.pack.items.belt[0] = Some(Stack::one(tool));
+        let mut life = Life::default();
+        let mut world = World::new(7);
+        world.set(0, 114, -2, block);
+        for t in 1..=ticks {
+            let out = life.act(&mut world, &mut actor, aim(), true, None);
+            let done = t == ticks;
+            assert_eq!(out.changed, done.then_some(STONE), "{block:?} {t}");
+            assert_eq!(
+                actor.pack.items.belt[0].unwrap().damage(),
+                if done { wear } else { 0 },
+                "{block:?} {t}"
+            );
+        }
+    }
+}
+
+#[test]
 fn held_breaks_and_previews_agree_at_fractional_damage_boundaries() {
     for (material, tool, duration, drops) in [
         (4, 0, 201, false),
@@ -307,6 +334,53 @@ fn upper_half_never_removes_a_stranger_and_an_unregistered_pair_drops_once() {
 }
 
 #[test]
+fn iron_doors_and_ender_chests_prefer_a_pick_but_also_drop_by_hand() {
+    let silk = with_rank(258, 33, 1);
+    for block in [Block::IronDoor, Block::UpperIronDoor, Block::EnderChest] {
+        let time = |tool| harvest(block.launch_id(), tool, false, true).unwrap().ticks;
+        assert!(time(278) < time(0));
+        assert_eq!(time(258), time(0));
+        for held in [
+            None,
+            Some(Stack::one(258)),
+            Some(Stack::one(278)),
+            Some(silk),
+        ] {
+            let (mut life, mut a) = (Life::default(), Explorer::default());
+            let mut private = [None; 27];
+            private[7] = Some(Stack::one(264));
+            a.restore_ender_slots(private);
+            a.pack.items.belt[0] = held;
+            let mut w = World::with_generator(7, rustcraft_voxel::Generator::Void);
+            w.set(0, 114, -2, block);
+            if let Some(([x, y, z], other)) = block.door_partner(STONE) {
+                w.set(x, y, z, other);
+            }
+            assert!((0..time(0)).any(|_| {
+                life.act(&mut w, &mut a, aim(), true, None)
+                    .changed
+                    .is_some()
+            }));
+            assert_eq!(w.get(0, 114, -2), Block::Air);
+            if let Some(([x, y, z], _)) = block.door_partner(STONE) {
+                assert_eq!(w.get(x, y, z), Block::Air);
+            }
+            let expected = match block {
+                Block::EnderChest if held == Some(silk) => Stack::one(240),
+                Block::EnderChest => Stack {
+                    count: 8,
+                    ..Stack::one(49)
+                },
+                _ => Stack::one(330),
+            };
+            assert_eq!(life.entities.len(), 1, "{block:?} {held:?}");
+            assert!(matches!(life.entities[0].body, Body::Drop(s) if s == expected));
+            assert_eq!(a.ender_slots(), &private);
+        }
+    }
+}
+
+#[test]
 fn shearing_preserves_variant_and_spends_the_last_use_only_on_success() {
     let mut w = World::new(7);
     let mut life = Life::default();
@@ -426,10 +500,57 @@ fn ore_lights_on_use_or_contact_without_blocking_placement_or_powering_a_wire() 
 }
 
 #[test]
+fn melee_tools_protect_creative_blocks_and_missed_spear_jabs_never_mine() {
+    for id in [
+        267, 268, 272, 276, 283, 663, 761, 531, 678, 533, 534, 535, 536, 537, 538, 539, 722,
+    ] {
+        for mode in [Mode::Creative, Mode::Survival] {
+            let mut actor = Explorer::default();
+            actor.mode = mode;
+            actor.pack.items.belt[0] = Some(Stack::one(id));
+            let mut world = World::new(7);
+            world.set(0, 114, -2, Block::Dirt);
+            let mut life = Life::default();
+            let ticks = if mode == Mode::Creative {
+                1
+            } else {
+                harvest(3, id, false, true).unwrap().ticks
+            };
+            let blocked = (533..=539).contains(&id) || mode == Mode::Creative && id != 722;
+            for tick in 1..=ticks {
+                let out = life.act(&mut world, &mut actor, aim(), true, None);
+                let done = !blocked && tick == ticks;
+                assert_eq!(out.changed, done.then_some(STONE), "{id} {mode:?}");
+                let wear = if done && mode == Mode::Survival {
+                    if id == 722 { 1 } else { 2 }
+                } else {
+                    0
+                };
+                assert_eq!(
+                    actor.pack.items.belt[0].unwrap().damage(),
+                    wear,
+                    "{id} {mode:?}"
+                );
+            }
+            assert_eq!(
+                world.get(0, 114, -2),
+                if blocked { Block::Dirt } else { Block::Air }
+            );
+        }
+    }
+}
+
+#[test]
 fn successful_melee_spends_only_the_appropriate_cost_and_ignores_repeat_contact() {
     // Health after one and two full hits, including the fraction carried by armor.
     for (id, cost, first, second) in [
-        (292, 1, 20, 19),
+        (290, 2, 20, 19),
+        (291, 2, 20, 19),
+        (292, 2, 20, 19),
+        (293, 2, 20, 19),
+        (294, 2, 20, 19),
+        (667, 2, 20, 19),
+        (722, 2, 20, 19),
         (258, 2, 12, 3),
         (267, 1, 15, 9),
         (359, 0, 20, 19),

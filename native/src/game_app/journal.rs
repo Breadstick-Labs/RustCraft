@@ -8,11 +8,17 @@ use web_time::Instant;
 pub(super) struct Journal {
     pub open: bool,
     pub seen_goals: u32,
+    pub seen_recipes: usize,
     pub(super) stats_page: bool,
 }
 
 impl Desktop {
     pub(super) fn check_goals(&mut self) {
+        let learned = self.explorer.journal.learned_recipes();
+        if learned > self.journal.seen_recipes {
+            self.feedback = Some((Instant::now(), "New recipes in the recipe guide".into()));
+        }
+        self.journal.seen_recipes = learned;
         let earned = self.explorer.journal.bits();
         let new = earned & !self.journal.seen_goals;
         if new != 0

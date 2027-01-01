@@ -13,8 +13,8 @@ use eframe::{egui, egui_wgpu::Callback};
 use rustcraft_net::Peer;
 #[cfg(test)]
 use rustcraft_survival::life::ElixirView;
-use rustcraft_survival::life::{Activity, ActorView, Station, meal_ticks};
-use rustcraft_voxel::ChunkPos;
+use rustcraft_survival::life::{Activity, ActorView, Gesture, Station, meal_ticks};
+use rustcraft_voxel::{ChunkPos, World, player::Player};
 
 // The draw radius is horizontal. A flight at build height must still see
 // the opposite end of a deep shaft, including the farthest column corner.
@@ -333,6 +333,56 @@ fn offset_from_mesh(uploaded: [f32; 3], current: [f32; 3], sample: glam::Vec3) -
     (glam::Vec3::from(current) - glam::Vec3::from(uploaded)) + sample
 }
 
+// The multiplayer endpoint can already be upright when the camera is
+// still leaving a tunnel. Hold the low eye until the drawn hull clears.
+fn displayed_body(
+    world: &World,
+    current: Player,
+    mut sample: Player,
+    offset: glam::Vec3,
+) -> Player {
+    let feet = (glam::Vec3::from(current.feet) + offset).to_array();
+    if current.prone() && !sample.prone() && !sample.can_occupy_loaded_at(world, feet) {
+        sample = current;
+    }
+    sample.feet = feet;
+    sample
+}
+
+fn travelling_gesture(mut gesture: Gesture, body: Player, wings: bool) -> Gesture {
+    gesture.gliding = body.gliding() && wings;
+    gesture.crawling = body.prone() && !gesture.gliding;
+    gesture
+}
+
+#[test]
+fn a_low_camera_only_rises_when_its_drawn_position_clears_the_roof() {
+    use rustcraft_voxel::{Block, Generator, player::PRONE_EYE};
+    let mut world = World::with_generator(77, Generator::Void);
+    world.set(8, 120, 8, Block::Stone);
+    world.set(8, 120, 7, Block::Stone);
+    world.set(8, 122, 8, Block::Stone);
+    let mut low = Player::from_pose([8.5, 121.01, 8.5], 0., 0., 0);
+    low.reconcile_launch(Some([0., -2., 0.]));
+    low.glide_step(&mut world, true, false, false).unwrap();
+    assert!(low.prone() && !low.gliding());
+    let standing = Player::from_pose([8.5, 121., 7.5], 0., 0., 0);
+    let loaded = world.loaded_count();
+    for (z, height) in [(8.5, PRONE_EYE), (7.8, PRONE_EYE), (7.7, 1.62)] {
+        let offset = glam::Vec3::Z * (z - low.feet[2]);
+        let shown = displayed_body(&world, low, standing, offset);
+        assert_eq!(shown.eye().y, 121. + height);
+        let pose = travelling_gesture(Gesture::default(), shown, true);
+        assert_eq!(pose.crawling, height == PRONE_EYE);
+        assert!(!pose.gliding);
+        assert!(shown.can_occupy_loaded_at(&world, shown.feet));
+    }
+    let entry = displayed_body(&world, standing, low, glam::Vec3::Z);
+    assert_eq!(entry.eye().y, 121. + PRONE_EYE);
+    assert!(travelling_gesture(Gesture::default(), entry, false).crawling);
+    assert_eq!(world.loaded_count(), loaded);
+}
+
 #[test]
 fn the_camera_and_local_mesh_share_each_physics_sample_and_host_correction() {
     use glam::Vec3;
@@ -514,7 +564,7 @@ impl Desktop {
         self.lids = Default::default();
         self.audio.reset_masons();
         self.previous_feet = None;
-        self.preview_feet = None;
+        self.preview_player = None;
         self.subjects.clear();
         self.remote = Default::default();
         self.world.preview_blocks(&[]);
@@ -557,12 +607,21 @@ impl Desktop {
                 self.prefs.sound,
             );
             self.audio.listener_yaw(self.player.yaw);
-            self.audio.wildlife(
+            let riding = self.explorer.mount;
+            let peers = self.online.playing.then_some(&self.remote.horses);
+            self.audio.wildlife_with_riders(
                 entities,
                 self.life.time,
                 self.player.feet,
                 self.prefs.sound,
                 village,
+                |id| {
+                    matches!(riding, Some(rustcraft_survival::life::Ride::Horse(m)) if m == id)
+                        || peers.is_some_and(|h| {
+                            h.animal(id).is_some_and(|a| a.rider.is_some())
+                                || h.passenger(id).is_some()
+                        })
+                },
             );
             let seated = matches!(
                 self.explorer.mount,
@@ -657,6 +716,14 @@ impl Desktop {
                     || elixirs.peers.iter().any(|s| *s != Default::default()))
                 .then_some(elixirs),
                 notes: &self.life.notes,
+                devices: if self.online.playing {
+                    self.remote.devices.as_slice().into()
+                } else {
+                    self.life
+                        .machines
+                        .audible_devices(self.life.time, self.player.feet)
+                        .collect()
+                },
                 listener: self.player.feet,
                 view_yaw: self.player.yaw,
                 encounter: &self.encounter,
@@ -672,7 +739,22 @@ impl Desktop {
         (self.view_mode != ViewMode::FirstPerson).then(|| Peer {
             session: 0,
             epoch: 0,
-            gesture: self.displayed_interaction().gesture(self.life.time),
+            gesture: {
+                let mut gesture = self.displayed_interaction().gesture(self.life.time);
+                // A network mesh can follow pending travel before the
+                // corresponding gesture reaches us from the server.
+                if self.online.playing {
+                    let mut body = self.viewing_body();
+                    // The endpoint of a pending stride can already stand
+                    // while the mesh is still sliding out of a low opening.
+                    if self.player.prone() && !body.prone() {
+                        let offset = self.walking_sample(self.avatar_offset()).0;
+                        body = displayed_body(&self.world, self.player, body, offset);
+                    }
+                    gesture = travelling_gesture(gesture, body, self.explorer.has_wings());
+                }
+                gesture.with_mount(self.explorer.mount)
+            },
             name: String::new(),
             skin: None,
             armor: self
@@ -726,8 +808,8 @@ impl Desktop {
         let offset = if self.online.playing {
             self.remote.offset
         } else if self.menu == Menu::Play && self.explorer.mount.is_none() {
-            self.preview_feet.map_or(glam::Vec3::ZERO, |shown| {
-                glam::Vec3::from(shown) - glam::Vec3::from(self.player.feet)
+            self.preview_player.map_or(glam::Vec3::ZERO, |shown| {
+                glam::Vec3::from(shown.feet) - glam::Vec3::from(self.player.feet)
             })
         } else if matches!(self.menu, Menu::Play)
             && let Some(previous) = self.previous_feet
@@ -740,6 +822,10 @@ impl Desktop {
         } else {
             glam::Vec3::ZERO
         };
+        self.walking_sample(offset)
+    }
+
+    fn walking_sample(&self, offset: glam::Vec3) -> (glam::Vec3, Option<f32>, Option<f32>) {
         if self.explorer.mount.is_none()
             && !self.explorer.flying
             && self.explorer.vitals.health > 0
@@ -755,8 +841,7 @@ impl Desktop {
             if clipped != offset {
                 // An edit can close the gap behind a moving cart after
                 // the previous sample. Fall back to the confirmed stance.
-                let mut shown = self.player;
-                shown.feet = (glam::Vec3::from(shown.feet) + clipped).to_array();
+                let shown = displayed_body(&self.world, self.player, self.viewing_body(), clipped);
                 if shown.obstructed_by_edit(&self.world) {
                     return (glam::Vec3::ZERO, None, None);
                 }
@@ -770,8 +855,13 @@ impl Desktop {
         self.camera_at(self.viewer_offset())
     }
 
+    fn viewer_eye(&self, offset: glam::Vec3) -> glam::Vec3 {
+        let body = displayed_body(&self.world, self.player, self.viewing_body(), offset);
+        self.explorer.aiming_player(&body).eye()
+    }
+
     fn camera_at(&mut self, offset: glam::Vec3) -> (glam::Vec3, glam::Vec3) {
-        let mut eye = self.explorer.aiming_player(&self.player).eye() + offset;
+        let mut eye = self.viewer_eye(offset);
         let mut view = self.player;
         let settle = self.recline();
         if self.view_mode == ViewMode::FirstPerson && settle > 0. {
@@ -809,8 +899,18 @@ impl Desktop {
         standing::pose(&mut self.world, eye, view.forward(), self.view_mode)
     }
 
+    pub(super) fn scoping(&self) -> bool {
+        self.input.scoping
+            && self.view_mode == ViewMode::FirstPerson
+            && matches!(self.menu, Menu::Play)
+            && self.explorer.vitals.health > 0
+            && self.explorer.station == Station::Closed
+            && self.explorer.using_spyglass(self.player.slot)
+    }
+
     pub(super) fn walking_motion(&self) -> glam::Vec2 {
         if self.prefs.view_bobbing
+            && !self.scoping()
             && self.view_mode == ViewMode::FirstPerson
             && self.explorer.mount.is_none()
         {
@@ -824,7 +924,8 @@ impl Desktop {
         let projection = glam::Mat4::perspective_rh(
             self.fov
                 .degrees(self.prefs.field_of_view, self.prefs.fov_effects)
-                .to_radians(),
+                .to_radians()
+                * if self.scoping() { 0.1 } else { 1. },
             aspect.max(0.1),
             0.05,
             far_plane(
@@ -841,6 +942,7 @@ impl Desktop {
             roll += 0.065 * (impact * 1.7).sin() * impact;
         }
         if self.prefs.view_bobbing
+            && !self.scoping()
             && self.view_mode == ViewMode::FirstPerson
             && let Some(dose) = self
                 .explorer
@@ -889,6 +991,8 @@ impl Desktop {
         self.boat_look
             .sample(self.explorer.mount, heading, &mut self.player.yaw);
         let (eye, look) = self.camera_at(sample);
+        let body_visible = self.view_mode != ViewMode::FirstPerson
+            && standing::clear_of_body(eye, self.viewer_eye(sample));
         #[cfg(feature = "interaction-trace")]
         crate::interaction::camera(look.x);
         if let Some(benchmark) = &mut self.benchmark {
@@ -899,7 +1003,10 @@ impl Desktop {
         self.update_lids();
         let belt = &self.explorer.pack.items.belt;
         let hand = self.remote.placements.belt(belt).as_ref().unwrap_or(belt)[self.player.slot];
-        let indicator = crate::renderer::indicators::held(self.explorer.mode, hand);
+        // The hand model includes pending placements. Guide marks and outlines
+        // must follow the same physical stack as the authoritative ray.
+        let aiming = self.explorer.targeting_stack(self.player.slot);
+        let indicator = crate::renderer::indicators::held(self.explorer.mode, aiming);
         // Remote clocks are snapshot-based. Keep streak motion smooth
         // between packets. Local weather pauses with the simulation.
         let seconds = if self.online.playing {
@@ -963,13 +1070,8 @@ impl Desktop {
                 &self.furnishings,
                 eye.to_array(),
             );
-            let visible = self.view_mode != ViewMode::FirstPerson
-                && standing::clear_of_body(
-                    eye,
-                    self.explorer.aiming_player(&self.player).eye() + sample,
-                );
             (
-                visible.then(|| offset_from_mesh(gpu.viewer_feet(), self.player.feet, sample)),
+                body_visible.then(|| offset_from_mesh(gpu.viewer_feet(), self.player.feet, sample)),
                 surroundings,
             )
         };
@@ -999,7 +1101,7 @@ impl Desktop {
         let outline = target.or_else(|| {
             let cell = aimed?.hit.0;
             let block = self.world.loaded_block(cell)?;
-            crate::renderer::indicators::light_outline(block, hand).then_some(cell)
+            crate::renderer::indicators::light_outline(block, aiming).then_some(cell)
         });
         if target.is_some() {
             self.input.continue_swing();
@@ -1013,6 +1115,7 @@ impl Desktop {
             );
         }
         let hand = (self.view_mode == ViewMode::FirstPerson
+            && !self.scoping()
             && !self.explorer.interaction.resting()
             && !self.hide_hud
             && matches!(self.menu, Menu::Play | Menu::Paused)
@@ -1112,6 +1215,10 @@ impl Desktop {
                     return Some(Selection::stairs(cell, stair.octants(neighbors)));
                 }
                 rustcraft_voxel::player::selection_bounds(&mut self.world, cell).map(|bounds| {
+                    if block.launch_id() == 55 {
+                        let base = self.world.get(cell[0], cell[1] - 1, cell[2]);
+                        return Selection::wire(cell, bounds, base);
+                    }
                     Selection::for_block(cell, bounds, self.furnishings.board(cell, block))
                 })
             }),

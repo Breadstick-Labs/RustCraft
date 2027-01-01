@@ -95,6 +95,7 @@ fn an_aimed_pounce_survives_reload_and_only_a_miss_in_loose_snow_buries_the_nose
         (Block::Air, true, false),
         (Block::Snow, true, false),
         (Block::SnowLayer, true, true),
+        (Block::SnowLayer2, true, true),
     ] {
         let (mut life, mut w) = arena();
         let id = hunter(&mut life, false, false);
@@ -106,8 +107,8 @@ fn an_aimed_pounce_survives_reload_and_only_a_miss_in_loose_snow_buries_the_nose
                 w.set(x, Y, 0, surface);
             }
         }
-        let floor = if surface == Block::SnowLayer {
-            Y as f32 + 0.0625
+        let floor = if surface == Block::SnowLayer2 {
+            Y as f32 + 0.125
         } else {
             Y as f32
         };
@@ -225,13 +226,17 @@ fn fox_guard_reacts_to_either_feeder_being_hurt_but_not_to_a_stranger() {
 
 #[test]
 fn fox_den_shelter_needs_daylight_and_wakes_after_a_visitor_stands() {
-    for kit in [false, true] {
+    for (kit, roof) in [
+        (false, Block::Stone),
+        (true, Block::Stone),
+        (false, Block::BrickSlab),
+    ] {
         let (mut l, mut w) = arena();
         l.set_world_time(6000);
         let id = hunter(&mut l, kit, kit);
         let (a, mut p) = player(51, 1);
         p.sneaking = true;
-        w.set(0, Y + 2, 0, Block::Stone);
+        w.set(0, Y + 2, 0, roof);
         assert_eq!(w.light_at([0, Y, 0], 15), 14);
         l.tick_players(&mut w, [(&a, &p)]);
         assert_eq!(l.brains[&id].plan.goal, Goal::Shelter);
@@ -407,6 +412,79 @@ fn fox_den_interruptions_include_animals_and_visitors_behind_a_wall() {
         if matches!(case, "wolf" | "polar") {
             assert_eq!(l.brains[&id].plan.goal, Goal::Flee);
         }
+    }
+}
+
+#[test]
+fn fox_den_ignores_players_on_peaceful_and_checks_each_visitor_on_normal() {
+    let (mut l, mut w) = arena();
+    l.set_world_time(6000);
+    l.rules.difficulty = Difficulty::Peaceful;
+    let id = hunter(&mut l, false, false);
+    l.families.trust.insert(id, [17, 23]);
+    w.set(0, Y + 2, 0, Block::Stone);
+    let (a, p) = player(17, -2);
+    let (b, q) = player(47, 4);
+    for _ in 0..139 {
+        l.tick_players(&mut w, [(&a, &p), (&b, &q)]);
+    }
+    assert!(view(&l, id).fox_sleeping());
+
+    // An ordinary visitor behind a wall cannot trigger flight. Check the
+    // den alert independently, with the nearer trusted player still here.
+    for y in Y..=Y + 3 {
+        w.set(1, y, 0, Block::Stone);
+    }
+    l = reload(&l);
+    l.tick_players(&mut w, [(&a, &p), (&b, &q)]);
+    assert!(view(&l, id).fox_sleeping());
+    let mut herd = l.clone();
+    add(&mut herd, Cow, 3, 0);
+    herd.tick_players(&mut w, [(&a, &p), (&b, &q)]);
+    assert!(!view(&herd, id).fox_sleeping());
+
+    l.rules.difficulty = Difficulty::Normal;
+    let (c, r) = player(23, 4);
+    l.tick_players(&mut w, [(&a, &p), (&c, &r)]);
+    assert!(view(&l, id).fox_sleeping());
+    l.tick_players(&mut w, [(&a, &p), (&b, &q)]);
+    assert!(!view(&l, id).fox_sleeping());
+}
+
+#[test]
+fn fox_den_checks_concealment_and_the_visitors_body_at_the_boundary() {
+    let (mut l, mut w) = arena();
+    let id = hunter(&mut l, false, false);
+    l.set_world_time(6000);
+    w.set(0, Y + 2, 0, Block::Stone);
+    for _ in 0..139 {
+        l.tick(&mut w, &[point(4, 0)]);
+    }
+    assert!(view(&l, id).fox_sleeping());
+    let (mut visitor, mut p) = player(47, 4);
+    visitor.apply(crate::alchemy::Dose {
+        effect: crate::alchemy::Effect::Invisibility,
+        ticks: 100,
+        amplifier: 0,
+        splash: false,
+    });
+    l.tick_players(&mut w, [(&visitor, &p)]);
+    assert!(view(&l, id).fox_sleeping());
+    for y in Y..=Y + 3 {
+        w.set(1, y, 0, Block::Stone);
+    }
+    for (x, sleeping) in [(3, true), (2, false)] {
+        let mut next = l.clone();
+        p.feet = point(x, 0);
+        next.tick_players(&mut w, [(&visitor, &p)]);
+        assert_eq!(view(&next, id).fox_sleeping(), sleeping, "invisible x={x}");
+    }
+    for (x, y, sleeping) in [(12, 0, false), (13, 0, true), (4, -7, false), (4, -8, true)] {
+        let mut next = l.clone();
+        let (a, mut p) = player(47, x);
+        p.feet[1] += y as f32;
+        next.tick_players(&mut w, [(&a, &p)]);
+        assert_eq!(view(&next, id).fox_sleeping(), sleeping, "x={x}, y={y}");
     }
 }
 

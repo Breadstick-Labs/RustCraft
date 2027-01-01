@@ -151,6 +151,27 @@ pub(super) fn append(
         p[1],
         pos.z * WIDTH as i32 + p[2],
     ];
+    if let Some(turn) = block.end_frame_turn() {
+        // A gold arrow at the forward rim stays visible with a filled socket.
+        let light = field.sample(p).max(block.emission());
+        let [x, y, z] = base.map(|v| v as f32);
+        let rim = f32::from(shape::END_FRAME_HEIGHT) / 16.;
+        for row in 0..3 {
+            for (u, v) in [
+                (7 - row, 1 + row),
+                (7 - row, 2 + row),
+                (9 + row, 2 + row),
+                (9 + row, 1 + row),
+            ] {
+                let (mut a, mut b) = (u, v);
+                for _ in 0..turn {
+                    (a, b) = (16 - b, a);
+                }
+                let point = [x + a as f32 / 16., y + rim + 1. / 256., z + b as f32 / 16.];
+                mesh.push(ColumnVertex::new(point, [1., 0.76, 0.24], 511, light, 0));
+            }
+        }
+    }
     if matches!(block.launch_id(), 247 | 248) {
         super::tripwire::append(mesh, base, block, field.sample(p), p, read);
         return;
@@ -255,6 +276,13 @@ pub(super) fn append(
         block.launch_id(),
         221 | 226 | 227 | 254 | 4174 | 4175 | 4179..=4186 | 4200..=4216 | 4246 | 4247 | 4309..=4316 | 4373 | 4379
     ) && block.is_waterlogged();
+    // Both motors share the same saved head. A matching base identifies
+    // its exposed plate, including across a loaded column edge.
+    let piston = block.head_direction().and_then(|d| {
+        let owner = read(std::array::from_fn(|axis| p[axis] - d[axis]));
+        (matches!(owner.launch_id(), 29 | 33) && owner.device_front() == Some(d))
+            .then_some((owner, d))
+    });
     for (part, inward) in mesh_parts(block, parts) {
         let material = part_material(block, part);
         for axis in 0..3 {
@@ -343,6 +371,10 @@ pub(super) fn append(
                 } else {
                     field.sample(p)
                 };
+                let material = match piston {
+                    Some((owner, d)) if matches!((d[axis], plane), (1, 16) | (-1, 0)) => owner,
+                    _ => material,
+                };
                 let face = part_face(material, part, axis, positive);
                 let tile = part_tile(material, part, face);
                 let facing = positive != inward;
@@ -383,7 +415,17 @@ pub(super) fn append(
                             xyz[j] += if point[j] == 0 { 1. / 256. } else { -1. / 256. };
                         }
                     }
-                    mesh.push(ColumnVertex::new(xyz, rgb, tile, light, shade));
+                    let mut vertex = ColumnVertex::new(xyz, rgb, tile, light, shade);
+                    if block.is_piston_head() {
+                        // Faces on cell boundaries also belong to neighboring cubes.
+                        // Carry the owning cell's parity in the low tint bits so
+                        // only this head disappears while its stroke is drawn.
+                        vertex.material |= 1 << 15;
+                        for (channel, coord) in vertex.color_light.iter_mut().zip(base) {
+                            *channel = (*channel & !1) | (coord as u8 & 1);
+                        }
+                    }
+                    mesh.push(vertex);
                 }
             }
         }
@@ -394,6 +436,91 @@ pub(super) fn append(
 mod tests {
     use super::*;
     use rustcraft_voxel::{Generator, World};
+
+    #[test]
+    fn piston_plate_uses_only_its_own_motor_face_on_all_six_axes() {
+        use glam::Vec3;
+        let center = Vec3::new(-519.5, 123.5, 520.5);
+        let pos = ChunkPos::at(-520, 520);
+        let mut world = World::with_generator(64, Generator::End);
+        for motor in [Block::Piston, Block::StickyPiston] {
+            for d in [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z] {
+                let [x, y, z] = (center - d).floor().as_ivec3().to_array();
+                world.set(x, y, z, motor.facing(d.to_array()));
+                world.set(-520, 123, 520, Block::piston_head(d.as_ivec3().to_array()));
+                let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+                let mut plates = mesh.as_chunks::<4>().0.iter().filter(|q| {
+                    let [a, b, c, _] = q.map(|v| Vec3::from(v.position()));
+                    (b - a).cross(c - a) == d && (a + c) * 0.5 == center + d * 0.5
+                });
+                let plate = plates.next().unwrap();
+                for vertex in plate {
+                    assert_ne!(vertex.material & (1 << 15), 0);
+                    assert_eq!(vertex.color_light.map(|c| c & 1)[..3], [0, 1, 0]);
+                }
+                let tile = plate[0].material & 511;
+                assert_eq!(tile, motor.launch_id() * 3 + 1, "{motor:?} {d:?}");
+                assert!(plates.next().is_none());
+                // The narrow rod still has the original head material.
+                assert!(
+                    mesh.iter()
+                        .any(|v| (102..105).contains(&(v.material & 511)))
+                );
+                world.set(x, y, z, Block::Air);
+            }
+        }
+    }
+
+    #[test]
+    fn a_head_at_the_column_edge_requires_a_loaded_aligned_motor() {
+        use Block::*;
+        let pos = ChunkPos::at(-513, 512);
+        let mut world = World::with_generator(64, Generator::End);
+        world.set(-513, 123, 512, PistonHeadWest);
+        for (owner, expected) in [
+            (StickyPistonWest, 29 * 3 + 1),
+            (PistonWest, 33 * 3 + 1),
+            (StickyPistonEast, 34 * 3),
+            (DispenserWest, 34 * 3),
+        ] {
+            world.set(-512, 123, 512, owner);
+            let east = world.column(ChunkPos::at(-512, 512)).clone();
+            for linked in [false, true, false] {
+                let mut neighbors = [None; 8];
+                neighbors[1] = linked.then_some(&east);
+                let (mesh, _) = mesh_column(pos, world.column(pos), neighbors);
+                let plate = mesh
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .find(|q| q.iter().all(|v| v.position()[0] == -513.))
+                    .unwrap();
+                assert_eq!(
+                    plate[0].material & 511,
+                    if linked { expected } else { 34 * 3 }
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn end_frame_mark_points_to_its_builder_on_each_rim() {
+        let mut w = World::with_generator(64, Generator::End);
+        let pos = ChunkPos::at(-513, 512);
+        for (dx, dz) in [(0., -1.), (1., 0.), (0., 1.), (-1., 0.)] {
+            let frame = Block::EndPortalFrame.facing([-dx, 0., -dz]);
+            w.set(-513, 123, 512, frame);
+            let (mesh, _) = mesh_column(pos, w.column(pos), [None; 8]);
+            let marks = mesh.iter().filter(|v| v.position()[1] > 123.8125);
+            assert_eq!(marks.clone().count(), 12);
+            for v in marks {
+                let [x, y, z] = v.position();
+                assert_eq!(y, 123.8125 + 1. / 256.);
+                assert!((x + 512.5) * dx + (z - 512.5) * dz >= 0.25);
+                assert_eq!(v.material & 511, 511);
+            }
+        }
+    }
 
     #[test]
     fn meshing_resolves_a_wall_run_once_per_edit_even_across_chunk_edges() {
@@ -783,7 +910,10 @@ mod tests {
     #[test]
     fn full_width_layers_merge_at_their_pick_height_without_a_buried_floor() {
         for (block, top) in [
-            (Block::SnowLayer, 1. / 16.),
+            (Block::SnowLayer, 1. / 8.),
+            (Block::SnowLayer4, 0.5),
+            (Block::SnowLayer7, 7. / 8.),
+            (Block::SnowLayer8, 1.),
             (Block::Slab, 0.5),
             (Block::Farmland, 15. / 16.),
         ] {

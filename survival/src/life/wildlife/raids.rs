@@ -1,6 +1,8 @@
 //! Village events belong to the dimension. Effects follow individual players.
 use super::*;
 use horde::{claimed_sites, in_village, section};
+mod bells;
+pub(in crate::life) use bells::Bells;
 mod clock;
 mod landmarks;
 mod reinforcements;
@@ -176,7 +178,7 @@ impl<'de> Deserialize<'de> for Raid {
     }
 }
 
-fn distance_sq(a: Cell, b: Cell) -> u64 {
+pub(super) fn distance_sq(a: Cell, b: Cell) -> u64 {
     a.into_iter().zip(b).fold(0, |sum, (x, y)| {
         sum.saturating_add(u64::from(x.abs_diff(y)).pow(2))
     })

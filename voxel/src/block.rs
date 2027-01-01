@@ -3291,10 +3291,119 @@ with_boards! {{
     MelonStem0 = MelonStem => [
         MelonStem1, MelonStem2, MelonStem3, MelonStem4, MelonStem5, MelonStem6
     ],
-    LavaFlow2 = FlowingLava => [LavaFlow3, LavaFlow4, LavaFlow5, LavaFlow6, LavaFlow7, FallingLava];
+    LavaFlow2 = FlowingLava => [LavaFlow3, LavaFlow4, LavaFlow5, LavaFlow6, LavaFlow7, FallingLava],
+    SnowLayer2 = SnowLayer => [SnowLayer3, SnowLayer4, SnowLayer5, SnowLayer6, SnowLayer7, SnowLayer8],
+    EndPortalFrameNorth = EndPortalFrame => [EndPortalFrameEast, EndPortalFrameSouth, EndPortalFrameWest],
+    Vines1 = Vines => [Vines2, Vines3, Vines8, Vines9, Vines10, Vines11, Vines16,
+        Vines17, Vines18, Vines19, Vines24, Vines25, Vines26, Vines27,
+        Vines32, Vines33, Vines34, Vines35, Vines40, Vines41, Vines42,
+        Vines43, Vines48, Vines49, Vines50, Vines51, Vines56, Vines57,
+        Vines58, Vines59],
+    TrailGravel = SuspiciousGravel => [
+        TrailGravel1Up, TrailGravel1Down, TrailGravel1North,
+        TrailGravel1East, TrailGravel1South, TrailGravel1West,
+        TrailGravel2Up, TrailGravel2Down, TrailGravel2North,
+        TrailGravel2East, TrailGravel2South, TrailGravel2West,
+        TrailGravel3Up, TrailGravel3Down, TrailGravel3North,
+        TrailGravel3East, TrailGravel3South, TrailGravel3West
+    ],
+    RareTrailGravel = SuspiciousGravel => [
+        RareTrailGravel1Up, RareTrailGravel1Down, RareTrailGravel1North,
+        RareTrailGravel1East, RareTrailGravel1South, RareTrailGravel1West,
+        RareTrailGravel2Up, RareTrailGravel2Down, RareTrailGravel2North,
+        RareTrailGravel2East, RareTrailGravel2South, RareTrailGravel2West,
+        RareTrailGravel3Up, RareTrailGravel3Down, RareTrailGravel3North,
+        RareTrailGravel3East, RareTrailGravel3South, RareTrailGravel3West
+    ],
+    DesertPyramidSand = SuspiciousSand => [
+        DesertPyramidSand1Up, DesertPyramidSand1Down, DesertPyramidSand1North,
+        DesertPyramidSand1East, DesertPyramidSand1South, DesertPyramidSand1West,
+        DesertPyramidSand2Up, DesertPyramidSand2Down, DesertPyramidSand2North,
+        DesertPyramidSand2East, DesertPyramidSand2South, DesertPyramidSand2West,
+        DesertPyramidSand3Up, DesertPyramidSand3Down, DesertPyramidSand3North,
+        DesertPyramidSand3East, DesertPyramidSand3South, DesertPyramidSand3West
+    ],
+    IronLeftDoorNorth = IronDoor => [
+        OpenIronLeftDoorNorth, UpperIronLeftDoorNorth, UpperOpenIronLeftDoorNorth,
+        IronLeftDoorEast, OpenIronLeftDoorEast, UpperIronLeftDoorEast, UpperOpenIronLeftDoorEast,
+        IronLeftDoorSouth, OpenIronLeftDoorSouth, UpperIronLeftDoorSouth, UpperOpenIronLeftDoorSouth,
+        IronLeftDoorWest, OpenIronLeftDoorWest, UpperIronLeftDoorWest, UpperOpenIronLeftDoorWest
+    ],
+    JackOLanternNorth = JackOLantern => [JackOLanternEast, JackOLanternWest],
+    LeverFloorNorth = Lever => [
+        OnLeverFloorNorth, LeverFloorEast, OnLeverFloorEast,
+        LeverFloorSouth, OnLeverFloorSouth, LeverFloorWest, OnLeverFloorWest,
+        LeverWallNorth, OnLeverWallNorth, LeverWallEast, OnLeverWallEast,
+        LeverWallSouth, OnLeverWallSouth, LeverWallWest, OnLeverWallWest,
+        LeverCeilingNorth, OnLeverCeilingNorth, LeverCeilingEast, OnLeverCeilingEast,
+        LeverCeilingSouth, OnLeverCeilingSouth, LeverCeilingWest, OnLeverCeilingWest
+    ],
+    StoneButtonFloorNorth = StoneButton => [
+        DownStoneButtonFloorNorth, StoneButtonFloorEast, DownStoneButtonFloorEast,
+        StoneButtonFloorSouth, DownStoneButtonFloorSouth, StoneButtonFloorWest, DownStoneButtonFloorWest,
+        StoneButtonWallNorth, DownStoneButtonWallNorth, StoneButtonWallEast, DownStoneButtonWallEast,
+        StoneButtonWallSouth, DownStoneButtonWallSouth, StoneButtonWallWest, DownStoneButtonWallWest,
+        StoneButtonCeilingNorth, DownStoneButtonCeilingNorth, StoneButtonCeilingEast, DownStoneButtonCeilingEast,
+        StoneButtonCeilingSouth, DownStoneButtonCeilingSouth, StoneButtonCeilingWest, DownStoneButtonCeilingWest
+    ],
+    BrownMushroomBlock1 = BrownMushroomBlock => [
+        BrownMushroomBlock2, BrownMushroomBlock3, FreshBrownMushroomBlock, BrownMushroomBlock5,
+        BrownMushroomBlock6, BrownMushroomBlock7, BrownMushroomBlock8, BrownMushroomBlock9,
+        BrownMushroomBlock10, BrownMushroomBlock11, BrownMushroomBlock12, BrownMushroomBlock13,
+        BrownMushroomBlock14, BrownMushroomBlock15, BrownMushroomBlock16, BrownMushroomBlock17,
+        BrownMushroomBlock18, BrownMushroomBlock19, BrownMushroomBlock20, BrownMushroomBlock21,
+        BrownMushroomBlock22, BrownMushroomBlock23, BrownMushroomBlock24, BrownMushroomBlock25,
+        BrownMushroomBlock26, BrownMushroomBlock27, BrownMushroomBlock28, BrownMushroomBlock29,
+        BrownMushroomBlock30, BrownMushroomBlock31, BrownMushroomBlock32, BrownMushroomBlock33,
+        BrownMushroomBlock34, BrownMushroomBlock35, BrownMushroomBlock36, BrownMushroomBlock37,
+        BrownMushroomBlock38, BrownMushroomBlock39, BrownMushroomBlock40, BrownMushroomBlock41,
+        BrownMushroomBlock42, BrownMushroomBlock43, BrownMushroomBlock44, BrownMushroomBlock45,
+        BrownMushroomBlock46, BrownMushroomBlock47, BrownMushroomBlock48, BrownMushroomBlock49,
+        BrownMushroomBlock50, BrownMushroomBlock51, BrownMushroomBlock52, BrownMushroomBlock53,
+        BrownMushroomBlock54, BrownMushroomBlock55, BrownMushroomBlock56, BrownMushroomBlock57,
+        BrownMushroomBlock58, BrownMushroomBlock59, BrownMushroomBlock60, BrownMushroomBlock61,
+        BrownMushroomBlock62, BrownMushroomBlock63
+    ],
+    RedMushroomBlock1 = RedMushroomBlock => [
+        RedMushroomBlock2, RedMushroomBlock3, FreshRedMushroomBlock, RedMushroomBlock5,
+        RedMushroomBlock6, RedMushroomBlock7, RedMushroomBlock8, RedMushroomBlock9,
+        RedMushroomBlock10, RedMushroomBlock11, RedMushroomBlock12, RedMushroomBlock13,
+        RedMushroomBlock14, RedMushroomBlock15, RedMushroomBlock16, RedMushroomBlock17,
+        RedMushroomBlock18, RedMushroomBlock19, RedMushroomBlock20, RedMushroomBlock21,
+        RedMushroomBlock22, RedMushroomBlock23, RedMushroomBlock24, RedMushroomBlock25,
+        RedMushroomBlock26, RedMushroomBlock27, RedMushroomBlock28, RedMushroomBlock29,
+        RedMushroomBlock30, RedMushroomBlock31, RedMushroomBlock32, RedMushroomBlock33,
+        RedMushroomBlock34, RedMushroomBlock35, RedMushroomBlock36, RedMushroomBlock37,
+        RedMushroomBlock38, RedMushroomBlock39, RedMushroomBlock40, RedMushroomBlock41,
+        RedMushroomBlock42, RedMushroomBlock43, RedMushroomBlock44, RedMushroomBlock45,
+        RedMushroomBlock46, RedMushroomBlock47, RedMushroomBlock48, RedMushroomBlock49,
+        RedMushroomBlock50, RedMushroomBlock51, RedMushroomBlock52, RedMushroomBlock53,
+        RedMushroomBlock54, RedMushroomBlock55, RedMushroomBlock56, RedMushroomBlock57,
+        RedMushroomBlock58, RedMushroomBlock59, RedMushroomBlock60, RedMushroomBlock61,
+        RedMushroomBlock62, RedMushroomBlock63
+    ],
+    PaleMossFringe1 = PaleMossCarpet => [
+        PaleMossFringe2, PaleMossFringe3, PaleMossFringe4, PaleMossFringe5,
+        PaleMossFringe6, PaleMossFringe7, PaleMossFringe8, PaleMossFringe9,
+        PaleMossFringe10, PaleMossFringe11, PaleMossFringe12, PaleMossFringe13,
+        PaleMossFringe14
+    ],
+    RedstoneDot = RedstoneWire => [LitRedstoneDot],
+    UnstableTnt = Tnt => [],
+    Fire1 = Fire => [
+        Fire2, Fire3, Fire4, Fire5, Fire6, Fire7, Fire8, Fire9, Fire10, Fire11, Fire12, Fire13, Fire14, Fire15
+    ],
+    RepeaterNorth = Repeater => [RepeaterEast, RepeaterSouth, RepeaterWest],
+    PoweredRepeaterNorth = PoweredRepeater => [
+        PoweredRepeaterEast, PoweredRepeaterSouth, PoweredRepeaterWest
+    ];
 }
 
 impl Block {
+    pub const fn is_tnt(self) -> bool {
+        matches!(self, Self::Tnt | Self::UnstableTnt)
+    }
+
     pub const fn anchor_charges(self) -> Option<u8> {
         if self.launch_id() == 4384 {
             Some((self as u16 - Self::RespawnAnchor as u16) as u8)
@@ -3313,6 +3422,9 @@ impl Block {
 }
 
 mod automation;
+mod editor;
+mod fire;
+pub use editor::PropertyEdit;
 mod rime;
 pub use automation::Automation;
 mod village;
@@ -3540,7 +3652,13 @@ impl Block {
     /// These stacks require a grant. Ordinary Creative and pick block
     /// must never mint them from a world cell or a palette index.
     pub const fn is_operator_item(id: u16) -> bool {
-        matches!(id, 4389..=4391) || Self::is_logic_item(id)
+        matches!(id, 4389..=4391) || Self::requires_operator(id)
+    }
+
+    /// Separate from grant-only markers. Operating these devices requires a
+    /// Creative owner or a player in the host's trusted operator list.
+    pub const fn requires_operator(id: u16) -> bool {
+        matches!(id, 836 | 837) || Self::is_logic_item(id)
     }
 
     /// The caller also checks Creative mode before rendering markers.
@@ -3940,6 +4058,8 @@ impl Block {
 
     pub const fn placed(self) -> Self {
         match self {
+            Self::BrownMushroomBlock => Self::FreshBrownMushroomBlock,
+            Self::RedMushroomBlock => Self::FreshRedMushroomBlock,
             Self::Leaves => Self::PlacedLeaves,
             Self::AzaleaLeaves => Self::PlacedAzaleaLeaves,
             Self::FloweringAzaleaLeaves => Self::PlacedFloweringAzaleaLeaves,
@@ -4076,7 +4196,8 @@ impl Block {
             || self.icicle().is_some()
             || self.can_oxidize()
             || self.is_lit_redstone_ore()
-            || matches!(self, Self::SnowLayer | Self::Ice | Self::BuddingAmethyst)
+            || self.snow_layers().is_some()
+            || matches!(self, Self::Ice | Self::BuddingAmethyst)
             || matches!(self.cauldron_level(), Some(0..=2))
             || matches!(self.powder_level(), Some(1..=2))
     }
@@ -4090,7 +4211,7 @@ impl Block {
             || matches!(self.vine_age(), Some(0..=24))
             || matches!(
                 self.launch_id(),
-                6 | 39 | 40 | 60 | 81 | 83 | 104..=106 | 115
+                2 | 6 | 39 | 40 | 60 | 81 | 83 | 104..=106 | 110 | 115
             )
             || matches!(self.sweet_berry_age(), Some(0..=2))
             || matches!(self.cocoa_age(), Some(0..=1))
@@ -4112,7 +4233,7 @@ impl Block {
     }
 
     pub const fn is_fire(self) -> bool {
-        matches!(self, Self::Fire | Self::SoulFire)
+        matches!(self.launch_id(), 51 | 4233)
     }
     pub const fn is_hay_bale(self) -> bool {
         matches!(self, Self::HayBlock | Self::HayBlockX | Self::HayBlockZ)
@@ -4125,7 +4246,7 @@ impl Block {
                     self.tilt(),
                     Some(Tilt::Flat | Tilt::Unstable | Tilt::Partial)
                 ),
-                182..=189 | 191..=194 => self != Self::PaleMossFringe,
+                182..=189 | 191..=194 => self.moss_fringe_mask() == 0,
                 _ => false,
             };
         }
@@ -4145,11 +4266,16 @@ impl Block {
                     | 65
                     | 66
                     | 68
+                    | 69
                     | 72
                     | 75
                     | 76
+                    | 77
+                    | 93
+                    | 94
                     | 104
                     | 105
+                    | 106
                     | 158
                     | 178
                     | 179
@@ -4175,11 +4301,10 @@ impl Block {
             && !self.is_open_door()
             && !self.is_open_gate()
             && !self.is_open_trapdoor()
+            && !self.is_fire()
             && !matches!(
                 self,
                 Self::Air
-                    | Self::Fire
-                    | Self::SoulFire
                     | Self::GrassTuft
                     | Self::Fern
                     | Self::TallGrass
@@ -4189,24 +4314,19 @@ impl Block {
                     | Self::BrownMushroom
                     | Self::RedMushroom
                     | Self::RedstoneWire
+                    | Self::RedstoneDot
+                    | Self::LitRedstoneDot
                     | Self::NetherPortal
                     | Self::EndPortal
                     | Self::EndGateway
-                    | Self::Vines
                     | Self::SnowLayer
                     | Self::NetherWart
-                    | Self::Lever
-                    | Self::StoneButton
                     | Self::SugarCane
                     | Self::Sunreed
                     | Self::Cobweb
                     | Self::PowderSnow
                     | Self::StonePlate
-                    | Self::Repeater
-                    | Self::PoweredRepeater
                     | Self::LitWire
-                    | Self::OnLever
-                    | Self::DownButton
                     | Self::DownStonePlate
             )
     }
@@ -4256,7 +4376,7 @@ impl Block {
             Self::RespawnAnchor2 => 7,
             Self::RespawnAnchor3 => 11,
             Self::RespawnAnchor4 | Self::EndGateway => 15,
-            b if matches!(b.launch_id(), 4224 | 4225 | 4228) => 15,
+            b if matches!(b.launch_id(), 91 | 4224 | 4225 | 4228) => 15,
             Self::MagmaBlock => 3,
             b if b.launch_id() == 4278 => 7,
             b if b.launch_id() == 4281 && b.wet_aquatic() => 3 + 3 * b.pickle_count().unwrap(),
@@ -4273,15 +4393,14 @@ impl Block {
             b if matches!(b.launch_id(), 4174 | 4179..=4186) => 15,
             b if matches!(b.launch_id(), 4175 | 4176) => 10,
             b if b.launch_id() == 4177 => 14,
-            b if b.launch_id() == 240 => 7,
+            b if matches!(b.launch_id(), 116 | 240) => 7,
             Self::Waylamp | Self::HallCoffer => 12,
             b if b.is_lava() => 15,
-            Self::Fire
-            | Self::LavaCauldron
+            b if b.launch_id() == 51 => 15,
+            Self::LavaCauldron
             | Self::Shroomlight
             | Self::Glowstone
             | Self::SeaLantern
-            | Self::JackOLantern
             | Self::EndPortal => 15,
             Self::Torch
             | Self::WallTorchNorth
@@ -4295,13 +4414,12 @@ impl Block {
             | Self::CopperWallTorchWest => 14,
             b if b.is_lit_furnace() => 13,
             Self::NetherPortal => 11,
-            Self::PoweredRepeater => 9,
             _ if matches!(self.cake_candle(), Some((_, true))) => 3,
             _ if self.is_lit_redstone_ore() => 9,
             b if b.launch_id() == 76 => 7,
             Self::LitRedstoneLamp => 15,
-            Self::BrownMushroom | Self::EndPortalFrame | Self::DragonEgg => 1,
-            b if b.launch_id() == 117 => 1,
+            Self::BrownMushroom | Self::DragonEgg => 1,
+            b if matches!(b.launch_id(), 117 | 120) => 1,
             _ => 0,
         }
     }

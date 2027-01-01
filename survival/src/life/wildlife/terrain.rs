@@ -24,10 +24,15 @@ impl TerrainRead {
 
 impl Mob {
     pub(super) fn terrain_read(self) -> TerrainRead {
-        if matches!(
-            self.kind,
-            Creature::CopperGolem | Creature::Creaking | Creature::Enderman | Creature::Endermite
-        ) || self.patrolling
+        if self.kind.is_display()
+            || matches!(
+                self.kind,
+                Creature::CopperGolem
+                    | Creature::Creaking
+                    | Creature::Enderman
+                    | Creature::Endermite
+            )
+            || self.patrolling
         {
             TerrainRead::Loaded
         } else {
@@ -73,9 +78,10 @@ pub(super) fn breathe_water(w: &World, me: Mob, dry: &mut u16, e: &mut Entity) -
 
 pub(super) fn exposed(w: &mut World, feet: Point) -> bool {
     let [x, y, z] = cell(feet);
-    // A solid glass roof stops movement but transmits sunlight.
+    // The scan starts above the head. Each roof cell must pass sunlight
+    // all the way through, even if its own upper face is sunlit.
     crate::environment::upper_blocks(w, [x, y.saturating_add(2), z])
-        .all(|(_, block)| rustcraft_voxel::lighting::opacity(block) == 0 || block == Block::Ice)
+        .all(|(_, block)| rustcraft_voxel::lighting::passes_sky(block) || block == Block::Ice)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -204,7 +210,16 @@ impl Mob {
         if let Some(size) = self.cube_size() {
             return f32::from(size) * 0.325;
         }
-        if self.kind == Creature::Pig && self.young {
+        if self.kind.is_display() {
+            return if self.form.display_pose() == form::DisplayPose::Crouching {
+                self.kind.species().adult[2] - 0.35
+            } else {
+                self.kind.species().adult[2]
+            };
+        }
+        if self.young && self.infected {
+            0.67
+        } else if self.kind == Creature::Pig && self.young {
             0.40625
         } else if self.archer()
             || self.tusked()
@@ -242,6 +257,30 @@ impl Mob {
         }
     }
 
+    pub(super) fn touches_powder(self, w: &World) -> bool {
+        // Exclude touching faces. A head or a shoulder in snow counts even
+        // when the center of the feet is clear. Never generate a neighbor.
+        // Keep the extent until after flooring. At distant coordinates a
+        // single-precision sum can round a clear shoulder onto the next cell.
+        const INSET: f64 = 0.00001;
+        let [x, y, z] = self.at.map(f64::from);
+        let r = f64::from(self.radius()) - INSET;
+        let floor = |v: f64| v.floor() as i32;
+        let [x0, y0, z0] = [x - r, y + INSET, z - r].map(floor);
+        let [x1, y1, z1] = [x + r, y + f64::from(self.height()) - INSET, z + r].map(floor);
+        for x in x0..=x1 {
+            for z in z0..=z1 {
+                for y in y0..=y1 {
+                    let p = [x, y, z];
+                    if w.loaded_block(p).or_else(|| w.edited_block(p)) == Some(Block::PowderSnow) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
     pub(super) fn pressure_body(self) -> rustcraft_voxel::machines::PressureBody {
         rustcraft_voxel::machines::PressureBody::Creature {
             radius: self.radius(),
@@ -261,6 +300,10 @@ impl Mob {
         if let Some(size) = self.cube_size() {
             let side = f32::from(size) * 0.52;
             return (side * 0.5, side);
+        }
+        if self.kind.is_display() && self.form.display_pose() == form::DisplayPose::Crouching {
+            let [width, height, _] = self.kind.species().adult;
+            return (width / 2., height - 0.3);
         }
         if self.kind.fish() {
             return schools::dimensions(self.kind, self.form);
@@ -314,6 +357,21 @@ fn crosses(
 }
 
 impl Mob {
+    /// A flying newborn can emerge above or below a parent in a narrow pen.
+    /// The entire column swept by its body must be clear, including thin faces.
+    pub(super) fn clear_birth_path(self, w: &mut World, target: Point) -> bool {
+        if self.at[1] == target[1] {
+            return self.clear_slide(w, target, true);
+        }
+        let [x, y, z] = self.at;
+        if x != target[0] || z != target[2] || (target[1] - y).abs() > 4. {
+            return false;
+        }
+        let feet = [x, y.min(target[1]), z];
+        let top = y.max(target[1]) + self.height();
+        fits_to(w, self, feet, top, self.terrain_read())
+    }
+
     /// Check the whole width at every point of a short horizontal move.
     /// A newborn also needs a safe route to its landing spot.
     pub(super) fn clear_slide(self, w: &mut World, target: Point, avoid_hazards: bool) -> bool {
@@ -399,6 +457,9 @@ impl crate::life::Actor {
         let Some(mob) = self.collision_body() else {
             return;
         };
+        if mob.kind.is_display() {
+            return;
+        }
         let splitting = terminal
             && matches!(
                 self.body,
@@ -428,7 +489,7 @@ impl crate::life::Actor {
         let Some(mob) = self.collision_body() else {
             return;
         };
-        if mob.kind == Creature::Shulker {
+        if mob.kind == Creature::Shulker || mob.kind.is_display() {
             return;
         }
         let [x, y, z] = self.at;
@@ -456,6 +517,12 @@ impl crate::life::Actor {
 }
 
 impl ActorView {
+    /// Physical height of this particular resident. Name-tag poses use
+    /// the same changing dimensions as targeting and collision checks.
+    pub fn body_height(&self) -> Option<f32> {
+        self.collision_body().map(Mob::height)
+    }
+
     /// Bounds of visible flames, including young and variant bodies.
     pub fn flame_bounds(&self) -> Option<(f32, f32)> {
         if !self.on_fire() {
@@ -535,8 +602,6 @@ pub(super) fn spawn_point_for(w: &mut World, p: Cell, mut m: Mob) -> Option<Poin
     }
     let top = if on_mud || floor == Block::SoulSand {
         -0.125
-    } else if occupant == Block::SnowLayer {
-        0.0625
     } else {
         0.
     };
@@ -552,14 +617,10 @@ pub(super) fn spawn_point_for(w: &mut World, p: Cell, mut m: Mob) -> Option<Poin
             for level in y..=high[1] {
                 let b = w.get(x, level, z);
                 if b.is_fluid()
+                    || b.is_fire()
                     || matches!(
                         b,
-                        Block::Fire
-                            | Block::SoulFire
-                            | Block::NetherPortal
-                            | Block::EndPortal
-                            | Block::Cobweb
-                            | Block::Cactus
+                        Block::NetherPortal | Block::EndPortal | Block::Cobweb | Block::Cactus
                     )
                 {
                     return None;
@@ -632,9 +693,26 @@ pub(super) fn fits(w: &mut World, me: Mob, p: Point) -> bool {
 }
 
 pub(super) fn fits_read(w: &mut World, me: Mob, p: Point, read: TerrainRead) -> bool {
+    fits_to(w, me, p, p[1] + me.height(), read)
+}
+
+fn fits_to(w: &mut World, me: Mob, p: Point, top: f32, read: TerrainRead) -> bool {
+    clear_except(w, me, p, top, read, |_, _| false)
+}
+
+// A widening body can use the intersecting faces to find a clear center.
+// Missing terrain, hazards and the world ceiling always block the probe.
+pub(super) fn clear_except(
+    w: &mut World,
+    me: Mob,
+    p: Point,
+    top: f32,
+    read: TerrainRead,
+    mut accept: impl FnMut(Cell, &rustcraft_voxel::shape::Bounds) -> bool,
+) -> bool {
     let r = me.radius();
     let low = [p[0] - r, p[1], p[2] - r];
-    let high = [p[0] + r, p[1] + me.height(), p[2] + r];
+    let high = [p[0] + r, top, p[2] + r];
     if high[1] > w.max_y() as f32 {
         return false;
     }
@@ -657,7 +735,7 @@ pub(super) fn fits_read(w: &mut World, me: Mob, p: Point, read: TerrainRead) -> 
                     (0..3).all(|i| {
                         low[i] < base[i] as f32 + f32::from(part.max[i]) / 16.
                             && high[i] > base[i] as f32 + f32::from(part.min[i]) / 16.
-                    })
+                    }) && !accept(base, part)
                 }) {
                     return false;
                 }
@@ -678,14 +756,25 @@ pub(super) fn landing(w: &mut World, me: Mob, dest: Point, down: f32, up: f32) -
 pub(super) fn walking_landing(
     w: &mut World,
     me: Mob,
-    mut dest: Point,
+    dest: Point,
     down: f32,
     up: f32,
     submerged: bool,
 ) -> Option<Point> {
+    walking_landing_read(w, me, dest, down, up, submerged, me.terrain_read())
+}
+
+pub(super) fn walking_landing_read(
+    w: &mut World,
+    me: Mob,
+    mut dest: Point,
+    down: f32,
+    up: f32,
+    submerged: bool,
+    read: TerrainRead,
+) -> Option<Point> {
     let low = dest[1] - down;
     let high = dest[1] + up;
-    let read = me.terrain_read();
     let y = if let Some(y) = light_floor(w, me.kind, dest, low) {
         y
     } else {
@@ -704,7 +793,7 @@ pub(super) fn walking_landing(
     if matches!(floor.launch_id(), 81 | 85 | 107 | 113)
         || me.kind == Creature::Goat && (floor == Block::PowderSnow || feet == Block::PowderSnow)
         || feet.is_fluid() && !(submerged && feet.is_water())
-        || !fits(w, me, dest)
+        || !fits_read(w, me, dest, read)
     {
         return None;
     }
@@ -719,7 +808,7 @@ pub(super) fn on_lava(w: &World, p: Point) -> bool {
 }
 
 // Some creatures can walk on surfaces that have no collision for other bodies.
-fn light_floor(w: &mut World, kind: Creature, p: Point, low: f32) -> Option<f32> {
+pub(super) fn light_floor(w: &mut World, kind: Creature, p: Point, low: f32) -> Option<f32> {
     if kind == Creature::Strider {
         let surface = p[1].floor();
         return (surface >= low && on_lava(w, [p[0], surface, p[2]])).then_some(surface);
@@ -739,6 +828,24 @@ pub(super) fn floor_here(w: &mut World, me: Mob) -> Option<f32> {
         .or_else(|| floor_contact(w, me).map(|(top, _)| top))
 }
 
+pub(super) fn step_vibrates(w: &mut World, me: Mob, to: Point) -> bool {
+    if cell(me.at) == cell(to) {
+        return false;
+    }
+    // One side of a wide foot can walk along a slab while its center is
+    // above a lower carpet. Only the surface touching the foot counts.
+    let y = to[1];
+    surface_contact_read(
+        w,
+        to,
+        me.radius(),
+        y - 0.001,
+        y + 0.001,
+        TerrainRead::Loaded,
+    )
+    .is_some_and(|(_, b)| !b.dampens_vibrations())
+}
+
 pub(super) fn floor_contact(w: &mut World, me: Mob) -> Option<(f32, Block)> {
     surface_contact_read(
         w,
@@ -748,6 +855,27 @@ pub(super) fn floor_contact(w: &mut World, me: Mob) -> Option<(f32, Block)> {
         me.at[1] + 0.001,
         me.terrain_read(),
     )
+}
+
+#[test]
+fn a_step_uses_the_slab_at_the_edge_of_the_footprint() {
+    let mut w = World::new(7);
+    let cow = Mob::unowned(Creature::Cow, [4.875, 116.5, 3.95], false);
+    let to = [4.875, 116.5, 4.05];
+    for (center, edge, audible) in [
+        (Block::WhiteCarpet, Block::Slab, true),
+        (Block::SnowLayer2, Block::BlackWoolSlab, false),
+    ] {
+        for z in 3..=4 {
+            w.set(4, 115, z, Block::Stone);
+            w.set(4, 116, z, center);
+            w.set(5, 116, z, edge);
+        }
+        assert_eq!(landing(&mut w, cow, to, 1., 1.), Some(to));
+        assert_eq!(step_vibrates(&mut w, cow, to), audible);
+        assert!(!step_vibrates(&mut w, cow, cow.at));
+        assert!(!step_vibrates(&mut w, cow, above(to, 0.1)));
+    }
 }
 
 #[test]

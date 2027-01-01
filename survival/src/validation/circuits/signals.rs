@@ -398,17 +398,9 @@ fn every_passive_material_relays_the_same_signal_from_each_side() {
                 // Its own output is distinct from passive conduction.
                 // The lever is two cells from the sensor. Its first click arrives
                 // at tick two and the return click falls inside the active period.
-                let receiving = match block.with_waterlogged(false) {
-                    SculkSensor => Some((SculkSensorActive, 12)),
-                    CalibratedSculkSensor => Some((CalibratedSculkSensorActive, 14)),
-                    CalibratedSculkSensorEast => Some((CalibratedSculkSensorEastActive, 14)),
-                    CalibratedSculkSensorSouth => Some((CalibratedSculkSensorSouthActive, 14)),
-                    CalibratedSculkSensorWest => Some((CalibratedSculkSensorWestActive, 14)),
-                    _ => None,
-                };
-                let active = if let Some((sensor, strength)) = receiving {
+                let active = if let Some((sensor, strength)) = sensor_two_blocks_away(block) {
                     if tick >= 2 {
-                        expected_block = sensor.with_waterlogged(block.is_waterlogged());
+                        expected_block = sensor;
                         assert_eq!(m.sculk_frequency(middle), 10);
                     }
                     Some(if tick >= 2 && block.sculk_input() != Some(d) {

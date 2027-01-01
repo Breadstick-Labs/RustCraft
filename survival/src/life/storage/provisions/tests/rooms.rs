@@ -187,7 +187,7 @@ fn retiring_the_last_generic_stack_keeps_one_rolled_material() {
         (Mine, 1128, [1, 2, 3], 331, 6, 0),
         (Mine, 5341, [1, 2, 3], 266, 3, 0),
         (Mine, 9565, [1, 2, 3], 265, 5, 0),
-        (Mine, 10818, [1, 2, 3], 351, 8, 4),
+        (Mine, 10818, [1, 2, 3], 775, 8, 0),
         (Mine, 34780, [1, 2, 3], 264, 2, 0),
         (Dungeon, 52482, [1, 2, 3], 289, 1, 0),
     ] {
@@ -197,6 +197,23 @@ fn retiring_the_last_generic_stack_keeps_one_rolled_material() {
         life.prepare_chest(seed, Generator::Fields, p, Some(source));
         let mut slots = [None; 27];
         slots[0] = Some(expected);
+        // Keep the fallback material first. A record roll and the rare
+        // enchanted book draw can both pay into later slots.
+        let record = matches!(seed, 9565 | 10818 | 34780);
+        if record {
+            slots[1] = Some(Stack::one(2271));
+        }
+        let book = match seed {
+            1128 => Some(1165),  // Smite V
+            5341 => Some(1049),  // Blast Protection I
+            10818 => Some(1051), // Blast Protection III
+            34780 => Some(1052), // Blast Protection IV
+            52482 => Some(1195), // Looting III
+            _ => None,
+        };
+        if let Some(data) = book {
+            slots[1 + usize::from(record)] = Some(Stack::checked(403, data, 1).unwrap());
+        }
         assert_eq!(life.chest(p), Some(&slots), "{source:?} {seed}");
         life.environment.chests.insert(p, [None; 27]);
         life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
@@ -213,11 +230,13 @@ fn an_apple_or_a_surviving_prize_prevents_extra_materials() {
     life.prepare_chest(3211, Generator::Fields, p, Some(ChestSource::Mine));
     let mut slots = [None; 27];
     slots[0] = Some(Stack::one(322));
+    slots[1] = Some(Stack::one(2271));
     assert_eq!(life.chest(p), Some(&slots));
     for (source, seed) in [(ChestSource::Mine, 1128), (ChestSource::Dungeon, 52482)] {
         let mut empty = [None; 27];
         add(seed, p, source, &mut empty);
         assert_eq!(empty, [None; 27]);
+        let mut slots = [None; 27];
         slots[17] = Some(Stack::one(331));
         slots[0] = Some(Stack::one(297));
         add(seed, p, source, &mut slots);

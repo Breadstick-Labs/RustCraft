@@ -4,12 +4,13 @@ use crate::{
 };
 use rustcraft_voxel::{
     Block, World,
-    lighting::opacity,
     signs::{Board, side},
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+mod seats;
+pub use seats::{Cushion, ItemFrame};
 mod shelves;
 pub use shelves::{Shelf, ShelfView};
 mod signs;
@@ -29,6 +30,10 @@ pub struct Furnishings {
     pub shelves: BTreeMap<Cell, Shelf>,
     #[serde(with = "crate::environment::entries")]
     pub paintings: BTreeMap<Cell, Picture>,
+    #[serde(default, with = "crate::environment::entries")]
+    pub cushions: BTreeMap<Cell, Cushion>,
+    #[serde(default, with = "crate::environment::entries")]
+    pub frames: BTreeMap<Cell, ItemFrame>,
     #[serde(with = "crate::environment::entries")]
     pub records: BTreeMap<Cell, Record>,
     /// Supporting block for each player-placed sign.
@@ -50,13 +55,29 @@ pub struct Record {
 impl Record {
     pub const TEARS: u16 = 2268;
     pub const LAVA_CHICKEN: u16 = 2269;
-    pub const DISCS: std::ops::RangeInclusive<u16> = 2256..=Self::LAVA_CHICKEN;
+    pub const FIVE: u16 = 2270;
+    pub const BOUNCE: u16 = 2271;
+    pub const CREATOR: u16 = 2272;
+    pub const MUSIC_BOX: u16 = 2273;
+    pub const FLURRY: u16 = 2274;
+    pub const OTHERSIDE: u16 = 2275;
+    pub const PIGSTEP: u16 = 2276;
+    pub const PRECIPICE: u16 = 2277;
+    pub const RELIC: u16 = 2278;
+    pub const DISCS: std::ops::RangeInclusive<u16> = 2256..=Self::RELIC;
     pub(crate) const CREEPER_DISCS: std::ops::RangeInclusive<u16> = 2256..=2267;
 
     pub(crate) fn signal(self) -> u8 {
         match self.disc {
             Self::TEARS => 10,
             Self::LAVA_CHICKEN => 9,
+            Self::FIVE => 15,
+            Self::BOUNCE => 8,
+            Self::CREATOR => 12,
+            Self::MUSIC_BOX => 11,
+            Self::FLURRY => 7,
+            Self::OTHERSIDE | Self::RELIC => 14,
+            Self::PIGSTEP | Self::PRECIPICE => 13,
             id => id.saturating_sub(2255).min(15) as u8,
         }
     }
@@ -75,6 +96,12 @@ pub struct FishingLine {
     pub nibble: u64,
 }
 impl FishingLine {
+    /// An attached line has no bite deadline. Water casts always schedule
+    /// their first bite after the cast, even when cast on tick zero.
+    pub fn hooked(self) -> bool {
+        self.nibble == 0
+    }
+
     // Aquatic plants keep their source water. A waterlogged collision
     // box, such as a slab, cannot support a free bobber.
     pub(crate) fn can_float(block: Block) -> bool {
@@ -110,9 +137,12 @@ impl FishingLine {
         20 + crate::environment::mix(self.nibble ^ self.cast.rotate_left(9)) % 21
     }
     pub fn biting(self, t: u64) -> bool {
-        t >= self.nibble && t - self.nibble < self.reel_window()
+        !self.hooked() && t >= self.nibble && t - self.nibble < self.reel_window()
     }
     pub fn position(self, t: u64) -> Point {
+        if self.hooked() {
+            return self.float;
+        }
         let bob = if self.biting(t) {
             -0.24
         } else {
@@ -154,7 +184,7 @@ fn schedule(w: &mut World, float: Point, t: u64, owner: u64, weather: Weather, l
     let rain = weather.precipitation_from(w, [x, first, z]) == Some(Precipitation::Rain);
     // Glass keeps rain off but passes daylight. A covering that attenuates
     // sky light slows fishing even if local weather is clear.
-    let shade = crate::environment::upper_blocks(w, [x, first, z]).any(|(_, b)| opacity(b) > 0);
+    let shade = !crate::environment::receives_direct_sky(w, [x, first, z], false);
     let rate = 4 + u64::from(rain) - 2 * u64::from(shade);
     // The last idle tick starts the approach. Open water is first
     // checked on the following tick, before advancing that approach.
@@ -303,7 +333,7 @@ impl Furnishings {
     }
 
     /// The original wall sign stored only a support, so recover its
-    /// orientation before drawing or waterlogging it. New poses stand alone.
+    /// orientation for interaction, drawing and waterlogging. New poses stand alone.
     pub fn board(&self, p: Cell, block: Block) -> Option<Board> {
         let mut board = block.sign()?;
         if block == Block::WallSign
@@ -345,6 +375,23 @@ impl Furnishings {
         let own_line = owner.and_then(|id| self.lines.get_key_value(&id));
         let peers = self.lines.iter().filter(|(id, _)| Some(**id) != owner);
         let signs = self.signs.view(feet, editing);
+        // The peer gesture carries the seated pose. Keep the rider's
+        // persistent owner number only on the authoritative cushion.
+        let mut cushions = nearby(&self.cushions, feet, None);
+        for seat in cushions.values_mut() {
+            seat.rider = None;
+        }
+        // Only the guarded host action moves an item out of a frame or
+        // shelf. Observers need its model, never access to stored data.
+        let mut frames = nearby(&self.frames, feet, None);
+        let mut shelves = shelves::visible(&self.shelves, feet);
+        for stack in frames.values_mut().filter_map(|f| f.item.as_mut()).chain(
+            shelves
+                .values_mut()
+                .flat_map(|s| s.slots.iter_mut().flatten()),
+        ) {
+            *stack = stack.public_cargo();
+        }
         let attachments = signs
             .keys()
             .filter_map(|p| self.attachments.get(p).map(|h| (*p, *h)))
@@ -353,8 +400,10 @@ impl Furnishings {
             signs,
             banners: nearby(&self.banners, feet, None),
             pots: nearby(&self.pots, feet, None),
-            shelves: shelves::visible(&self.shelves, feet),
+            shelves,
             paintings: nearby(&self.paintings, feet, None),
+            cushions,
+            frames,
             attachments,
             records: nearby(&self.records, feet, None),
             lines: own_line
@@ -375,11 +424,14 @@ impl Furnishings {
         t: u64,
         weather: Weather,
     ) -> bool {
-        self.cast_rod(
+        let Some(float) = FishingLine::landing(w, eye, aim) else {
+            return false;
+        };
+        self.float_rod(
             w,
             owner,
             (eye, eye),
-            aim,
+            float,
             RodCast {
                 time: t,
                 ..Default::default()
@@ -388,16 +440,15 @@ impl Furnishings {
         )
         .is_some()
     }
-    pub(crate) fn cast_rod(
+    pub(crate) fn float_rod(
         &mut self,
         w: &mut World,
         owner: u64,
         (feet, eye): (Point, Point),
-        aim: Point,
+        float: Point,
         rod: RodCast,
         weather: Weather,
     ) -> Option<u64> {
-        let float = FishingLine::landing(w, eye, aim)?;
         if !FishingLine::reachable(feet, float) {
             return None;
         }
@@ -425,7 +476,13 @@ impl Furnishings {
         approaches: &mut BTreeMap<u64, u64>,
     ) {
         self.lines.retain(|owner, line| {
-            if t.saturating_sub(line.cast) > 3000 || !line.in_water(w) {
+            if t.saturating_sub(line.cast) > 3000 {
+                return false;
+            }
+            if line.hooked() {
+                return true;
+            }
+            if !line.in_water(w) {
                 return false;
             }
             let Some(surface) = FishingLine::surface(w, line.float) else {
@@ -458,10 +515,7 @@ impl Furnishings {
         let Some(board) = w.get(pos[0], pos[1], pos[2]).sign() else {
             return false;
         };
-        if self.signs.waxed(&pos)
-            || row >= 4
-            || back && board.mount == rustcraft_voxel::signs::Mount::Wall
-        {
+        if self.signs.waxed(&pos) || row >= 4 {
             return false;
         }
         let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
@@ -479,7 +533,7 @@ impl Furnishings {
             .unsigned_abs()
             .saturating_add(normal[1].unsigned_abs())
             != 1
-            || self.paintings.contains_key(&p)
+            || self.occupied(p)
         {
             return false;
         }
@@ -499,6 +553,29 @@ impl Furnishings {
 mod tests {
     use super::*;
     use rustcraft_voxel::Block;
+
+    #[test]
+    fn fishing_wait_depends_on_direct_sky_above_the_float() {
+        let mut w = World::with_generator(79, rustcraft_voxel::Generator::Void);
+        w.set(0, 115, 0, Block::Water);
+        let cast = 100;
+        let wait = |w: &mut World| {
+            schedule(w, [0.5, 115.99, 0.5], cast, 0, Weather::Clear, 0).nibble - cast
+        };
+        let open = wait(&mut w);
+        for (roof, expected) in [
+            (Block::Glass, open),
+            (Block::PistonHeadNorth, open),
+            (Block::PistonHeadDown, open * 2),
+            (Block::BrickSlab, open * 2),
+        ] {
+            w.set(0, 117, 0, roof);
+            assert_eq!(wait(&mut w), expected, "{roof:?}");
+        }
+        w.set(0, 117, 0, Block::Air);
+        w.set(0, 116, 0, Block::BrickSlab);
+        assert_eq!(wait(&mut w), open);
+    }
 
     #[test]
     fn fishing_wait_includes_the_approach_and_all_reel_windows_are_reachable() {

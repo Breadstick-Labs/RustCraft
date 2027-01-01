@@ -26,9 +26,14 @@ pub enum ComponentKind {
     Elixir,
     EnchantedBook,
     Map,
+    ExplorerMap,
     Book,
+    Knowledge,
+    FireworkStar,
+    FireworkRocket,
     NameTag,
     Shulker,
+    Bundle,
     Hive,
     Pond,
     FishBucket,
@@ -42,6 +47,7 @@ pub enum ComponentKind {
     Harness,
     Light,
     Statue,
+    DebugStick,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -60,6 +66,7 @@ pub struct PayloadId(u64);
 
 impl PayloadId {
     pub(crate) const MAX_SERIAL: u64 = (1 << 51) - 1;
+    pub(crate) const MAX_BUNDLE_SERIAL: u64 = Self::MAX_SERIAL >> 6;
     // Portable hives reserve five more bits for honey and residents.
     pub(crate) const MAX_HIVE_SERIAL: u64 = Self::MAX_SERIAL >> 5;
 
@@ -104,8 +111,10 @@ pub struct Equipped {
     pub spells: Enchantments,
     pub prior_work: u8,
     pub trim: Option<Trim>,
+    pub shield_banner: Option<Stack>,
     pub loaded_arrow: Option<Stack>,
     pub wolf_tint: Option<[u8; 3]>,
+    pub leather_tint: Option<[u8; 3]>,
 }
 
 /// Some families carry several independent values. A blank map, an unbound
@@ -134,9 +143,17 @@ pub enum Components {
         sheet: u16,
         dimension: Option<Dimension>,
     },
+    ExplorerMap(Option<[i32; 2]>),
     Book(Option<PayloadId>),
+    Knowledge([Option<crate::RecipeKey>; 2]),
+    FireworkStar(crate::fireworks::Burst),
+    FireworkRocket(crate::fireworks::Rocket),
     NameTag(Option<PayloadId>),
     Shulker(Option<PayloadId>),
+    Bundle {
+        ticket: Option<PayloadId>,
+        used: u8,
+    },
     Hive {
         honey: u8,
         residents: u8,
@@ -155,6 +172,7 @@ pub enum Components {
     SulfurCube {
         health: u16,
         swallowed: Option<Stack>,
+        ticket: Option<PayloadId>,
     },
     Banner {
         ominous: bool,
@@ -170,6 +188,7 @@ pub enum Components {
     Statue {
         pose: u8,
     },
+    DebugStick(u64),
 }
 
 /// Serial numbers are unique within an issuer. A book, a renamed tag and
@@ -180,6 +199,7 @@ pub enum Payload {
     Library(PayloadId),
     Apiary(PayloadId),
     Shulker(PayloadId),
+    Bundle(PayloadId),
 }
 
 impl Components {
@@ -190,6 +210,9 @@ impl Components {
             | Self::Pond {
                 ticket: Some(id), ..
             }
+            | Self::SulfurCube {
+                ticket: Some(id), ..
+            }
             | Self::Fish {
                 ticket: Some(id), ..
             } => Some(Payload::Library(id)),
@@ -197,12 +220,68 @@ impl Components {
                 ticket: Some(id), ..
             } => Some(Payload::Apiary(id)),
             Self::Shulker(Some(id)) => Some(Payload::Shulker(id)),
+            Self::Bundle {
+                ticket: Some(id), ..
+            } => Some(Payload::Bundle(id)),
             _ => None,
         }
     }
 }
 
 impl Stack {
+    pub const fn is_bundle(self) -> bool {
+        matches!(self.id, 780..=796)
+    }
+
+    pub fn bundle_weight(self) -> Option<u8> {
+        if !self.is_bundle() {
+            return None;
+        }
+        let Components::Bundle { used, .. } = self.components()? else {
+            return None;
+        };
+        Some(used)
+    }
+
+    // A zero word is an empty bundle. Filled bundles pack 1..=64 units
+    // into six low bits and retain an exact 53-bit representation.
+    pub(crate) fn packed_bundle(id: u16, ticket: PayloadId, used: u8) -> Self {
+        debug_assert!((1..=64).contains(&used) && ticket.serial() <= PayloadId::MAX_BUNDLE_SERIAL);
+        Self {
+            id,
+            meta: ticket.raw() << 6 | u64::from(used - 1),
+            count: 1,
+        }
+    }
+
+    /// A copy for nearby players. Preserve the visible item and quantity, but
+    /// never publish a storage ticket, atlas sheet or destination. The owner
+    /// keeps the original stack for transfers, recovery and pickup.
+    pub fn public_cargo(self) -> Self {
+        if self.meta == 0 {
+            return self;
+        }
+        if self.is_named_pond() {
+            return self.pond_display();
+        }
+        if self.shield_bits() != 0 {
+            return Self {
+                meta: self.shield_bits(),
+                ..self
+            };
+        }
+        if matches!(self.id, 358 | 692 | 820..=835 | 837) || self.has_payload() {
+            return Self { meta: 0, ..self };
+        }
+        self
+    }
+
+    /// Validate a public appearance, including legacy bottles that can still
+    /// be carried or picked up but have no drinkable formula.
+    pub fn valid_public_cargo(self) -> bool {
+        self.opaque_legacy_bottle() || self.valid() && self.public_cargo() == self
+    }
+
     pub fn payload(self) -> Option<Payload> {
         if self.meta == 0 {
             return None;
@@ -215,6 +294,7 @@ impl Stack {
     /// second catalog entry. The original data stays on the stack.
     pub fn variant_key(self) -> Option<VariantKey> {
         let meta = match item(self.id)?.components {
+            ComponentKind::DebugStick => 0,
             ComponentKind::Banner if self.is_ominous_banner() => 1,
             ComponentKind::FishBucket if self.meta != 0 => {
                 let Components::Fish {
@@ -281,11 +361,21 @@ impl Stack {
     }
 
     fn equipped(self, def: &ItemDef) -> Option<Equipped> {
+        if self.dyed_leather() {
+            let mut value = self.without_leather_tint()?.equipped(def)?;
+            value.leather_tint = Some(self.leather_color());
+            return Some(value);
+        }
         let trim = self.trim();
         if self.damage() >= def.wear || self.trim_bits() != 0 && trim.is_none() {
             return None;
         }
         let spells = self.spells();
+        let shield_banner = if self.shield_bits() != 0 {
+            Some(self.shield_banner()?)
+        } else {
+            None
+        };
         let valid = match self.id {
             532 => self.valid_crossbow(),
             703 => (self.meta ^ self.work_tag()) >> 13 <= 0x100_0000,
@@ -296,8 +386,10 @@ impl Stack {
             spells,
             prior_work: self.previous_work(),
             trim,
+            shield_banner,
             loaded_arrow: self.loaded_arrow(),
             wolf_tint: self.wolf_color(),
+            leather_tint: None,
         })
     }
 }
@@ -341,6 +433,8 @@ impl Stack {
                 spells: Enchantments::from_book(data ^ self.work_tag())?,
                 prior_work: self.previous_work(),
             },
+            Kind::ExplorerMap if data == 0 => Value::ExplorerMap(None),
+            Kind::ExplorerMap => Value::ExplorerMap(Some(self.explorer_target()?)),
             Kind::Map if data <= u64::from(u16::MAX) || self.map_dimension().is_some() => {
                 Value::Map {
                     sheet: data as u16,
@@ -348,8 +442,19 @@ impl Stack {
                 }
             }
             Kind::Book => Value::Book(self.ticket()?),
+            Kind::FireworkStar => Value::FireworkStar(crate::fireworks::Burst::read(data)?),
+            Kind::FireworkRocket => Value::FireworkRocket(crate::fireworks::Rocket::read(data)?),
+            Kind::Knowledge => Value::Knowledge(self.lessons()?),
             Kind::NameTag => Value::NameTag(self.ticket()?),
             Kind::Shulker => Value::Shulker(self.ticket()?),
+            Kind::Bundle if data == 0 => Value::Bundle {
+                ticket: None,
+                used: 0,
+            },
+            Kind::Bundle if data < 1 << 53 => Value::Bundle {
+                ticket: Some(PayloadId::read(data >> 6)?),
+                used: (data & 63) as u8 + 1,
+            },
             Kind::Hive => {
                 let residents = self.hive_bees()?;
                 let honey = Block::from_item(self.id, data)?.honey()?;
@@ -373,7 +478,11 @@ impl Stack {
             },
             Kind::SulfurBucket => {
                 let (health, swallowed) = self.sulfur_cube()?;
-                Value::SulfurCube { health, swallowed }
+                Value::SulfurCube {
+                    health,
+                    swallowed,
+                    ticket: self.pond_ticket().and_then(PayloadId::read),
+                }
             }
             Kind::Banner if self.valid_layers() => Value::Banner {
                 ominous: self.is_ominous_banner(),
@@ -394,6 +503,7 @@ impl Stack {
             Kind::Horn if data < 8 => Value::Horn(data as u8),
             Kind::Harness if data < 16 => Value::Harness(data as u8),
             Kind::Light if data <= 16 => Value::Light((data as u8).checked_sub(1)),
+            Kind::DebugStick if super::debug_stick::valid(data) => Value::DebugStick(data),
             Kind::Statue => Value::Statue {
                 pose: Block::from_item(self.id, data)?.copper_statue()?.pose,
             },

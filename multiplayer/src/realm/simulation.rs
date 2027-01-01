@@ -103,11 +103,24 @@ impl<S> Simulation<S> {
     // The local terrain streamer owns eviction for its visible layer.
     pub(super) fn advance_with_stream(&mut self, streamed: Option<Dimension>) -> Tick {
         let mut tick = Tick::default();
+        let unassigned = self
+            .explorers
+            .get(&session::OWNER)
+            .is_some_and(|a| a.owner == 0);
         self.drive(
             streamed.map(|dim| (dim, &mut tick.effects)),
             |change| tick.changes.push(change),
             |action| tick.actions.push(action),
         );
+        // The first tame updated the active layer in bond_to. Drafts
+        // and vault claims can be in any other dimension.
+        if unassigned
+            && let Some(actor) = self.explorers.get(&session::OWNER).filter(|a| a.owner != 0)
+        {
+            for layer in self.layers.values_mut() {
+                layer.life.restore_local_records(actor.owner);
+            }
+        }
         tick.tick = self.tick;
         if streamed.is_some()
             && let Some(owner) = self.online.get(&session::OWNER)
@@ -178,6 +191,8 @@ impl<S> Simulation<S> {
                     strides = Default::default();
                     if self.explorers[&id].holding_meal() {
                         p.input.command = Some(Command::EndMeal);
+                    } else if self.explorers[&id].using_spyglass(p.player.slot) {
+                        p.input.command = Some(Command::CancelWeapon);
                     }
                 }
                 let actor = self.explorers.get_mut(&id).expect("connected explorer");
@@ -215,6 +230,7 @@ impl<S> Simulation<S> {
                     Some(
                         rustcraft_survival::life::Ride::Craft(_)
                             | rustcraft_survival::life::Ride::Pig(_)
+                            | rustcraft_survival::life::Ride::Cushion(_)
                     )
                 ) && p.input.descend
                     && p.input.command.is_none()
@@ -250,7 +266,7 @@ impl<S> Simulation<S> {
             layer
                 .life
                 .begin_sleep_tick(ids.iter().map(|id| &self.explorers[id]));
-            let mut positions = layer.life.tick_players(
+            let mut bodies = layer.life.tick_players(
                 &mut layer.world,
                 ids.iter()
                     .map(|id| (&self.explorers[id], &self.online[id].player)),
@@ -269,23 +285,25 @@ impl<S> Simulation<S> {
                     .life
                     .tick_avatar_for_action(&mut layer.world, actor, &mut p.player, moving);
                 let view = actor.action_view(p.player, inbox.pending.use_sneak);
+                let targeting = actor.targeting_for_use(
+                    p.player.slot,
+                    matches!(p.input.command, Some(Command::RepeatUse)),
+                );
                 let target = rustcraft_survival::placement::target(
                     &mut layer.world,
                     &actor.aiming_player(&view),
-                    actor.targeting_stack(p.player.slot),
+                    targeting,
                 );
                 let hit = target.map(|t| t.hit);
                 let edit = p.input.edit.take();
                 let mine = matches!((edit,hit),(Some(Edit::Mine(req)),Some((cell,_))) if req==cell);
                 let place =
                     matches!((edit,target),(Some(Edit::Place(req)),Some(t)) if req==t.destination);
-                let can_place = target.is_some_and(|t| {
-                    positions.iter().all(|feet| {
-                        let mut other = p.player;
-                        other.feet = *feet;
-                        t.clear_of(&other)
-                    })
-                });
+                // Peers still awaiting their turn already include this tick's
+                // piston pushes. Keep each one's own standing or low height.
+                bodies[index] = p.player.body();
+                let can_place =
+                    target.is_some_and(|t| bodies.iter().all(|&body| t.clear_of_body(body)));
                 let aim = Aim {
                     feet: p.player.feet,
                     direction: p.player.forward().to_array(),
@@ -302,8 +320,7 @@ impl<S> Simulation<S> {
                 let stale = matches!(edit, Some(Edit::Place(_)))
                     && !place
                     && (matches!(actor.mount, Some(rustcraft_survival::life::Ride::Craft(_)))
-                        || actor
-                            .targeting_stack(p.player.slot)
+                        || targeting
                             .and_then(rustcraft_survival::placement::block)
                             .is_some());
                 if stale
@@ -427,7 +444,7 @@ impl<S> Simulation<S> {
                     // Earlier bursts hit the old body. Later actions must
                     // test the destination, including a same-tick respawn.
                     impulses.retain(|(target, _)| *target != id);
-                    positions[index] = p.player.feet;
+                    bodies[index] = p.player.body();
                 }
                 if actor.vitals.health > 0
                     && let Some(travel) = outcome
@@ -463,10 +480,10 @@ impl<S> Simulation<S> {
                             continue;
                         }
                         let peer = self.explorers.get_mut(&other).unwrap();
-                        let body = &mut self.online.get_mut(&other).unwrap().player;
-                        if thrust.hit_peer(&mut layer.life, &mut layer.world, peer, body) {
+                        let victim = &mut self.online.get_mut(&other).unwrap().player;
+                        if thrust.hit_peer(&mut layer.life, &mut layer.world, peer, victim) {
                             contacts += 1;
-                            positions[peer_index] = body.feet;
+                            bodies[peer_index] = victim.body();
                         }
                     }
                     thrust.finish(
@@ -480,14 +497,14 @@ impl<S> Simulation<S> {
                     for impulse in outcome.impulses {
                         impulses.push((id, impulse));
                     }
-                    for (&other, &feet) in ids.iter().zip(&positions) {
+                    for (&other, body) in ids.iter().zip(&bodies) {
                         let peer = self.explorers.get_mut(&other).unwrap();
                         if other != id && peer.journey.dimension == dim {
                             let seated = matches!(peer.mount, Some(Ride::Craft(_)));
                             for impulse in layer.life.action_damage(
                                 &mut layer.world,
                                 peer,
-                                feet,
+                                body.feet,
                                 before_blasts,
                             ) {
                                 impulses.push((other, impulse));

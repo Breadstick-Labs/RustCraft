@@ -314,6 +314,13 @@ impl Template {
         self.visit_named_for(Materials::Extended, variant, turn, |p, b, _| f(p, b));
     }
 
+    /// Studio can show newer surface properties without revising old worlds.
+    pub fn preview(self, variant: u64, turn: u64, mut f: impl FnMut([i32; 3], Block)) {
+        self.visit_named_for(Materials::Extended, variant, turn, |p, b, key| {
+            f(p, mapping::attachment(key, turn).unwrap_or(b));
+        });
+    }
+
     // Processors must distinguish source materials even when two of them
     // map to the same simulation block (for example candles and torches).
     pub(crate) fn visit_named_for(
@@ -336,6 +343,107 @@ mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
     use std::io::Write;
+
+    #[test]
+    fn isolated_wire_preview_preserves_the_generated_palette() {
+        let key = "rustcraft:redstone_wire[east=none,north=none,power=9,south=none,west=none]";
+        for turn in 0..4 {
+            assert_eq!(mapping::attachment(key, turn), Some(Block::LitRedstoneDot));
+            assert_eq!(
+                mapping::attachment(&key.replace("power=9", "power=0"), turn),
+                Some(Block::RedstoneDot)
+            );
+            assert_eq!(
+                mapping::attachment(&key.replace("east=none", "east=side"), turn),
+                Some(Block::LitWire)
+            );
+            assert_eq!(
+                resolve(Materials::Extended, key, "", turn),
+                Some(Block::LitWire)
+            );
+        }
+    }
+
+    #[test]
+    fn pale_carpet_preview_rotates_upper_edges_without_changing_generated_cells() {
+        let key =
+            "rustcraft:pale_moss_carpet[bottom=false,east=low,north=low,south=none,west=none]";
+        for (turn, mask) in [6, 10, 9, 5].into_iter().enumerate() {
+            let turn = turn as u64;
+            assert_eq!(mapping::attachment(key, turn), Block::moss_fringe(mask));
+            assert_eq!(
+                resolve(Materials::Extended, key, "", turn),
+                Some(Block::PaleMossCarpet)
+            );
+        }
+    }
+
+    #[test]
+    fn preview_preserves_control_mounts_without_rewriting_saved_structures() {
+        for (name, legacy) in [
+            ("lever", Block::OnLever),
+            ("stone_button", Block::DownButton),
+        ] {
+            for (turn, wall) in [[0, 0, 1], [-1, 0, 0], [0, 0, -1], [1, 0, 0]]
+                .into_iter()
+                .enumerate()
+            {
+                for (face, support) in [
+                    ("floor", [0, -1, 0]),
+                    ("wall", wall),
+                    ("ceiling", [0, 1, 0]),
+                ] {
+                    let key = format!("rustcraft:{name}[face={face},facing=north,powered=true]");
+                    let block = mapping::attachment(&key, turn as u64).unwrap();
+                    assert_eq!(block.control_turn(), Some(turn));
+                    assert_eq!(block.support(), Some(support));
+                    assert!(block.control_powered());
+                    for materials in [Materials::Historical, Materials::Extended] {
+                        assert_eq!(resolve(materials, &key, "", turn as u64), Some(legacy));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn preview_reads_left_iron_hinges_without_rewriting_saved_structures() {
+        let key = "rustcraft:iron_door[facing=north,half=upper,hinge=left,open=true,powered=true]";
+        for turn in 0..4 {
+            let preview = mapping::attachment(key, turn).unwrap();
+            assert!(preview.left_hinge() && preview.is_upper_door() && preview.is_open_door());
+            for materials in [Materials::Historical, Materials::Extended] {
+                assert_eq!(
+                    resolve(materials, key, "", turn),
+                    Some(preview.with_hinge(false))
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn preview_turns_vine_strips_and_preserves_snow_depth_without_revising_saved_layouts() {
+        let key = "rustcraft:vine[east=true,north=true,south=false,up=true,west=false]";
+        for (turn, sides) in [16 | 2, 2 | 32, 32 | 1, 1 | 16].into_iter().enumerate() {
+            let turn = turn as u64;
+            assert_eq!(mapping::attachment(key, turn), Block::vine(8 | sides));
+            for n in 1..=8 {
+                let snow = format!("rustcraft:snow[layers={n}]");
+                assert_eq!(mapping::attachment(&snow, turn), Block::snow_layer(n));
+                for materials in [Materials::Historical, Materials::Extended] {
+                    assert_eq!(resolve(materials, key, "", turn), Some(Block::Vines));
+                    assert_eq!(
+                        resolve(materials, &snow, "", turn),
+                        Some(if n == 8 {
+                            Block::Snow
+                        } else {
+                            Block::SnowLayer
+                        })
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn operator_blocks_structure_void_preserves_a_destination_while_air_clears_it() {

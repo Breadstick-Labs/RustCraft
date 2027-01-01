@@ -94,6 +94,88 @@ fn guard_delay_and_contact_half_plane_are_authoritative() {
 }
 
 #[test]
+fn all_axes_disable_a_ready_player_shield_for_one_hundred_ticks() {
+    for id in [258, 271, 275, 279, 286, 666, 764] {
+        let (mut life, mut actor, aim) = raise();
+        let mut attacker = Explorer::default();
+        attacker.pack.items.belt[0] = Some(Stack::one(id));
+        assert!(attacker.melee_disables_shield(0));
+        assert!(!attacker.melee_disables_shield(1));
+        let mut player = Player::new(64);
+        player.relocate(aim.feet);
+        player.yaw = 0.;
+        // The melee pass immediately precedes the fifth tick of use.
+        life.time = 124;
+        assert!(!life.hit_player_melee(&mut actor, &player, [0.5, 116., -2.5], 9, true));
+        assert_eq!(actor.vitals.health, 20);
+        assert_eq!(actor.pack.items.belt[0].unwrap().damage(), 10);
+        assert_eq!(
+            actor.interaction.last_sound,
+            Some((125, ActionSound::ShieldBlock))
+        );
+        assert!(actor.weapon.is_none() && actor.weapon_pose.is_none());
+        life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+        let mut world = World::new(64);
+        for now in [125, 224, 225] {
+            life.time = now;
+            life.act(&mut world, &mut actor, aim, false, Some(Command::Use));
+            assert_eq!(actor.weapon.is_some(), now == 225, "axe {id}, tick {now}");
+        }
+    }
+}
+
+#[test]
+fn an_axe_does_not_disable_shields_while_using_the_other_hand() {
+    let (_, _, aim) = raise();
+    let mut life = Life::default();
+    let mut actor = Explorer::default();
+    actor.pack.items.belt[0] = Some(Stack::one(258));
+    actor.gear.offhand = Some(Stack::one(SHIELD));
+    assert!(actor.melee_disables_shield(0));
+    life.act(
+        &mut World::new(64),
+        &mut actor,
+        aim,
+        false,
+        Some(Command::Use),
+    );
+    assert!(actor.offhand_view().unwrap().active);
+    assert!(!actor.melee_disables_shield(0));
+}
+
+#[test]
+fn stale_selection_early_contact_and_a_broken_guard_never_absorb_twice() {
+    for (elapsed, selected, blocked) in [(3, 0, false), (8, 1, false), (8, 0, true)] {
+        let (mut life, mut actor, aim) = raise();
+        life.time += elapsed;
+        let mut player = Player::new(64);
+        player.relocate(aim.feet);
+        player.slot = selected;
+        player.yaw = 0.;
+        actor.pack.items.belt[0] = Some(Stack {
+            meta: 335,
+            ..Stack::one(SHIELD)
+        });
+        let origin = [0.5, 116., -2.5];
+        assert_eq!(
+            life.hit_player_melee(&mut actor, &player, origin, 6, true),
+            !blocked
+        );
+        assert_eq!(actor.pack.items.belt[0].is_none(), blocked);
+        if blocked {
+            assert_eq!(
+                actor.interaction.last_sound,
+                Some((129, ActionSound::ShieldBreak))
+            );
+            assert!(life.hit_player_melee(&mut actor, &player, origin, 6, true));
+        } else {
+            assert!(!life.afflictions.disabled(actor.owner, life.time + 1));
+        }
+        assert_eq!(actor.vitals.health, 14);
+    }
+}
+
+#[test]
 fn last_guard_absorbs_the_hit_then_breaks_and_invalid_hands_never_defend() {
     let (_, mut a, _) = raise();
     let front = [0., 0., 1.];

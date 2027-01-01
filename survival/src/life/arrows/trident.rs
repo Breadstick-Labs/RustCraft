@@ -140,6 +140,9 @@ impl Life {
         let id = self.launch_projectile(origin, velocity, 262, Some(a.owner));
         self.arrow_starts.remove(&id);
         self.drawn_arrows.insert(id, (false, stack.is_some()));
+        if stack.is_none() {
+            self.arrow_flights.entry(id).or_default().creative_shot = true;
+        }
         self.tridents.insert(
             id,
             Trident {

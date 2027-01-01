@@ -23,7 +23,7 @@ impl Phase {
         })
     }
 
-    fn position(self, path: [[f32; 3]; 4]) -> Option<[f32; 3]> {
+    fn position(&self, path: [[f32; 3]; 4]) -> Option<[f32; 3]> {
         // Reject a discontinuity in any step shown so far. A Creative
         // sprint can legitimately cover more than a block in a whole tick.
         for pair in path[..=self.count].windows(2) {
@@ -50,6 +50,19 @@ impl Embedded {
         actor: &Explorer,
         elapsed: f32,
     ) -> Option<[f32; 3]> {
+        self.frame_player(world, player, actor, elapsed)
+            .map(|p| p.feet)
+    }
+
+    /// The eye and the feet must come from the same visible stride. This
+    /// interpolated copy is for presentation only, never the next simulation.
+    pub fn frame_player(
+        &mut self,
+        world: &mut World,
+        player: Player,
+        actor: &Explorer,
+        elapsed: f32,
+    ) -> Option<Player> {
         let phase = Phase::at(elapsed)?;
         if !Input::can_stride(actor) {
             return None;
@@ -57,7 +70,18 @@ impl Embedded {
         let owner = self.local.simulation.online.get_mut(&OWNER)?;
         let pending = &mut owner.inbox.get_mut().expect("player inbox").pending;
         pending.record_strides(phase.count);
-        phase.position(preview_path(pending, world, player, actor)?)
+        let path = preview_path(pending, world, player, actor)?;
+        let feet = phase.position(path.map(|p| p.feet))?;
+        let mut shown = path[phase.count];
+        let previous = path[phase.count - 1];
+        if previous.prone()
+            && !shown.prone()
+            && !rustcraft_voxel::player::can_occupy_loaded(world, feet)
+        {
+            shown = previous;
+        }
+        shown.feet = feet;
+        Some(shown)
     }
 
     /// Inspect the entire pending tick without recording or consuming input.
@@ -71,7 +95,7 @@ impl Embedded {
             .inbox
             .lock()
             .expect("player inbox");
-        Some(preview_path(&inbox.pending, world, player, actor)?[3])
+        Some(preview_path(&inbox.pending, world, player, actor)?[3].feet)
     }
 }
 
@@ -81,14 +105,14 @@ fn preview_path(
     world: &mut World,
     mut player: Player,
     actor: &Explorer,
-) -> Option<[[f32; 3]; 4]> {
-    let mut path = [player.feet; 4];
+) -> Option<[Player; 4]> {
+    let mut path = [player; 4];
     pending.preview().player_strides(
         world,
         &mut player,
         actor,
         &pending.strides(true),
-        |i, _, p, _| path[i + 1] = p.feet,
+        |i, _, p, _| path[i + 1] = *p,
     )?;
     Some(path)
 }
@@ -107,6 +131,70 @@ fn preview_rejects_a_discontinuity_even_after_the_first_step() {
     );
     let flight = [0., 0.36, 0.72, 1.08].map(|x| [x, 117., 0.]);
     assert_eq!(Phase::at(0.05).unwrap().position(flight), Some(flight[3]));
+}
+
+#[test]
+fn solo_preview_lowers_the_eye_on_takeoff_and_keeps_it_low_until_clear() -> anyhow::Result<()> {
+    use super::SlotState;
+    use rustcraft_survival::{Stack, life::Life};
+    use rustcraft_voxel::{Block, Generator, player::PRONE_EYE};
+    let mut slot = SlotState {
+        player: &mut Player::from_pose([8.5, 121.22, 12.5], 0., 0., 0),
+        explorer: &mut Explorer::default(),
+        life: &mut Life::default(),
+        world: &mut World::with_generator(77, Generator::Void),
+        parked: &mut Default::default(),
+        other_life: &mut Default::default(),
+    };
+    for z in 8..=13 {
+        slot.world.set(8, 120, z, Block::Stone);
+    }
+    slot.world.set(8, 122, 11, Block::Stone);
+    slot.world.set(8, 121, 9, Block::Log);
+    slot.explorer.gear.armor[1] = Some(Stack::one(842));
+    slot.player.reconcile_launch(Some([0., -2., -20.]));
+    let mut driver = slot.open()?;
+    driver.submit(Input {
+        jump: true,
+        ..Input::default()
+    })?;
+    let shown = driver
+        .frame_player(slot.world, *slot.player, slot.explorer, 0.045)
+        .unwrap();
+    assert!(shown.gliding() && shown.feet[2] < 12.);
+    assert_eq!(shown.eye().y, shown.feet[1] + PRONE_EYE);
+    assert_eq!(
+        shown.target(slot.world).unwrap().cell.to_array(),
+        [8, 121, 9]
+    );
+    assert!(!slot.player.prone() && slot.player.feet[2] == 12.5);
+    slot.advance(&mut driver);
+    assert!(slot.player.gliding());
+
+    // The very next stride will stand up. Its first quarter still
+    // overlaps the last edge of the ceiling with a full-height body.
+    slot.player.relocate([8.5, 121.01, 10.72]);
+    slot.player.reconcile_launch(Some([0., -2., 0.]));
+    slot.player
+        .glide_step(slot.world, true, false, false)
+        .unwrap();
+    assert!(slot.player.prone() && !slot.player.gliding());
+    slot.explorer.gear.armor[1] = None;
+    driver.submit(Input {
+        movement: [0, 1],
+        ..Default::default()
+    })?;
+    for (stride, low) in [(0.25, true), (1., false)] {
+        let view = driver
+            .frame_player(slot.world, *slot.player, slot.explorer, stride / PHYSICS_HZ)
+            .unwrap();
+        assert_eq!(view.prone(), low);
+        assert!(view.can_occupy_loaded_at(slot.world, view.feet));
+        assert!(slot.player.prone());
+    }
+    slot.advance(&mut driver);
+    assert!(!slot.player.prone());
+    Ok(())
 }
 
 #[test]

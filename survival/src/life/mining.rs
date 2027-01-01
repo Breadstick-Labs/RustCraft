@@ -1,11 +1,12 @@
 //! Server and solo mining share progress, tool wear and drop rules.
 use super::{Aim, Block, Cell, Explorer, Life, Outcome, Player, Stack, World, at, center};
 use crate::{
-    Equipment,
     enchant::Enchantments,
     equipment::spend_tool_points,
     mining::{Digging, HarvestRoll, digging_with},
 };
+
+mod portal;
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Mining {
@@ -21,7 +22,6 @@ pub(super) struct Mining {
 
 struct Swing {
     rate: Digging,
-    profile: Equipment,
     spells: Enchantments,
     step: u32,
     thousandths: u32,
@@ -57,7 +57,7 @@ impl Explorer {
         let profile = crate::equipment(held.map_or(0, |s| s.id));
         let spells = held
             .filter(|_| profile.block_cost != 0)
-            .map_or(Default::default(), Stack::spells);
+            .map_or(Default::default(), Stack::active_spells);
         let rate = digging_with(block, profile, spells.level(32), underwater, grounded)?;
         // Fifths preserve partial swings across Haste changes. Keep thousandths
         // of those units so even slow tools make progress under fatigue.
@@ -70,7 +70,6 @@ impl Explorer {
         let thousandths = step * if fatigue && threshold > 0 { 27 } else { 1000 };
         Some(Swing {
             rate,
-            profile,
             spells,
             step,
             thousandths,
@@ -127,6 +126,26 @@ impl crate::environment::Environment {
 }
 
 impl Life {
+    // An extended piston and an intact door have one owner, even when
+    // the removed part is the head or upper half.
+    fn removal_target(
+        &self,
+        world: &mut World,
+        selected: Cell,
+        face: Block,
+    ) -> Option<(Cell, Block)> {
+        if face.is_piston_head()
+            && let Some(base) = self.machines.piston_owner(world, selected)
+        {
+            return Some((base, at(world, base)));
+        }
+        if face.is_upper_door() {
+            let (below, expected) = face.door_partner(selected)?;
+            return (at(world, below) == expected).then_some((below, expected));
+        }
+        Some((selected, face.furnace_state(false)))
+    }
+
     fn remove_block(
         &mut self,
         world: &mut World,
@@ -149,18 +168,39 @@ impl Life {
         if !removed {
             return false;
         }
+        self.finish_removal(world, position, material, Some((aim, harvest.0)));
+        true
+    }
+
+    fn finish_removal(
+        &mut self,
+        world: &mut World,
+        position: Cell,
+        material: Block,
+        player: Option<(Aim, &Explorer)>,
+    ) {
         if material.launch_id() == 248
-            && harvest.0.pack.items.belt[aim.slot].is_some_and(|s| s.id == 359)
+            && let Some((aim, actor)) = player
+            && actor.pack.items.belt[aim.slot].is_some_and(|s| s.id == 359)
         {
             self.machines.shear_tripwire(position);
-        } else {
+            // Shears send a distinct event before the break. A sensor
+            // tuned to six can hear the cut despite filtering destruction.
             self.machines
-                .edit(world, position, aim.direction, [0, -1, 0]);
+                .vibrate_from(world, position, self.time, 6, Some(actor.owner));
+        } else {
+            let direction = player.map_or([0.; 3], |(aim, _)| aim.direction);
+            self.machines.edit(world, position, direction, [0, -1, 0]);
         }
         self.torches.remove(&position);
-        if !matches!(material.launch_id(), 35 | 171) {
-            self.machines
-                .vibrate_from(world, position, self.time, 12, Some(harvest.0.owner));
+        if !material.dampens_vibrations() {
+            self.machines.vibrate_from(
+                world,
+                position,
+                self.time,
+                12,
+                player.map(|(_, actor)| actor.owner),
+            );
         }
         // A loaded or generated pair can be missing its machine registration.
         if let Some((other, expected)) = material.door_partner(position)
@@ -168,7 +208,6 @@ impl Life {
         {
             self.environment.set(world, self.time, other, Block::Air);
         }
-        true
     }
 
     pub(super) fn mine(
@@ -188,22 +227,9 @@ impl Life {
         // Progress follows the face under the cursor. Door removal still
         // starts at the lower half, where the hinge state lives.
         let face = at(world, selected);
-        let (position, mined_block) = if face.is_piston_head()
-            && let Some(base) = self.machines.piston_owner(world, selected)
-        {
-            // Either half uses the base for mining progress,
-            // tool use and portable item. Keep the reticle on the chosen face.
-            (base, at(world, base))
-        } else if face.is_upper_door() {
-            let below = [selected[0], selected[1] - 1, selected[2]];
-            let lower = at(world, below);
-            if face.door_partner(selected) != Some((below, lower)) {
-                actor.reset_mining();
-                return;
-            }
-            (below, lower)
-        } else {
-            (selected, face.furnace_state(false))
+        let Some((position, mined_block)) = self.removal_target(world, selected, face) else {
+            actor.reset_mining();
+            return;
         };
         let creative = actor.mode == crate::progress::Mode::Creative;
         if Block::is_logic_item(mined_block.launch_id()) && !actor.logic_access
@@ -215,8 +241,9 @@ impl Life {
             return;
         }
         if creative {
+            use crate::EquipmentKind::{Mace, Sword, Trident};
             actor.reset_mining();
-            if crate::equipment(tool_id).kind == crate::EquipmentKind::Sword {
+            if matches!(crate::equipment(tool_id).kind, Sword | Mace | Trident) {
                 return;
             }
             if mined_block != Block::Air
@@ -245,7 +272,6 @@ impl Life {
         });
         let Some(Swing {
             rate,
-            profile,
             spells,
             step,
             thousandths,
@@ -261,7 +287,6 @@ impl Life {
             actor.reset_mining();
             return;
         };
-        let wear = profile.block_cost;
         let material = if face.is_piston_head() {
             mined_block
         } else {
@@ -316,7 +341,7 @@ impl Life {
         } else {
             Block::Air
         };
-        let pot = self.pot_item(position, mined_block);
+        let pot = self.pot_at(world, position, mined_block);
         let portable = rate
             .drop
             .map(|s| self.furnishings.mounted(world, position, s));
@@ -329,6 +354,9 @@ impl Life {
             (actor, spells.level(33) > 0),
         ) {
             return;
+        }
+        if mined_block == Block::UnstableTnt {
+            self.machines.prime_removed_tnt(world, position, self.time);
         }
         if super::interactions::guarded_storage(block)
             || matches!(
@@ -386,15 +414,36 @@ impl Life {
                 self.time,
             );
         }
-        // Even shears take no damage when dousing fire or lifting a pot.
-        if wear > 0
-            && block != 4328
-            && (rate.required > 0
-                || profile.kind == crate::EquipmentKind::Shears && !mined_block.is_fire())
-        {
-            spend_tool_points(&mut actor.pack.items.belt[aim.slot], wear, self.time);
+        if rate.wear > 0 {
+            spend_tool_points(&mut actor.pack.items.belt[aim.slot], rate.wear, self.time);
         }
         actor.vitals.exhaust(0.005);
+    }
+
+    /// Non-player destruction uses the block's ordinary loot without a
+    /// mining tool check. Callers handle container contents and paired cells.
+    pub(super) fn collect_block_drops(
+        &self,
+        seed: u64,
+        p: Cell,
+        block: Block,
+        mut add: impl FnMut(Stack),
+    ) {
+        if block.is_leaves() {
+            for stack in crate::environment::leaf_drops(seed, self.time, p, block) {
+                add(stack);
+            }
+            return;
+        }
+        let age = self.environment.crop_age(p, block);
+        let roll = HarvestRoll::new(seed, self.time, p);
+        if let Some(stack) = crate::mining::extra_drop(block, age, roll) {
+            add(stack);
+        }
+        let base = crate::mining::blast_drop(block);
+        if let Some(stack) = roll.product(block, age, Default::default(), base) {
+            add(stack);
+        }
     }
 
     /// A piston breaks fragile materials at the source, but loose stacks
@@ -402,11 +451,6 @@ impl Life {
     pub(super) fn displaced_harvest(&mut self, w: &mut World, p: Cell, block: Block, d: Cell) {
         let age = self.environment.crop_age(p, block);
         self.environment.piston_displaced(w, self.time, p, block);
-        if let Some((other, expected)) = block.meadow_partner(p)
-            && at(w, other) == expected
-        {
-            self.environment.set(w, self.time, other, Block::Air);
-        }
         self.torches.remove(&p);
         if block.is_fluid() || block.chorus_age().is_some() {
             return;

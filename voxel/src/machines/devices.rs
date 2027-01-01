@@ -3,6 +3,40 @@ use super::*;
 mod slime;
 
 impl Machines {
+    /// Update an existing switch after a property edit. Rebuilding the node
+    /// would lose a button's release deadline or an unsampled player input.
+    pub fn edit_control(&mut self, w: &World, p: Cell, old: Block, time: u64) {
+        let Some(b) = w.loaded_block(p).filter(|b| b.control_turn().is_some()) else {
+            return;
+        };
+        let support = b.support().unwrap();
+        if self.nodes.get(&p).is_some_and(|node| node.id != tag(b)) {
+            self.remove_node(p);
+        }
+        let fresh = !self.nodes.contains_key(&p);
+        let node = self.nodes.entry(p).or_insert_with(|| Node::new(b));
+        let previous = std::mem::replace(&mut node.attachment, support);
+        if fresh || old.control_powered() != b.control_powered() {
+            node.manual = b.control_powered();
+            node.signal = 15 * u8::from(node.manual);
+            let old_release = node.pending.take();
+            let release =
+                (node.id == 77 && node.manual).then(|| time.saturating_add(b.button_ticks()));
+            node.pending = release.map(|due| (due, 0));
+            if let Some((due, _)) = old_release {
+                self.cancel_deadline(p, due);
+            }
+            if let Some(due) = release {
+                self.due.entry(due).or_default().insert(p);
+            }
+        }
+        if previous != support {
+            self.wake(offset(p, previous, 1));
+        }
+        self.register_generated_loads(w, p);
+        self.wake(p);
+    }
+
     /// The survival layer confirms that a recipe actually matched. Keep the
     /// six-tick display separate from the four-tick redstone deadline.
     pub fn automation_feedback(&mut self, w: &mut World, p: Cell, time: u64, success: bool) {
@@ -92,17 +126,15 @@ impl Machines {
                 bulb.block().unwrap()
             }
             221 => read(w, p).rod_power(on),
-            55 => toggle(Block::LitWire, Block::RedstoneWire),
+            55 => Block::wire_state(read(w, p).is_wire_dot(), on),
             123 => Block::tideglass(self.signal(p)),
-            69 => toggle(Block::OnLever, Block::Lever),
+            69 | 77 => read(w, p).button_power(on),
             70 if read(w, p).launch_id() == 179 => toggle(
                 Block::DownPolishedBlackstonePressurePlate,
                 Block::PolishedBlackstonePressurePlate,
             ),
             70 => toggle(Block::DownStonePlate, Block::StonePlate),
             72 => read(w, p).plate_power(self.signal(p)),
-            77 if matches!(read(w, p).launch_id(), 178 | 206) => read(w, p).button_power(on),
-            77 => toggle(Block::DownButton, Block::StoneButton),
             27 | 28 | 211 => read(w, p).rail_power(on),
             76 => {
                 let torch = toggle(Block::RedstoneTorch, Block::UnlitRedstoneTorch);
@@ -112,7 +144,12 @@ impl Machines {
                     .unwrap_or(torch)
             }
             4277 => toggle(Block::LitRedstoneLamp, Block::RedstoneLamp),
-            93 => toggle(Block::PoweredRepeater, Block::Repeater),
+            // A power edge must not convert a saved undirected repeater.
+            93 => read(w, p)
+                .repeater_output_face()
+                .map_or(toggle(Block::PoweredRepeater, Block::Repeater), |output| {
+                    Block::repeater(output, on)
+                }),
             64 | 71 | 96 | 107 | 228 | 229 | 4275 => {
                 self.door(w, p, on, true, time);
                 return;
@@ -137,9 +174,14 @@ impl Machines {
                         meta: slot.1,
                         direction: n.facing,
                     });
-                    slot.2 -= 1;
-                    if slot.2 == 0 {
-                        n.magazine.remove(0);
+                    if slot.0 == SPAWN_EGG && n.facing != [0; 3] {
+                        // Only the host can check difficulty and room for a body.
+                        n.egg_ready = true;
+                    } else {
+                        slot.2 -= 1;
+                        if slot.2 == 0 {
+                            n.magazine.remove(0);
+                        }
                     }
                     self.emit(time, p, DeviceSound::Dispense);
                 } else {
@@ -226,6 +268,8 @@ impl Machines {
             || b.is_shulker_box()
             || b.is_straw_bed()
             || b.is_meadow()
+            || b.spike_profile().is_some()
+            || b.scaffolding().is_some()
             || matches!(b.launch_id(), 4235..=4239 | 4253..=4255 | 4367..=4371 | 4374 | 4376 | 4385 | 4387)
             || b.is_aquatic_plant()
             || matches!(b.launch_id(), 4301 | 4302 | 4304 | 4305 | 4306 | 4308)
@@ -238,8 +282,8 @@ impl Machines {
             || b.candle().is_some()
             || matches!(b.launch_id(), 215 | 217) && b.variant() < 5
             || matches!(b.circuit_id(),
-                6 | 18 | 30..=32 | 37..=40 | 50 | 55 | 59 | 65 | 69 | 70 | 72
-                | 75..=78 | 81 | 83 | 86 | 91..=94 | 4284 | 103..=106 | 111 | 115 | 122 | 124 | 158 | 180 | 64 | 228 | 186..=201 | 203 | 247..=250 | 4256 | 4273 | 4274)
+                6 | 18 | 30..=32 | 37..=40 | 50 | 55 | 59 | 64 | 65 | 69..=72
+                | 75..=78 | 81 | 83 | 86 | 91..=94 | 4284 | 103..=106 | 111 | 115 | 122 | 124 | 158 | 180 | 228 | 186..=201 | 203 | 247..=250 | 4256 | 4273 | 4274)
     }
 
     fn movable(&self, p: Cell, b: Block) -> bool {
@@ -260,7 +304,7 @@ impl Machines {
             && !matches!(
                 b.launch_id(),
                 23 | 26 | 34 | 52 | 61
-                    ..=64 | 68 | 71 | 90 | 117 | 210 | 212 | 213 | 236 | 237 | 4248 | 4285 | 4290 | 4296..=4299 | 4307 | 4318 | 4319 | 4327 | 4354..=4366 | 4377 | 4378 | 4380..=4384
+                    ..=63 | 68 | 90 | 117 | 120 | 210 | 212 | 213 | 236 | 237 | 4248 | 4285 | 4290 | 4296..=4299 | 4307 | 4318 | 4319 | 4327 | 4354..=4366 | 4377 | 4378 | 4380..=4384
             )
             && !matches!(
                 b,
@@ -271,20 +315,71 @@ impl Machines {
                     | Block::NoteBlock
                     | Block::Jukebox
                     | Block::EnchantingTable
-                    | Block::EndPortalFrame
                     | Block::EndPortal
                     | Block::MovingPiston
             )
     }
 
+    // Reserve space only for possible piston harvests. Chance drops such
+    // as leaves still need an exit. Shears and Silk Touch are unavailable.
+    fn needs_outlet(block: Block) -> bool {
+        use crate::GardenDrop;
+        use Block::*;
+        if let Some(material) = block.garden() {
+            return match material.drop {
+                GardenDrop::Clip | GardenDrop::ClipOrSilk => block.is_leaves(),
+                GardenDrop::Berries => block.berries(),
+                _ => block.moss_fringe_mask() == 0,
+            };
+        }
+        match Block::from_launch_id(block.launch_id()).unwrap_or(block) {
+            Sapling => !matches!(block.hanging_propagule(), Some(0..=3)),
+            Cake => block.cake_candle().is_some(),
+            SweetBerryBush => matches!(block.sweet_berry_age(), Some(2..=3)),
+            SnowLayer | Vines | BuddingAmethyst | LargeAmethystBud | MediumAmethystBud
+            | SmallAmethystBud | GlowLichen | Seagrass | TallSeagrass | ChorusFlower
+            | SculkVein | Frogspawn | TurtleEgg | BrittleIce | Light | StructureVoid => false,
+            _ => {
+                block != NetherSprouts
+                    && !block.is_fluid()
+                    && !block.is_fire()
+                    && !block.dry_grass()
+                    && block.coral().is_none()
+                    && block.brush_host().is_none()
+            }
+        }
+    }
+
+    pub(super) fn displaced_partner(p: Cell, block: Block) -> Option<(Cell, Block)> {
+        block
+            .door_partner(p)
+            .or_else(|| block.bed_partner(p))
+            .or_else(|| block.meadow_partner(p))
+    }
+
     pub(super) fn release_pair(&mut self, w: &mut World, p: Cell, block: Block) {
-        if let Some((other, expected)) = block.door_partner(p).or_else(|| block.bed_partner(p))
+        if let Some((other, expected)) = Self::displaced_partner(p, block)
+            && w.contains_y(other[1])
             && read(w, other) == expected
         {
             self.remove_node(other);
             self.write(w, other, Block::Air);
             self.wake(other);
         }
+    }
+
+    fn displace_part(&mut self, w: &mut World, at: Cell, block: Block, direction: Cell) {
+        self.release_pair(w, at, block);
+        self.remove_node(at);
+        if Self::needs_outlet(block) {
+            self.pending_drops.insert((at, direction));
+        }
+        self.effects.push(Effect::PistonDisplaced {
+            at,
+            site_pot: block.launch_id() == 4328 && w.edited_block(at).is_none(),
+            block,
+            direction,
+        });
     }
 
     fn shift(&mut self, w: &mut World, from: Cell, to: Cell, time: u64) {
@@ -344,7 +439,7 @@ impl Machines {
             });
         }
         self.write(w, to, b.with_waterlogged(false));
-        if b.stem_pores().is_some() {
+        if b.mushroom_pores().is_some() {
             // Recheck the new contacts only after the whole stroke finishes.
             self.lost_supports.insert(to);
         }
@@ -372,6 +467,17 @@ impl Machines {
         self.wake(to);
     }
 
+    fn remember_sticky_push(&mut self, w: &mut World, base: Cell, time: u64) {
+        let node = self.nodes.get_mut(&base).unwrap();
+        if node.id == 29 {
+            let moved = read(w, offset(base, node.facing, 2));
+            node.pushed = Some(Box::new(StickyPush {
+                tick: time,
+                state: moved.mining_state().state_id(),
+            }));
+        }
+    }
+
     pub(super) fn piston(
         &mut self,
         w: &mut World,
@@ -382,6 +488,9 @@ impl Machines {
     ) -> bool {
         let d = self.nodes[&p].facing;
         let head = offset(p, d, 1);
+        // An empty or blocked extension owns no payload. Only a successful
+        // move below can start a new settling interval.
+        let pushed = self.nodes.get_mut(&p).unwrap().pushed.take();
         if on {
             let mut n = 0;
             let displaced = loop {
@@ -397,6 +506,7 @@ impl Machines {
                     if !self.move_assembly(w, p, true, time, push) {
                         return false;
                     }
+                    self.remember_sticky_push(w, p, time);
                     self.write(w, head, Block::piston_head(d));
                     self.vibrate(w, p, time, 10, false);
                     self.emit(time, p, DeviceSound::Piston(true));
@@ -408,15 +518,10 @@ impl Machines {
                 }
                 n += 1;
             };
-            let sealed = displaced.is_some_and(|(at, block)| {
-                !block.is_fluid()
-                    && block.coral().is_none()
-                    && block.brush_host().is_none()
-                    && !matches!(block.launch_id(), 4236..=4239 | 4390 | 4391)
-                    && !matches!(block, Block::Fire | Block::SoulFire | Block::Vines)
-                    && Self::drop_outlet(w, at, d).is_none()
-            });
-            if sealed || !push(w, Stroke::extension(head, d, n)) {
+            let stroke = Stroke::extension(head, d, n);
+            let sealed = displaced
+                .is_some_and(|(at, block)| Self::needs_outlet(block) && !stroke.has_outlet(w, at));
+            if sealed || !self.push_stroke(w, stroke, push) {
                 // Actors may walk away or a distant outlet may clear without
                 // notifying the base. Retry next tick, including across a save.
                 self.due
@@ -426,18 +531,14 @@ impl Machines {
                 return false;
             }
             if let Some((at, block)) = displaced {
-                self.release_pair(w, at, block);
-                self.remove_node(at);
-                self.effects.push(Effect::PistonDisplaced {
-                    at,
-                    site_pot: block.launch_id() == 4328 && w.edited_block(at).is_none(),
-                    block,
-                    direction: d,
-                });
+                self.displace_part(w, at, block, d);
             }
             for i in (0..n).rev() {
                 let from = offset(head, d, i);
                 self.shift(w, from, offset(from, d, 1), time);
+            }
+            if n > 0 {
+                self.remember_sticky_push(w, p, time);
             }
             self.write(w, head, Block::piston_head(d));
             self.vibrate(w, p, time, 10, false);
@@ -451,7 +552,13 @@ impl Machines {
                 // Glazed terracotta can be pushed, but its smooth surface
                 // never sticks to the retracting head.
                 let block = read(w, from);
-                if block.launch_id() != 235 && self.movable(from, block) {
+                // Block events run before motion lands. For two ticks
+                // after the push a falling edge leaves the payload in
+                // front. A later edge can pull it back normally.
+                let settling = pushed.is_some_and(|m| {
+                    time.wrapping_sub(m.tick) <= 2 && m.state == block.mining_state().state_id()
+                });
+                if !settling && block.launch_id() != 235 && self.movable(from, block) {
                     if matches!(block, Block::SlimeBlock | Block::HoneyBlock) {
                         // A blocked pull leaves the assembly in place. The
                         // piston itself can always retract its head.
@@ -464,7 +571,7 @@ impl Machines {
                             block,
                             banner: None,
                         });
-                    } else if push(w, Stroke::pull(head, d)) {
+                    } else if self.push_stroke(w, Stroke::pull(head, d), push) {
                         self.shift(w, from, head, time);
                     }
                 }
@@ -474,15 +581,35 @@ impl Machines {
         true
     }
     pub fn prime(&mut self, w: &mut World, p: Cell, time: u64) -> bool {
-        if read(w, p) != Block::Tnt {
+        if !read(w, p).is_tnt() {
             return false;
         }
-        self.remove_node(p);
         self.write(w, p, Block::Air);
-        self.vibrate(w, p, time, 10, false);
-        self.fuses.entry(time + 80).or_default().push_back(p);
-        self.wake(p);
+        self.prime_removed_tnt(w, p, time);
         true
+    }
+
+    /// Begin a normal fuse after the caller has removed the block. Mining
+    /// must first run its own edit and support cleanup for unstable TNT.
+    pub fn prime_removed_tnt(&mut self, w: &mut World, p: Cell, time: u64) {
+        self.remove_node(p);
+        self.vibrate(w, p, time, 10, false);
+        self.start_fuse(p, time);
+        self.wake(p);
+    }
+
+    /// A dispensed charge is an entity. A circuit or container already
+    /// occupying the outlet must retain its node until the explosion.
+    pub fn dispense_tnt(&mut self, w: &mut World, p: Cell, time: u64) {
+        self.start_fuse(p, time);
+        self.vibrate(w, p, time, 14, false);
+    }
+
+    fn start_fuse(&mut self, p: Cell, time: u64) {
+        self.fuses
+            .entry(time.saturating_add(80))
+            .or_default()
+            .push_back(p);
     }
 }
 
@@ -491,7 +618,7 @@ fn passage_blocks_resist_pistons() {
     let machines = Machines::default();
     for &b in Block::ALL
         .iter()
-        .filter(|b| matches!(b.launch_id(), 4382..=4384))
+        .filter(|b| matches!(b.launch_id(), 120 | 4382..=4384))
     {
         assert!(!machines.movable([0; 3], b));
     }

@@ -132,7 +132,7 @@ fn active_poses_share_one_portable_form_and_guard_new_stack_data() {
 fn unsupported_mounts_keep_the_hand_full_and_supported_switches_activate() {
     let p = [1, 115, 1];
     let mut w = World::new(300);
-    for id in [72, 206, 207, 208] {
+    for id in [69, 72, 77, 206, 207, 208] {
         let n = if id == 72 || id == 206 { 13 } else { 1 };
         for meta in 0..n {
             let s = stack(id, meta);
@@ -145,7 +145,7 @@ fn unsupported_mounts_keep_the_hand_full_and_supported_switches_activate() {
                 [0, 0, 1],
                 [0, 0, -1],
             ] {
-                if id != 206 && face != [0, -1, 0] {
+                if !matches!(id, 69 | 77 | 206) && face != [0, -1, 0] {
                     continue;
                 }
                 let support = std::array::from_fn(|i| p[i] + face[i]);
@@ -173,7 +173,7 @@ fn unsupported_mounts_keep_the_hand_full_and_supported_switches_activate() {
                     "{s:?} {face:?}"
                 );
                 assert_eq!(actor.pack.items.belt[0], None);
-                if id == 206 {
+                if matches!(id, 69 | 77 | 206) {
                     life.act(
                         &mut w,
                         &mut actor,
@@ -190,10 +190,79 @@ fn unsupported_mounts_keep_the_hand_full_and_supported_switches_activate() {
                 }
                 assert_eq!(life.machines.signal(p), if id >= 207 { 1 } else { 15 });
                 assert_eq!(placement::pick(w.get(p[0], p[1], p[2])), Some(s));
-                w.set(support[0], support[1], support[2], Block::Air);
+                if matches!(id, 69 | 77) {
+                    assert!(life.change(&mut w, support, Block::Air));
+                    for _ in 0..4 {
+                        life.tick(&mut w, &[aim.feet]);
+                    }
+                    assert_eq!(w.get(p[0], p[1], p[2]), Block::Air);
+                    assert_eq!(life.machines.signal(p), 0);
+                } else {
+                    w.set(support[0], support[1], support[2], Block::Air);
+                }
             }
         }
     }
+}
+
+#[test]
+fn mounted_controls_keep_pose_and_signal_through_reload() {
+    use rustcraft_voxel::{machines::Machines, shape};
+    let p = [1, 115, 1];
+    let mut seen = std::collections::BTreeSet::new();
+    for base in [Block::Lever, Block::StoneButton] {
+        assert_eq!(base.control_turn(), None);
+        assert_eq!(base.support(), None);
+        for (turn, side) in [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]]
+            .into_iter()
+            .enumerate()
+        {
+            for anchor in [[0, -1, 0], [0, 1, 0], side.map(|x| -x)] {
+                let mut w = World::new(73);
+                let mut m = Machines::default();
+                let q: [i32; 3] = std::array::from_fn(|i| p[i] + anchor[i]);
+                let low = base
+                    .facing(side.map(|x| x as f32))
+                    .attached(anchor)
+                    .unwrap();
+                assert_eq!(low.support(), Some(anchor));
+                assert_eq!(low.control_turn(), Some(turn));
+                assert!(!low.control_powered());
+                assert!(seen.insert(low.state_id()));
+                w.set(q[0], q[1], q[2], Block::Stone);
+                w.set(p[0], p[1], p[2], low);
+                // A mounted block identifies its anchor even if a caller supplied a default.
+                m.edit(&mut w, p, [1., 0., 0.], [0, -1, 0]);
+                assert!(m.interact(&mut w, p, 0));
+                m.tick(&mut w, 0);
+                let high = w.get(p[0], p[1], p[2]);
+                assert_eq!(high.mining_state(), low);
+                assert_eq!(high.support(), Some(anchor));
+                assert_eq!(high.control_turn(), Some(turn));
+                assert!(high.control_powered());
+                assert!(seen.insert(high.state_id()));
+                for b in [low, high] {
+                    assert_eq!(placement::pick(b), placement::pick(base));
+                    assert!(shape::at(b, [Block::Air; 4], true).parts().is_empty());
+                    assert_eq!(shape::at(b, [Block::Air; 4], false).parts().len(), 1);
+                }
+                let mut data = Vec::new();
+                w.snapshot().write_to(&mut data).unwrap();
+                w = World::from_bytes(&data).unwrap();
+                m = serde_json::from_slice(&serde_json::to_vec(&m).unwrap()).unwrap();
+                assert_eq!(w.get(p[0], p[1], p[2]), high);
+                assert_eq!(m.signal(p), 15);
+                assert_eq!(m.mounted_controls(&mut w, q), [p]);
+                if base == Block::Lever {
+                    assert!(m.interact(&mut w, p, 20));
+                }
+                m.tick(&mut w, 20);
+                assert_eq!(w.get(p[0], p[1], p[2]), low);
+                assert_eq!(m.signal(p), 0);
+            }
+        }
+    }
+    assert_eq!(seen.len(), 48);
 }
 
 #[test]
@@ -223,7 +292,7 @@ fn a_survey_sees_through_buttons_and_preserves_plate_materials_under_load() {
             trials += 1;
         }
     }
-    assert_eq!(trials, 2 * (370 + 24 + 2));
+    assert_eq!(trials, 2 * (370 + 24 + 2 + 24));
 }
 
 #[test]
