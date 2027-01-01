@@ -135,6 +135,7 @@ async fn added_blocks_cross_chunk_seams_on_native_and_browser_after_restart() ->
             + 19 // cold ruin gravel
             + 68 // directional rails, including waterlogged states
             + 14 // young pumpkin and melon stems
+            + 7 // lava flow levels 2–7 and falling lava
     );
     let mut world = World::with_generator(51, Generator::EmeraldHighlands);
     for &([x, y, z], b) in &cells {

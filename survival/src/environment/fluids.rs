@@ -433,8 +433,11 @@ impl Environment {
             }
         }
         for (p, (before, material)) in changes {
-            // A preceding contact can already have cooled this cell.
-            if w.loaded_block(p) == Some(before) {
+            // Washing out one half of a bed or plant clears its partner.
+            // That outlet still gets this wave. Keep earlier cooling and
+            // sponge absorption intact.
+            let current = w.loaded_block(p);
+            if current == Some(before) || current == Some(Block::Air) && washable(before) {
                 self.set(w, t, p, material);
             }
         }

@@ -379,7 +379,13 @@ fn switch_streams_respect_pending_pulses_and_the_actual_fluid_delay() {
                     assert_eq!(life.machines.signal(PART), 0);
                     assert_eq!(life.machines.adjacent(&mut w, SWITCH), 0);
                     assert_eq!(life.machines.signal(SWITCH), 0);
-                    assert_eq!(pickups(&life), [crate::placement::pick(b).unwrap()]);
+                    // The displacement tick also advances loose items. Only
+                    // the button washed away by water survives that contact.
+                    if source == Lava {
+                        assert!(pickups(&life).is_empty(), "{b:?} {inlet:?}");
+                    } else {
+                        assert_eq!(pickups(&life), [crate::placement::pick(b).unwrap()]);
+                    }
                 } else {
                     assert_eq!(read(&mut w, PART).mining_state(), b);
                     assert_eq!(life.machines.signal(PART), power);

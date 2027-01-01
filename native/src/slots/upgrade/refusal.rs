@@ -6,8 +6,19 @@ use serde_json::{Value, json};
 fn files(folder: &Path) -> io::Result<BTreeMap<PathBuf, Vec<u8>>> {
     fs::read_dir(folder)?
         .map(|entry| {
-            let file = entry?.path();
-            Ok((file.clone(), fs::read(file)?))
+            let entry = entry?;
+            let path = entry.path();
+            // Windows denies reads through a second handle while the slot
+            // holds its lock. Check the empty marker without releasing it.
+            let bytes = if entry.file_name() == "session.lock" {
+                let lock = entry.metadata()?;
+                assert!(lock.is_file());
+                assert_eq!(lock.len(), 0);
+                Vec::new()
+            } else {
+                fs::read(&path)?
+            };
+            Ok((path, bytes))
         })
         .collect()
 }
