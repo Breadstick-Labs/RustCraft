@@ -1,6 +1,6 @@
 //! Five local projections per carving. Front, crown and temple double as
 //! inventory faces. The nape and neck are only exposed on the 3D model.
-use super::{Look, Rgba, RgbaImage, builtin};
+use super::{Rgba, RgbaImage, is_original_face};
 
 pub(crate) const FIRST: u32 = 3209;
 pub(crate) const TOP: u32 = 2912;
@@ -29,57 +29,43 @@ pub(crate) fn source(id: u16, face: u32) -> u32 {
 }
 
 // Ink, deep shade, shade, mid, light, gleam, accent, detail.
-fn inks(id: u16, story: bool) -> [Rgb; 8] {
-    let ramp: [u32; 8] = match (id, story) {
-        (4320, false) => [
+fn inks(id: u16) -> [Rgb; 8] {
+    let ramp: [u32; 8] = match id {
+        4320 => [
             0x112323, 0x24523a, 0x398552, 0x59af54, 0x83ce5d, 0xc3ed81, 0xc7faf0, 0x55cdba,
         ],
-        (4320, true) => [
-            0x142339, 0x22564a, 0x248962, 0x46b970, 0x8cde69, 0xe0f782, 0xf4ffca, 0xccf77e,
-        ],
-        (4321, false) => [
+
+        4321 => [
             0x110f20, 0x252133, 0x332f43, 0x494658, 0x686478, 0xb6adc6, 0xe26bfc, 0xffe4ff,
         ],
-        (4321, true) => [
-            0x18112b, 0x2a1d43, 0x433460, 0x5f4e7e, 0x9083ab, 0xd4bada, 0xff70db, 0xfff2e0,
-        ],
-        (4322, false) => [
+
+        4322 => [
             0x45232a, 0x763936, 0xa45444, 0xcf8062, 0xeaa377, 0xffc38a, 0xffedbf, 0xfb9680,
         ],
-        (4322, true) => [
-            0x502132, 0x823246, 0xc45454, 0xec7d5d, 0xfca274, 0xffda9c, 0xfff5cc, 0xffad95,
-        ],
-        (4323, false) => [
+
+        4323 => [
             0x32232a, 0x563226, 0x78492f, 0xb86a48, 0xe19a69, 0xffbc82, 0x41948c, 0xfff1d2,
         ],
-        (4323, true) => [
-            0x341d35, 0x632e34, 0x914831, 0xc06a48, 0xf39d69, 0xffcb88, 0x25afa2, 0xfff5da,
-        ],
-        (4324, false) => [
+
+        4324 => [
             0x282637, 0x5b5660, 0x918b89, 0xbdb7a6, 0xe1dac7, 0xfff4d9, 0x766963, 0xffefc1,
         ],
-        (4324, true) => [
-            0x34273d, 0x604b58, 0x92767a, 0xd3ac92, 0xf4d6ae, 0xffffdc, 0x9c6a5a, 0xffefbb,
-        ],
-        (4325, false) => [
+
+        4325 => [
             0x0c0f18, 0x202531, 0x373c4b, 0x545969, 0x767784, 0x999ba2, 0x454252, 0xced2cb,
         ],
-        (4325, true) => [
-            0x101124, 0x20213c, 0x393959, 0x565983, 0x8685ab, 0xaba5ba, 0x544d74, 0xc9deea,
-        ],
-        (4326, false) => [
+
+        4326 => [
             0x172d23, 0x334a34, 0x536638, 0x798744, 0x9ead58, 0xc3c877, 0xe8e6b0, 0xa96946,
         ],
-        (4326, true) => [
-            0x153235, 0x255044, 0x457048, 0x74944e, 0xa8c35f, 0xe7df81, 0xffeda7, 0xdb754c,
-        ],
+
         _ => unreachable!(),
     };
     ramp.map(|n| [(n >> 16) as u8, (n >> 8) as u8, n as u8])
 }
 
 pub(crate) fn pigment(id: u16) -> Rgb {
-    inks(id, false)[3]
+    inks(id)[3]
 }
 
 // Small carved portraits, read top to bottom. The projecting snouts
@@ -157,7 +143,7 @@ const FACES_INK: [[&[u8]; 8]; 7] = [
     ],
 ];
 
-fn mark(id: u16, face: u32, x: u32, y: u32, story: bool) -> usize {
+fn mark(id: u16, face: u32, x: u32, y: u32) -> usize {
     let edge = x.min(15 - x);
     let h = 15 - y;
     if face == 0 {
@@ -223,14 +209,10 @@ fn mark(id: u16, face: u32, x: u32, y: u32, story: bool) -> usize {
     let row = if face == 1 { y } else { h };
     let u = x / 2 + row / 3;
     let band = (u + row / 2 + id as u32) % 4;
-    let base = if story {
-        [2, 3, 3, 4][band as usize]
-    } else {
-        [2, 3, 4, 3][band as usize]
-    };
+    let base = [2, 3, 4, 3][band as usize];
     match id {
         4320 => {
-            if (row + 2 * x) % 7 < 2 && !story {
+            if (row + 2 * x) % 7 < 2 {
                 5
             } else {
                 base
@@ -280,14 +262,14 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     for id in 4320..=4326 {
         for face in 0..FACES {
             let parent = source(id, face);
-            let look = builtin(pack, parent / 3, parent % 3);
-            let story = look == Some(Look::Storybook);
-            let ramp = inks(id, story);
+            let look = is_original_face(pack, parent / 3, parent % 3);
+
+            let ramp = inks(id);
             let slot = selector(id, face) - FIRST;
             for y in 0..16 {
                 for x in 0..16 {
-                    let mut rgb = ramp[mark(id, face, x, y, story)];
-                    if look.is_none() {
+                    let mut rgb = ramp[mark(id, face, x, y)];
+                    if !look {
                         let sample = pack[(16 * (parent % 16) + x, 16 * (parent / 16) + y)];
                         if sample[3] > 0 {
                             rgb = std::array::from_fn(|i| {
@@ -308,8 +290,8 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
 fn trophy_faces_use_distinct_carvings_and_respond_to_pack_changes() {
     let mut pack = super::original();
     let classic = sheet(&pack);
-    super::storybook::paint(&mut pack);
-    let story = sheet(&pack);
+    pack = crate::textures::repainted();
+    let repaint = sheet(&pack);
     let mut faces = std::collections::HashSet::new();
     for id in 4320..=4326 {
         for face in 0..5 {
@@ -318,7 +300,7 @@ fn trophy_faces_use_distinct_carvings_and_respond_to_pack_changes() {
                 image::imageops::crop_imm(sheet, slot % 16 * 16, slot / 16 * 16, 16, 16).to_image()
             };
             let a = tile(&classic);
-            let b = tile(&story);
+            let b = tile(&repaint);
             assert_ne!(a, b);
             for image in [a, b] {
                 assert!(image.pixels().all(|p| p[3] == 255));
@@ -332,6 +314,6 @@ fn trophy_faces_use_distinct_carvings_and_respond_to_pack_changes() {
     let tile = source(4324, 0);
     pack[(tile % 16 * 16 + 7, tile / 16 * 16 + 10)] = Rgba([0, 0, 0, 255]);
     let custom = sheet(&pack);
-    assert_ne!(custom, story);
-    assert_eq!(custom[(8, 12)], story[(8, 12)]);
+    assert_ne!(custom, repaint);
+    assert_eq!(custom[(8, 12)], repaint[(8, 12)]);
 }

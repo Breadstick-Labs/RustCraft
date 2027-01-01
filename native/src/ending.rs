@@ -91,17 +91,14 @@ fn passage_beams_use_separate_colors_lengths_and_reset() {
     assert!(v.is_empty());
 }
 
-// Faceted healing crystal. Keep the bright girdle and the orbiting chips
-// inside the same target as the original rotating gem.
-fn crystal(v: &mut Vec<Vertex>, at: [f32; 3], t: f32, ornate: bool) {
+// Keep the rotating gem inside its target.
+fn crystal(v: &mut Vec<Vertex>, at: [f32; 3], t: f32) {
     let p = Vec3::from(at);
     let ring: [Vec3; 6] = std::array::from_fn(|i| {
         let (s, c) = (t + i as f32 * std::f32::consts::FRAC_PI_3).sin_cos();
         Vec3::new(s, 0., c)
     });
-    // The smooth Classic silhouette takes up some of the space reserved
-    // for orbiting chips in Storybook.
-    let radius = if ornate { 0.59 } else { 0.74 };
+    let radius = 0.74;
     let bright = [0.76, 1., 0.96];
     for i in 0..6 {
         let a = ring[i];
@@ -116,17 +113,6 @@ fn crystal(v: &mut Vec<Vertex>, at: [f32; 3], t: f32, ornate: bool) {
         triangle(v, [lower(a), lower(b), upper(a)], bright);
         triangle(v, [upper(a), lower(b), upper(b)], [0.29, 0.95, 0.90]);
         projectiles::luminous(&mut v[start..]);
-        if ornate && i % 2 == 0 {
-            let chip = p + a * 0.84;
-            taper(
-                v,
-                chip - Vec3::Y * 0.22,
-                chip + Vec3::Y * 0.24,
-                0.085,
-                0.03,
-                bright,
-            );
-        }
     }
 }
 
@@ -146,11 +132,11 @@ fn reward(v: &mut Vec<Vertex>, at: [f32; 3]) {
     }
 }
 
-pub(crate) fn cage_dragon(v: &mut Vec<Vertex>, center: Vec3, tick: u64, ornate: bool) {
+pub(crate) fn cage_dragon(v: &mut Vec<Vertex>, center: Vec3, tick: u64) {
     let mut model = Dragon::new(0);
     model.position = [0.; 3];
     let i = v.len();
-    dragon::append(v, &model, ornate);
+    dragon::append(v, &model);
     let turn = glam::Quat::from_rotation_y((tick % 100) as f32 * std::f32::consts::TAU / 100.);
     for vertex in &mut v[i..] {
         vertex.pos = (center + turn * Vec3::from(vertex.pos) * 0.036).to_array();
@@ -159,11 +145,11 @@ pub(crate) fn cage_dragon(v: &mut Vec<Vertex>, center: Vec3, tick: u64, ornate: 
 
 #[test]
 fn summoned_dragon_fits_a_cage_and_renders_outside_the_end() {
-    for ornate in [true, false] {
+    {
         let mut v = Vec::new();
         for tick in 0..100 {
             v.clear();
-            cage_dragon(&mut v, Vec3::ZERO, tick, ornate);
+            cage_dragon(&mut v, Vec3::ZERO, tick);
             assert!(
                 !v.is_empty()
                     && v.iter()
@@ -177,28 +163,23 @@ fn summoned_dragon_fits_a_cage_and_renders_outside_the_end() {
             ..View::default()
         };
         v.clear();
-        mesh_with_style(&mut v, &view, 44, ornate);
+        mesh(&mut v, &view, 44);
         assert!(!v.is_empty());
     }
 }
 
-pub fn mesh_with_style(v: &mut Vec<Vertex>, view: &View, seed: u64, ornate: bool) {
+pub fn mesh(v: &mut Vec<Vertex>, view: &View, seed: u64) {
     for &p in &view.eyes {
-        projectiles::eye(v, p, false, ornate);
+        projectiles::eye(v, p, false);
     }
     for &[x, y, z] in &view.filled {
-        projectiles::eye(
-            v,
-            [x as f32 + 0.5, y as f32 + 1., z as f32 + 0.5],
-            true,
-            ornate,
-        );
+        projectiles::eye(v, [x as f32 + 0.5, y as f32 + 1., z as f32 + 0.5], true);
     }
     for &p in &view.rewards {
         reward(v, p);
     }
     for d in &view.summons {
-        dragon::append(v, d, ornate);
+        dragon::append(v, d);
     }
     let Some(d) = &view.dragon else { return };
     let beam = |v: &mut Vec<Vertex>, from: [f32; 3], to: [f32; 3]| {
@@ -207,14 +188,14 @@ pub fn mesh_with_style(v: &mut Vec<Vertex>, view: &View, seed: u64, ornate: bool
         projectiles::luminous(&mut v[start..]);
     };
     for p in d.summoning_crystals() {
-        crystal(v, p, d.wing_phase() * 0.16, ornate);
+        crystal(v, p, d.wing_phase() * 0.16);
         if let Some(target) = d.ritual_target(seed) {
             beam(v, p, target);
         }
     }
     for (i, p) in Dragon::crystal_positions(seed).into_iter().enumerate() {
         if d.crystals & (1 << i) != 0 {
-            crystal(v, p, d.wing_phase() * 0.16, ornate);
+            crystal(v, p, d.wing_phase() * 0.16);
             if d.restoring_spike(i) {
                 beam(v, p, [0., 128., 0.]);
             }
@@ -223,7 +204,7 @@ pub fn mesh_with_style(v: &mut Vec<Vertex>, view: &View, seed: u64, ornate: bool
     if d.phase == Phase::Finished {
         return;
     }
-    dragon::append(v, d, ornate);
+    dragon::append(v, d);
     if let Some(c) = d.beam(seed) {
         beam(v, c, d.position);
     }
@@ -267,12 +248,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dragon_refight_fourth_crystal_lights_the_sky_in_both_looks() {
+    fn dragon_refight_fourth_crystal_lights_the_sky() {
         let mut d = Dragon::new(19);
         d.phase = Phase::Finished;
         d.health = 0;
         d.crystals = 0;
-        for ornate in [false, true] {
+        {
             for active in [false, true] {
                 let mut saved = serde_json::to_value(&d).unwrap();
                 saved["rematch"] = serde_json::json!({
@@ -284,7 +265,7 @@ mod tests {
                     ..Default::default()
                 };
                 let mut v = Vec::new();
-                mesh_with_style(&mut v, &view, 19, ornate);
+                mesh(&mut v, &view, 19);
                 assert!(!v.is_empty());
                 assert_eq!(
                     v.iter().filter(|p| p.pos[1] > 127.).count(),
@@ -312,14 +293,12 @@ mod tests {
         let mut gems = Vec::new();
         for step in 0..20 {
             let start = gems.len();
-            let ornate = step % 2 == 0;
-            crystal(&mut gems, [0.; 3], step as f32 * 0.1, ornate);
-            if !ornate {
-                for face in gems[start..].as_chunks::<3>().0 {
-                    let [a, b, c] = face.map(|v| Vec3::from(v.pos));
-                    assert!((b - a).cross(c - a).dot(a) > 0.);
-                    assert!([a, b, c].iter().any(|p| p.x.hypot(p.z) > 0.7));
-                }
+            crystal(&mut gems, [0.; 3], step as f32 * 0.1);
+
+            for face in gems[start..].as_chunks::<3>().0 {
+                let [a, b, c] = face.map(|v| Vec3::from(v.pos));
+                assert!((b - a).cross(c - a).dot(a) > 0.);
+                assert!([a, b, c].iter().any(|p| p.x.hypot(p.z) > 0.7));
             }
         }
         assert!(!gems.is_empty());
@@ -333,13 +312,13 @@ mod tests {
     #[test]
     fn both_dragon_looks_fit_the_stage_throughout_flight() {
         let mut mesh = Vec::new();
-        for ornate in [false, true] {
+        {
             let mut peak = f32::NEG_INFINITY;
             let mut trough = f32::INFINITY;
             for frame in 0..80 {
                 let d = Dragon::staged(73, [0.; 3], [0., 0., -1.], frame);
                 mesh.clear();
-                dragon::append(&mut mesh, &d, ornate);
+                dragon::append(&mut mesh, &d);
                 for face in mesh.as_chunks::<3>().0 {
                     let [a, b, c] = face.map(|v| Vec3::from(v.pos));
                     assert!((b - a).cross(c - a).length_squared() > 0.);
@@ -363,9 +342,9 @@ mod tests {
         d.crystals = 0;
         for velocity in [[0., 0., 1.], [1., 0., 0.], [-1., 0., -1.]] {
             d.velocity = velocity;
-            for ornate in [false, true] {
+            {
                 let mut mesh = Vec::new();
-                dragon::append(&mut mesh, &d, ornate);
+                dragon::append(&mut mesh, &d);
                 let head = Vec3::from(d.head());
                 let origin = Vec3::from(d.position);
                 assert!(

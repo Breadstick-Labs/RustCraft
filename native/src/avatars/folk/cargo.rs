@@ -12,7 +12,7 @@ pub(super) fn carry(m: &mut Model<'_>, start: usize, block: Block) {
         let joint = v.tile & 255;
         if joint == HIGH_SHOULDER || joint == HIGH_SHOULDER + 1 {
             v.pos = (shoulder + rotation * (Vec3::from(v.pos) - shoulder)).to_array();
-            v.tile &= !255;
+            v.tile = 0;
         }
     }
     let (base, top) = match block {
@@ -95,7 +95,7 @@ fn sprig(m: &mut Model<'_>, block: Block) {
 }
 
 #[test]
-fn enderman_carries_the_right_mesh_in_both_styles() {
+fn enderman_carries_the_right_mesh() {
     use crate::avatars::CreatureModel;
     use rustcraft_survival::life::ActorView;
     let mut e = ActorView::staged(
@@ -106,9 +106,9 @@ fn enderman_carries_the_right_mesh_in_both_styles() {
     );
     e.health = 40;
     let empty = CreatureModel::of(&e).unwrap();
-    for ornate in [false, true] {
+    {
         let mut body = Vec::new();
-        empty.append_with_style(&mut body, [0.; 3], ornate);
+        empty.append(&mut body, [0.; 3]);
         let mut hands = 0;
         for code in 1..=u8::MAX {
             e.form = rustcraft_survival::life::Form::CarriedBlock { slot: code };
@@ -120,7 +120,7 @@ fn enderman_carries_the_right_mesh_in_both_styles() {
             hands += 1;
             assert!(key != empty);
             let mut pose = Vec::new();
-            key.append_with_style(&mut pose, [0.; 3], ornate);
+            key.append(&mut pose, [0.; 3]);
             let cargo = &pose[body.len()..];
             assert!(!cargo.is_empty());
             assert!(cargo.iter().all(|v| v.pos[0].abs() < 0.32

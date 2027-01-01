@@ -1,0 +1,67 @@
+{
+  "meta": {
+    "format_version": "4.10",
+    "model_format": "free",
+    "box_uv": false
+  },
+  "name": "Goat",
+  "resolution": { "width": 104, "height": 80 },
+  "elements": [
+    {
+      "name": "ThroatRuff",
+      "type": "cube",
+      "uuid": "250186bc-06da-4b14-89aa-43bac379c1ce",
+      "from": [-3.5, 18, -24.5],
+      "to": [3.5, 26, -19.5],
+      "origin": [0, 26, -22],
+      "box_uv": true,
+      "uv_offset": [64, 51]
+    },
+    {
+      "name": "BeardTip",
+      "type": "cube",
+      "uuid": "7d242992-753f-4391-b95a-3261b670ce27",
+      "from": [-2, 16, -24],
+      "to": [2, 20, -20],
+      "origin": [0, 20, -22],
+      "box_uv": false,
+      "faces": {
+        "east":  { "uv": [18, 73, 20, 75], "texture": 0 },
+        "north": { "uv": [20, 73, 22, 75], "texture": 0 },
+        "west":  { "uv": [22, 73, 24, 75], "texture": 0 },
+        "south": { "uv": [24, 73, 26, 75], "texture": 0 },
+        "up":    { "uv": [20, 71, 22, 73], "texture": 0 },
+        "down":  { "uv": [22, 71, 24, 73], "texture": 0 }
+      }
+    }
+  ],
+  "outliner": [
+    {
+      "name": "Head",
+      "uuid": "b4579899-cf02-4d37-9057-ac28f40fa981",
+      "origin": [0, 28, -12],
+      "children": [{
+        "name": "Beard",
+        "uuid": "87c3778f-c2dc-48fe-b351-9b61a9af9986",
+        "origin": [0, 26, -22],
+        "children": [
+          "250186bc-06da-4b14-89aa-43bac379c1ce",
+          {
+            "name": "Point",
+            "uuid": "a1077436-1a9a-4fc8-83ad-e11655b3ced8",
+            "origin": [0, 20, -22],
+            "children": ["7d242992-753f-4391-b95a-3261b670ce27"]
+          }
+        ]
+      }]
+    }
+  ],
+  "textures": [
+    {
+      "name": "Goat.png",
+      "id": "0",
+      "uuid": "994a38d2-a1dc-4c92-afd1-816e1326a2ee",
+      "relative_path": "../classic/Goat.png"
+    }
+  ]
+}

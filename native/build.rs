@@ -1,4 +1,13 @@
+#[path = "src/avatars/rig/address.rs"]
+mod address;
+#[path = "src/textures/mob/codec.rs"]
+mod codec;
+#[path = "build/mobs.rs"]
+mod mobs;
+#[path = "src/avatars/reef.rs"]
+mod reef;
 fn main() -> std::io::Result<()> {
+    mobs::bake().map_err(std::io::Error::other)?;
     println!("cargo:rerun-if-env-changed=RUSTCRAFT_BUILD_SHA");
     // A packaged binary keeps the source revision even when run outside the checkout.
     if let Ok(sha) = std::env::var("RUSTCRAFT_BUILD_SHA") {

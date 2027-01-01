@@ -38,7 +38,7 @@ fn all_planes_keep_the_blade_out_of_the_hitbox_and_share_the_atlas_layout() {
 fn the_saw_spins_above_a_fixed_base_and_rotated_deck_in_each_pack() {
     for pack in [
         Look::Classic.terrain(),
-        Look::Storybook.terrain(),
+        crate::textures::repainted(),
         RgbaImage::new(256, 384),
         RgbaImage::from_pixel(256, 384, Rgba([255; 4])),
         RgbaImage::from_pixel(256, 384, Rgba([0, 0, 0, 255])),

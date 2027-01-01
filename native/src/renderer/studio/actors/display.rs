@@ -973,7 +973,7 @@ impl Display {
         let daylight = Weather::Clear.daylight(time);
         let furnishings = Furnishings::default();
         let mut mesh = vec![];
-        let ornate = stage.gpu.actors.ornate;
+
         let mut horses = rustcraft_survival::life::horses::HorseView::default();
         let mut fish = rustcraft_survival::life::schools::FishView::default();
         if let Actor::Mob(Mob::Fish(rustcraft_survival::fish::Fish::Tropical(t))) = self.actor {
@@ -984,19 +984,18 @@ impl Display {
             self.companion(entity);
             if let Some(piece) = self.scutes {
                 crate::avatars::CreatureModel::wolf_armor(piece, entity.seated())
-                    .append_with_style(&mut mesh, entity.at, ornate);
+                    .append(&mut mesh, entity.at);
             }
             if let Actor::Mob(Mob::Fish(animal)) = self.actor {
-                crate::avatars::CreatureModel::Fish(animal)
-                    .append_with_style(&mut mesh, entity.at, ornate);
+                crate::avatars::CreatureModel::Fish(animal).append(&mut mesh, entity.at);
             } else {
-                crate::avatars::append_entity(&mut mesh, entity, ornate);
+                crate::avatars::append_entity(&mut mesh, entity);
             }
             for layer in crate::avatars::CreatureModel::loadout(entity, [0; 5])
                 .into_iter()
                 .flatten()
             {
-                layer.append_with_style(&mut mesh, entity.at, ornate);
+                layer.append(&mut mesh, entity.at);
             }
             if let Body::Creature(kind) | Body::Young(kind) = entity.body
                 && kind.tack_mount()
@@ -1015,12 +1014,12 @@ impl Display {
                     rider: self.goggles.then_some(0),
                 };
                 for layer in crate::avatars::CreatureModel::tack(kind, &look) {
-                    layer.append_with_style(&mut mesh, entity.at, ornate);
+                    layer.append(&mut mesh, entity.at);
                 }
                 horses.animals.push(look);
             }
         } else {
-            crate::ending::mesh_with_style(&mut mesh, &view, seed, ornate);
+            crate::ending::mesh(&mut mesh, &view, seed);
         }
         let bounds = |mesh: &[crate::terrain::Vertex]| {
             mesh.iter().fold(
@@ -1059,7 +1058,7 @@ impl Display {
                 adult.set_cube_size(4);
             }
             mesh.clear();
-            crate::avatars::append_entity(&mut mesh, &adult, ornate);
+            crate::avatars::append_entity(&mut mesh, &adult);
             (lo, hi) = bounds(&mesh);
         }
         // Keep size and inflation visible instead of refitting each form.
@@ -1072,8 +1071,7 @@ impl Display {
             };
             if largest != animal {
                 mesh.clear();
-                crate::avatars::CreatureModel::Fish(largest)
-                    .append_with_style(&mut mesh, [0.; 3], ornate);
+                crate::avatars::CreatureModel::Fish(largest).append(&mut mesh, [0.; 3]);
                 (lo, hi) = bounds(&mesh);
             }
         }

@@ -1885,7 +1885,7 @@ mod tests {
     #[test]
     fn straight_stem_textures_span_from_the_soil_to_the_current_tip() {
         let shader = include_str!("voxel.wgsl");
-        let sheets = crate::textures::Look::ALL.map(|look| look.terrain());
+        let sheets = [crate::textures::original(), crate::textures::repainted()];
         for stem in [Block::PumpkinStem, Block::MelonStem] {
             let tile = tile_index(face_tile(stem, 0));
             assert!(shader.contains(&format!("tile == {tile}u")));

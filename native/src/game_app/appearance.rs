@@ -1,33 +1,77 @@
 //! Keep the profile, preview, GPU textures and multiplayer skin in sync.
 use super::Desktop;
-use crate::textures::Art;
+use crate::textures::{Art, Look};
 use crate::{preferences::Preferences, renderer::TerrainGpu, skin::Wardrobe};
 use eframe::{egui, egui_wgpu::RenderState};
 use std::path::Path;
 
-fn install_atlas(
-    ctx: &egui::Context,
-    root: &Path,
-    prefs: &mut Preferences,
-    error: &mut String,
-) -> Art {
+pub(super) type Ready = (Art, Option<crate::textures::TerrainUpdate>);
+
+// Keep the successfully published preference pair with the GPU. A
+// failed desktop repaint rolls back just these two settings.
+struct Installed {
+    look: Look,
+    terrain: String,
+    problem: String,
+}
+
+impl Installed {
+    fn new(prefs: &Preferences, problem: String) -> Self {
+        Self {
+            look: prefs.look,
+            terrain: prefs.texture_pack.clone(),
+            problem,
+        }
+    }
+
+    fn rollback(&mut self, prefs: &mut Preferences, message: &str) {
+        self.problem = format!("Kept the previous look. {message}");
+        prefs.look = self.look;
+        prefs.texture_pack.clone_from(&self.terrain);
+    }
+}
+
+fn prepare(root: &Path, prefs: &Preferences) -> Result<Art, String> {
     let art = if prefs.texture_pack.is_empty() {
         Art::builtin(prefs.look)
     } else {
-        match crate::textures::load(root, &prefs.texture_pack) {
-            Ok(terrain) => Art {
-                look: prefs.look,
-                terrain,
-            },
-            Err(err) => {
-                *error = err.to_string();
-                prefs.texture_pack.clear();
-                Art::builtin(prefs.look)
-            }
-        }
+        Art::with_terrain(
+            prefs.look,
+            crate::textures::load(root, &prefs.texture_pack).map_err(|e| e.to_string())?,
+        )
     };
-    crate::item_art::install(ctx, &art.terrain);
-    art
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let dir = root
+            .join("mobpacks")
+            .join(prefs.look.name().to_ascii_lowercase());
+        match std::fs::symlink_metadata(&dir) {
+            Ok(_) => return art.with_skins(Some(dir)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Ok(art)
+}
+
+fn startup_art(root: &Path, prefs: &mut Preferences) -> (Art, String) {
+    let mut error = String::new();
+    let art = prepare(root, prefs).unwrap_or_else(|e| {
+        error = e;
+        // There is no preceding GPU generation on startup. A malformed
+        // mob override must not displace a working terrain PNG.
+        if !prefs.texture_pack.is_empty() {
+            if let Ok(terrain) = crate::textures::load(root, &prefs.texture_pack) {
+                return Art::with_terrain(prefs.look, terrain);
+            }
+            prefs.texture_pack.clear();
+            // The terrain failed before any local skins could be read.
+            // Retry those independently against the built-in terrain.
+            return prepare(root, prefs).unwrap_or_else(|_| Art::builtin(prefs.look));
+        }
+        Art::builtin(prefs.look)
+    });
+    (art, error)
 }
 
 pub(super) fn install(
@@ -37,9 +81,13 @@ pub(super) fn install(
     renderer: &RenderState,
     smoke: bool,
 ) -> (Wardrobe, String) {
-    let mut error = String::new();
-    let art = install_atlas(ctx, root, prefs, &mut error);
-    let gpu = TerrainGpu::new(renderer, &art);
+    let (art, mut error) = startup_art(root, prefs);
+    renderer
+        .renderer
+        .write()
+        .callback_resources
+        .insert(Installed::new(prefs, error.clone()));
+    let gpu = TerrainGpu::new(renderer, &art, Some(ctx));
     let skin = crate::skin::load(root, &prefs.skin).unwrap_or_else(|err| {
         prefs.skin.clear();
         error = err.to_string();
@@ -105,17 +153,163 @@ impl Desktop {
         }
         self.settings_open = false;
         self.prefs.apply_scale(ctx, false);
-        let art = install_atlas(ctx, &self.root, &mut self.prefs, &mut self.error);
-        if let Some(gpu) = self
+        self.start_repaint(ctx);
+    }
+
+    fn start_repaint(&mut self, ctx: &egui::Context) {
+        let root = self.root.clone();
+        let prefs = self.prefs.clone();
+        let before = self
             .renderer
             .renderer
-            .write()
+            .read()
             .callback_resources
-            .get_mut::<TerrainGpu>()
-        {
-            gpu.apply_art(&self.renderer.queue, &art);
+            .get::<TerrainGpu>()
+            .expect("installed art")
+            .terrain_snapshot();
+        let job = move || {
+            let art = prepare(&root, &prefs)?;
+            let update = crate::textures::TerrainUpdate::changed(&before, &art.terrain);
+            Ok((art, update))
+        };
+        #[cfg(target_arch = "wasm32")]
+        self.publish_art(ctx, job());
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Err(err) = self.refresh.start(job) {
+            self.publish_art(ctx, Err(err));
+        } else {
+            ctx.request_repaint();
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn poll_art(&mut self, ctx: &egui::Context) {
+        // A second open panel may still be editing the terrain pack. Its close
+        // will supersede the pending generation before it can be installed.
+        if self.settings_open {
+            return;
+        }
+        if let Some(ready) = self.refresh.poll() {
+            self.publish_art(ctx, ready);
+        }
+        if self.refresh.pending() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+        }
+    }
+
+    fn publish_art(&mut self, ctx: &egui::Context, ready: Result<Ready, String>) {
+        match ready {
+            Ok((art, update)) => {
+                let mut renderer = self.renderer.renderer.write();
+                if let Some(gpu) = renderer.callback_resources.get_mut::<TerrainGpu>() {
+                    let changed = gpu.apply_edit(&self.renderer.queue, &art, update.as_ref());
+                    debug_assert_eq!(changed, update.is_some());
+                    let previous = renderer
+                        .callback_resources
+                        .insert(Installed::new(&self.prefs, String::new()));
+                    // A retry only retires its own message. Save or connection
+                    // errors can arrive while the painter is still loading.
+                    if let Some(last) = previous.filter(|art| !art.problem.is_empty()) {
+                        if last.problem == self.error {
+                            self.error.clear();
+                        }
+                        if self
+                            .feedback
+                            .as_ref()
+                            .is_some_and(|(_, msg)| *msg == last.problem)
+                        {
+                            self.feedback = None;
+                        }
+                    }
+                    drop(renderer);
+                    if let Some(update) = update {
+                        update.icons.install(ctx);
+                    }
+                }
+            }
+            Err(e) => {
+                let mut renderer = self.renderer.renderer.write();
+                let last = renderer
+                    .callback_resources
+                    .get_mut::<Installed>()
+                    .expect("installed art");
+                last.rollback(&mut self.prefs, &e);
+                self.error.clone_from(&last.problem);
+                if self.menu == super::Menu::Play {
+                    self.feedback = Some((web_time::Instant::now(), self.error.clone()));
+                }
+            }
         }
 
         self.save_preferences();
     }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn game_repaints_use_the_classic_folder_and_startup_keeps_the_valid_layer() {
+    use image::{Rgba, RgbaImage};
+    use std::{fs, sync::Arc};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    fs::create_dir(root.join("texturepacks")).unwrap();
+    let terrain = root.join("texturepacks/field.png");
+    let field = Rgba([92, 16, 213, 255]);
+    RgbaImage::from_pixel(256, 384, field)
+        .save(&terrain)
+        .unwrap();
+    let mut prefs = Preferences::load(root);
+    prefs.texture_pack = "field.png".into();
+    for look in Look::ALL {
+        prefs.look = look;
+        let folder = root.join("mobpacks").join(look.name().to_ascii_lowercase());
+        fs::create_dir_all(&folder).unwrap();
+        let cow = crate::textures::mob::catalog().skin("Cow").unwrap();
+        let file = folder.join("Cow.png");
+        let paint = |value| {
+            RgbaImage::from_pixel(cow.size.0, cow.size.1, Rgba([value, 0, 0, 255]))
+                .save(&file)
+                .unwrap()
+        };
+        let at = (cow.origin[0], cow.origin[1]);
+        paint(90u8);
+        let first = prepare(root, &prefs).unwrap();
+        paint(127);
+        let second = prepare(root, &prefs).unwrap();
+        assert_eq!((first.mobs[at][0], second.mobs[at][0]), (90, 127));
+        assert_eq!(second.terrain[(0, 0)], field);
+        assert!(second.skins.as_deref() == Some(folder.as_path()));
+
+        fs::write(&file, b"still saving").unwrap();
+        assert!(prepare(root, &prefs).is_err());
+        let (safe, error) = startup_art(root, &mut prefs);
+        assert!(error.contains("Cow.png"));
+        assert!(Arc::ptr_eq(&safe.mobs, &Art::builtin(look).mobs));
+        assert_eq!(safe.terrain[(0, 0)], field);
+        paint(190);
+        prefs.texture_pack = "missing.png".into();
+        let (safe, error) = startup_art(root, &mut prefs);
+        assert!(!error.is_empty());
+        assert_eq!(safe.mobs[at][0], 190);
+        assert!(safe.terrain == look.terrain());
+        assert!(prefs.texture_pack.is_empty());
+        prefs.texture_pack = "field.png".into();
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn failed_skin_edit_restores_the_published_art_and_preserves_other_options() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut prefs = Preferences::load(dir.path());
+    prefs.texture_pack = "first.png".into();
+    let mut last = Installed::new(&prefs, String::new());
+    prefs.look = Look::Classic;
+    prefs.texture_pack = "next.png".into();
+    prefs.music = 0.24;
+    last.rollback(&mut prefs, "Cow.mask.png is incomplete");
+    assert_eq!(prefs.look, Look::Classic);
+    assert_eq!(prefs.texture_pack, "first.png");
+    assert_eq!(prefs.music, 0.24);
+    assert!(last.problem.contains("Cow.mask.png"));
 }

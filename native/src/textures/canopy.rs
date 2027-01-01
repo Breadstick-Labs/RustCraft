@@ -1,6 +1,8 @@
 //! Saplings use a single alpha mask. Leaves retain three independent
 //! faces so a pack may paint a different crown and underside.
-use super::{Look, Rgba, RgbaImage, Tile, grain, storybook, variants};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, Tile, grain, variants};
 use rustcraft_voxel::Block;
 
 const FIRST: u32 = 624;
@@ -108,13 +110,13 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     for id in [6, 18] {
         for face in 0..if id == 6 { 1 } else { 3 } {
             let source = id * 3 + face;
-            let built = super::builtin(pack, id, face);
+            let built = super::is_original_face(pack, id, face);
             for m in 3..if id == 6 { 10 } else { 12 } {
                 let block = Block::from_item(id as u16, m.into()).unwrap();
                 let slot = selector(block, face).unwrap() - FIRST;
                 for y in 0..16 {
                     for x in 0..16 {
-                        let pixel = if let Some(look) = built {
+                        let pixel = if built {
                             let raw = if id == 6 {
                                 let Some([r, g, b]) = sprites[m as usize - 3].sample(x, y) else {
                                     continue;
@@ -123,10 +125,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                             } else {
                                 leaf(m, face, x, y)
                             };
-                            Rgba(match look {
-                                Look::Classic => raw,
-                                Look::Storybook => storybook::pixel(id, face, x, y, raw),
-                            })
+                            Rgba(raw)
                         } else {
                             let raw = pack[(source % 16 * 16 + x, source / 16 * 16 + y)];
                             if id == 6 && raw[0] > raw[1] {
@@ -150,7 +149,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
 // The segmented outline grows down from the attachment. Never stretch
 // a one-pixel stem in the youngest state.
 fn hanging(pack: &RgbaImage, row: &mut RgbaImage) {
-    let built = super::builtin(pack, 6, 0);
+    let built = super::is_original_face(pack, 6, 0);
     for age in 0..=4 {
         let tip = 3 + age * 3;
         for y in 0..=tip {
@@ -174,16 +173,12 @@ fn hanging(pack: &RgbaImage, row: &mut RgbaImage) {
                     _ => [66, 150, 54],
                 };
                 let mut raw = [paint[0], paint[1], paint[2], 255];
-                match built {
-                    Some(Look::Storybook) => raw = storybook::pixel(6, 0, x, y, raw),
-                    None => {
-                        let source = pack[(2 * 16 + x, 16 + y)];
-                        let tint = variants::tint(source, Block::MangrovePropagule);
-                        if source[3] > 0 {
-                            raw = tint.0;
-                        }
+                if !built {
+                    let source = pack[(2 * 16 + x, 16 + y)];
+                    let tint = variants::tint(source, Block::MangrovePropagule);
+                    if source[3] > 0 {
+                        raw = tint.0;
                     }
-                    _ => {}
                 }
                 row[((7 + age) * 16 + x, y)] = Rgba(raw);
             }
@@ -217,7 +212,7 @@ fn roots(pack: &RgbaImage, row: &mut RgbaImage) {
         };
         let tile = ground_source(ROOT + slot);
         let face = tile % 3;
-        let built = super::builtin(pack, tile / 3, face);
+        let built = super::is_original_face(pack, tile / 3, face);
         for y in 0_u32..16 {
             for x in 0_u32..16 {
                 let (u, v) = if slot == 9 { (y, x) } else { (x, y) };
@@ -252,9 +247,8 @@ fn roots(pack: &RgbaImage, row: &mut RgbaImage) {
                 let [r, g, b] = rgb.map(|c| (c + dither).clamp(0, 255) as u8);
                 let shade = [r, g, b, 255];
                 row[(slot * 16 + x, 48 + y)] = match built {
-                    Some(Look::Classic) => Rgba(shade),
-                    Some(Look::Storybook) => Rgba(storybook::pixel(tile / 3, face, u, v, shade)),
-                    None => {
+                    true => Rgba(shade),
+                    false => {
                         let mut mixed = raw;
                         for i in 0..3 {
                             mixed[i] = ((u16::from(raw[i]) * 2 + u16::from(shade[i])) / 3) as u8;

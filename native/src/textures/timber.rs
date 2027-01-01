@@ -1,6 +1,6 @@
 //! Bark, growth rings and peeled faces travel together through the world,
 //! held models and the icon baker. The editable PNG stays 256 × 384.
-use super::{Look, Rgba, RgbaImage, grain, storybook};
+use super::{Rgba, RgbaImage, grain};
 use rustcraft_voxel::Block;
 
 const FIRST: u32 = 528;
@@ -126,7 +126,7 @@ fn detail(species: u32, slot: u32, x: u32, y: u32) -> Rgb {
 }
 
 pub(crate) fn sheet(pack: &RgbaImage, variants: &RgbaImage) -> RgbaImage {
-    let looks = [0, 1, 2].map(|face| super::builtin(pack, 17, face));
+    let looks = [0, 1, 2].map(|face| super::is_original_face(pack, 17, face));
     let mut sheet = RgbaImage::new(super::WIDTH, HEIGHT);
     for (u, v, out) in sheet.enumerate_pixels_mut() {
         let index = u / 16 + v / 16 * 16;
@@ -149,9 +149,8 @@ pub(crate) fn sheet(pack: &RgbaImage, variants: &RgbaImage) -> RgbaImage {
             let [r, g, b] = detail(species, slot, x, y);
             let base = [r, g, b, 255];
             Rgba(match looks[face as usize] {
-                Some(Look::Classic) => base,
-                Some(Look::Storybook) => storybook::pixel(17, face, x, y, base),
-                None => {
+                true => base,
+                false => {
                     // A custom face supplies its own grain, color and mask.
                     let mix = |a: u8, b: u8| ((u16::from(a) + 2 * u16::from(b)) / 3) as u8;
                     [mix(r, raw[0]), mix(g, raw[1]), mix(b, raw[2]), raw[3]]

@@ -8,7 +8,9 @@ mod horse;
 pub(crate) mod look;
 pub(crate) mod paint;
 pub(crate) mod projectiles;
+mod reef;
 pub(crate) mod rider;
+pub(crate) mod rig;
 mod shulker;
 mod wild;
 mod worn;
@@ -699,6 +701,17 @@ pub(crate) fn cuboid(
     half: [f32; 3],
     color: [f32; 3],
 ) {
+    emit_cuboid(vertices, feet, yaw, offset, half, color)
+}
+
+fn emit_cuboid<V: From<Vertex>>(
+    vertices: &mut Vec<V>,
+    feet: [f32; 3],
+    yaw: f32,
+    offset: [f32; 3],
+    half: [f32; 3],
+    color: [f32; 3],
+) {
     let (s, c) = yaw.sin_cos();
     for axis in 0..3 {
         let u = (axis + 1) % 3;
@@ -723,27 +736,26 @@ pub(crate) fn cuboid(
                         corner.y,
                         s * corner.x + c * corner.z,
                     );
-                vertices.push(Vertex {
-                    tile: u32::MAX,
-                    pos: pos.to_array(),
-                    color: color.map(|x| x * if axis == 1 && sign > 0. { 1. } else { 0.84 }),
-                });
+                vertices.push(
+                    Vertex {
+                        tile: u32::MAX,
+                        pos: pos.to_array(),
+                        color: color.map(|x| x * if axis == 1 && sign > 0. { 1. } else { 0.84 }),
+                    }
+                    .into(),
+                );
             }
         }
     }
 }
 
-pub fn append_entity(
-    vertices: &mut Vec<Vertex>,
-    e: &rustcraft_survival::life::ActorView,
-    ornate: bool,
-) {
+pub fn append_entity(vertices: &mut Vec<Vertex>, e: &rustcraft_survival::life::ActorView) {
     use rustcraft_survival::life::Body;
     match e.body {
         Body::Shot { .. }
         | Body::Missile { .. }
         | Body::Thrown { .. }
-        | Body::ShulkerBullet { .. } => projectiles::draw(vertices, e, ornate),
+        | Body::ShulkerBullet { .. } => projectiles::draw(vertices, e),
         Body::Vehicle(kind, yaw) => crate::machine_art::vehicle(vertices, e.at, yaw, kind),
         Body::FallingBlock { .. } | Body::PrimedTnt(_) => {
             let (id, flash) = match e.body {
@@ -770,7 +782,7 @@ pub fn append_entity(
         Body::Creature(_) | Body::Young(_) => {
             CreatureModel::of(e)
                 .expect("creature body")
-                .append_with_style(vertices, e.at, ornate);
+                .append(vertices, e.at);
         }
     }
 }
@@ -783,26 +795,25 @@ mod tests {
 
     #[test]
     fn small_split_bodies_retain_their_own_layers_and_stay_inside_their_target() {
-        for ornate in [false, true] {
+        {
             for kind in [Creature::Slime, Creature::MagmaCube] {
                 let at = Vec3::new(-10.5, 64.125, 16.25);
                 let mut parts = Vec::new();
-                CreatureModel::Adult(kind, 0).append_with_style(&mut parts, at.to_array(), ornate);
+                CreatureModel::Adult(kind, 0).build(&mut parts, at.to_array());
                 let split = parts.len();
-                CreatureModel::Young(kind, 0).append_with_style(&mut parts, at.to_array(), ornate);
+                CreatureModel::Young(kind, 0).build(&mut parts, at.to_array());
                 let (adult, small) = parts.split_at(split);
                 assert_eq!(small.len() % 36, 0);
-                // Classic paints a face directly on the shell. Storybook
-                // also sculpts a rim. Verify actual painted front vertices.
+                // Verify the painted front vertices on the shell.
                 assert!(
-                    small.as_chunks::<36>().0.iter().any(|cube| cube[24..30]
+                    small
+                        .as_chunks::<36>()
+                        .0
                         .iter()
-                        .all(|v| v.tile != u32::MAX && v.tile > 255)),
+                        .any(|cube| cube[24..30].iter().all(|v| v.marking != 0)),
                     "missing face for {kind:?}"
                 );
-                if ornate {
-                    assert!(small.len() > 4 * 36, "missing rim for {kind:?}");
-                }
+
                 assert_eq!(adult.len(), small.len());
                 for (a, b) in adult.iter().zip(small) {
                     let offset = Vec3::from(b.pos) - at;
@@ -872,7 +883,7 @@ mod tests {
                 e.form = form;
                 e.at = [5.25, 64.125, -8.5];
                 let mut direct = Vec::new();
-                append_entity(&mut direct, &e, false);
+                append_entity(&mut direct, &e);
                 let at = Vec3::from(e.at);
                 let key = CreatureModel::of(&e).unwrap();
                 let model = models.entry(key).or_insert_with(|| {

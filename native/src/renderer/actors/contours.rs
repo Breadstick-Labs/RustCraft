@@ -76,12 +76,11 @@ impl Contours {
                     let Some(body) = models.get(model) else {
                         continue;
                     };
-                    pass.set_vertex_buffer(0, body.model.slice(..));
                     pass.set_vertex_buffer(
                         1,
                         buffer.slice((n * stride) as u64..((n + 1) * stride) as u64),
                     );
-                    pass.draw(0..body.count, copies.clone());
+                    body.draw(pass, copies.clone());
                 }
             }
             if let Some((buffer, count)) = &self.player_buffer {

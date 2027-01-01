@@ -122,18 +122,18 @@ mod tests {
     }
 
     #[test]
-    fn strider_shore_both_looks_change_color_and_frown_within_the_same_bounds() {
+    fn strider_shore_poses_change_color_and_frown_within_the_same_bounds() {
         let mut w = World::new(4);
         w.set(8, 116, 6, Block::Air);
         for body in [Body::Creature(Strider), Body::Young(Strider)] {
             let e = animal(body);
-            for ornate in [false, true] {
+            {
                 let mut model = CreatureModel::of(&e).unwrap();
                 let mut mesh = |surface| {
                     w.set(8, 115, 6, surface);
                     chill(&mut model, &w, &e, None);
                     let mut vertices = Vec::new();
-                    model.append_with_style(&mut vertices, [0.; 3], ornate);
+                    model.append(&mut vertices, [0.; 3]);
                     vertices
                 };
                 let warm = mesh(Block::Lava);

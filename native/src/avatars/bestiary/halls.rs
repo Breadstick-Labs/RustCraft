@@ -53,9 +53,7 @@ pub(super) fn sentinel(m: &mut Model) {
         m.part(a, [x, shoulder, 0], [w + 2, 7, 11], shade(coat, 13));
         m.part(a, [x, shoulder - length / 2, -1], [w, length, 9], coat);
         m.part(a, [x, shoulder - length + 3, -1], [w + 1, 3, 10], trim);
-        if m.ornate {
-            m.part(a, [x, shoulder + 1, -6], [w - 2, 2, 1], shade(trim, 17));
-        }
+
         if echo {
             m.part(j, [s * 11, 27, -2], [7, 4, 6], trim);
             for (x, y) in [(12, 30), (15, 31), (17, 28)] {
@@ -103,9 +101,6 @@ pub(super) fn sentinel(m: &mut Model) {
             m.pair(j, [3, 38, -1], [3, 3, 4], 0xec3942);
             m.part(j, [0, 39, 1], [5, 3, 3], 0xff5340);
             m.part(j, [0, 38, -2], [3, 2, 3], 0x491e30);
-            if m.ornate {
-                m.part(j, [1, 39, -3], [1, 1, 2], HONEY);
-            }
         }
         m.part(BODY, [0, 15, -6], [9, 5, 2], trim);
         m.part(BODY, [0, 15, -7], [5, 3, 1], HONEY);
@@ -136,9 +131,6 @@ pub(super) fn mineral(m: &mut Model) {
         m.part(j, [1, 10, -12], [6, 2, 2], EARTH);
         for (x, y, z) in [(-4, 24, -10), (9, 19, -7), (3, 27, 8), (-10, 7, 2)] {
             m.part(BODY, [x, y, z], [5, 5, 6], 0xffe65e);
-            if m.ornate {
-                m.part(BODY, [x - 1, y + 2, z - 3], [3, 2, 1], SHELL);
-            }
         }
         return;
     }
@@ -168,12 +160,7 @@ pub(super) fn mineral(m: &mut Model) {
         m.part(j, [0, 19, -11], [11, 2, 1], COAL);
     }
     for (y, z, w) in [(19, -6, 10), (23, 0, 7), (26, 5, 11)] {
-        m.pair(
-            j,
-            [13, y, z],
-            [w, 2, 2],
-            if m.ornate { 0xffc79c } else { 0xab8785 },
-        );
+        m.pair(j, [13, y, z], [w, 2, 2], 0xab8785);
     }
     m.part(j, [4, 30, 3], [6, 4, 8], COPPER);
 }

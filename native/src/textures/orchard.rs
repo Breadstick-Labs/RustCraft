@@ -1,5 +1,7 @@
 //! Brambles, tubers, ribbed cocoa pods and carved winter squash.
-use super::{Look, Rgba, RgbaImage, builtin};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, is_original_face};
 
 pub(crate) const FIRST: u32 = 2505;
 pub(crate) const TOP: u32 = 2208;
@@ -436,63 +438,45 @@ fn squash(slot: u32, x: u32, y: u32) -> usize {
     rind - usize::from(v < 2) - usize::from(v == 0)
 }
 
-fn palette(slot: u32, story: bool) -> &'static [u32] {
-    match (slot, story) {
-        (0..=3 | 19, false) => &[
+fn palette(slot: u32) -> &'static [u32] {
+    match slot {
+        0..=3 | 19 => &[
             0x182e22, 0x204733, 0x266344, 0x398055, 0x60a765, 0x98c969, 0x73122b, 0xb61931,
             0xe93346, 0xff9180,
         ],
-        (0..=3 | 19, true) => &[
-            0x212136, 0x195147, 0x215e50, 0x39905b, 0x6ab964, 0xc1db70, 0x671736, 0xb31b41,
-            0xff4150, 0xffb382,
-        ],
-        (4..=7, false) => &[
+
+        4..=7 => &[
             0x2d4518, 0x44671e, 0x5d8622, 0x7baa2e, 0xa2c648, 0xc4db69, 0x844a21, 0xbd7e32,
             0xe7a94a, 0xffdb72,
         ],
-        (4..=7, true) => &[
-            0x1b3831, 0x336731, 0x49802e, 0x77a92b, 0xb5d749, 0xe4ee83, 0x702e24, 0xbe6c29,
-            0xffad40, 0xffdf83,
-        ],
-        (8 | 11 | 14, false) => &[0x363922, 0x51532a, 0x6f772c, 0x8c9a3e, 0xa2ae48, 0xd3d777],
-        (8 | 11 | 14, true) => &[0x3c2e31, 0x554331, 0x70732a, 0x939a30, 0xb8c448, 0xeff586],
-        (9 | 12, false) => &[0x573624, 0x7e562a, 0xa07237, 0xc59c4c, 0xdbb468, 0xfbe692],
-        (9 | 12, true) => &[0x4d2530, 0x75422c, 0x97612e, 0xc88d4e, 0xeeb75d, 0xffea96],
-        (10 | 13, false) => &[0x552416, 0x81391a, 0xaa5227, 0xc9712b, 0xe19045, 0xfac47a],
-        (10 | 13, true) => &[0x541c2a, 0x822824, 0xb54623, 0xd85e24, 0xf88e36, 0xffce70],
-        (27 | 28 | 31, false) => &[0x344126, 0x526428, 0x889a31, 0xb6be49, 0xdeda62, 0xfbec92],
-        (27 | 28 | 31, true) => &[0x273633, 0x465a21, 0x779835, 0xc0c740, 0xf2df52, 0xffefa0],
-        (29 | 30, false) => &[0x653b1b, 0x895321, 0xbb7e29, 0xde9c38, 0xf9c54d, 0xffe596],
-        (29 | 30, true) => &[0x49282a, 0x803c1a, 0xc97021, 0xeb9625, 0xffcc54, 0xffecad],
-        (20, false) => &[
+
+        8 | 11 | 14 => &[0x363922, 0x51532a, 0x6f772c, 0x8c9a3e, 0xa2ae48, 0xd3d777],
+
+        9 | 12 => &[0x573624, 0x7e562a, 0xa07237, 0xc59c4c, 0xdbb468, 0xfbe692],
+
+        10 | 13 => &[0x552416, 0x81391a, 0xaa5227, 0xc9712b, 0xe19045, 0xfac47a],
+
+        27 | 28 | 31 => &[0x344126, 0x526428, 0x889a31, 0xb6be49, 0xdeda62, 0xfbec92],
+
+        29 | 30 => &[0x653b1b, 0x895321, 0xbb7e29, 0xde9c38, 0xf9c54d, 0xffe596],
+
+        20 => &[
             0x301b17, 0x48241c, 0x683424, 0x834c31, 0xa86b45, 0xc88a59, 0xe9af77,
         ],
-        (20, true) => &[
-            0x311728, 0x501e2c, 0x6c2e28, 0x904433, 0xbf6738, 0xe39558, 0xffc976,
-        ],
-        (21 | 23, false) => &[
+
+        21 | 23 => &[
             0x58361b, 0x825022, 0xac6e2d, 0xcb893b, 0xe0a64c, 0xf1c56a, 0xffdf87, 0x57662b,
             0x93aa34, 0xd2de55,
         ],
-        (21 | 23, true) => &[
-            0x57262a, 0x853927, 0xb96626, 0xd78435, 0xf2a243, 0xffcb62, 0xffe69a, 0x375833,
-            0x82b82c, 0xd9f268,
-        ],
-        (22, false) => &[
+
+        22 => &[
             0x441e16, 0x743318, 0x93471e, 0xc0692a, 0xe19439, 0xcf8734, 0xefbc52, 0xffdb72,
             0xfff2ad,
         ],
-        (22, true) => &[
-            0x45182b, 0x692332, 0x9b3724, 0xd36225, 0xf99736, 0xeb963c, 0xffc357, 0xffdf75,
-            0xfffbc2,
-        ],
-        (_, false) => &[
+
+        _ => &[
             0x28161a, 0x562519, 0x873618, 0xb44f1b, 0xda701d, 0xed8b26, 0xffb64b, 0x643a21,
             0x948433, 0xd1ba51,
-        ],
-        (_, true) => &[
-            0x2b1328, 0x561e29, 0x8d2e1c, 0xb94318, 0xe36a12, 0xff9024, 0xffc152, 0x643323,
-            0x948e25, 0xead94c,
         ],
     }
 }
@@ -503,7 +487,7 @@ pub(crate) fn portrait(tile: u32, x: u32, y: u32) -> Rgba<u8> {
     let Some(i) = cutout(slot, x, y) else {
         return Rgba([0; 4]);
     };
-    let [_, r, g, b] = palette(slot, false)[i].to_be_bytes();
+    let [_, r, g, b] = palette(slot)[i].to_be_bytes();
     Rgba([r, g, b, 255])
 }
 
@@ -524,9 +508,9 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     let mut art = RgbaImage::new(256, HEIGHT);
     for slot in 0..=LAST {
         let tile = parent(slot);
-        let look = builtin(pack, tile / 3, tile % 3);
-        let story = look == Some(Look::Storybook);
-        let colors = palette(slot, story);
+        let look = is_original_face(pack, tile / 3, tile % 3);
+
+        let colors = palette(slot);
         for x in 0..16 {
             for y in 0..16 {
                 let (u, v) = match slot {
@@ -536,7 +520,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                     26 => (15 - y, x),
                     _ => (x, y),
                 };
-                let mut shade = match slot {
+                let shade = match slot {
                     8..=14 => pod(slot, u, v),
                     15..=18 | 24..=26 => squash(slot, u, v),
                     _ => match cutout(slot, u, v) {
@@ -544,18 +528,10 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                         None => continue,
                     },
                 };
-                if story {
-                    // Merge the half-tones into broad planes of shadow.
-                    shade = match (slot, shade) {
-                        (0..=7, 2) => 1,
-                        (8..=13, 3) => 4,
-                        (15 | 18, 5) if v >= 10 => 4,
-                        _ => shade,
-                    };
-                }
+
                 let [_, r, g, b] = colors[shade].to_be_bytes();
                 let mut pixel = Rgba([r, g, b, 255]);
-                if look.is_none() {
+                if !look {
                     let edit = pack[(tile % 16 * 16 + u, tile / 16 * 16 + v)];
                     let base = super::pixel(tile / 3, tile % 3, u, v);
                     for c in 0..3 {
@@ -721,9 +697,7 @@ mod tests {
                 assert!(altered[tip][0] < art[tip][0]);
                 expected[tip] = altered[tip];
             }
-            if look == Look::Classic {
-                assert_eq!(expected, altered);
-            }
+            assert_eq!(expected, altered);
         }
     }
 }

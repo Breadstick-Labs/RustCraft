@@ -1,5 +1,7 @@
 //! Porous sulfur and the ribbed crystals that grow from cave walls.
-use super::{Look, Rgba, RgbaImage, builtin};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, is_original_face};
 
 pub(crate) const FIRST: u32 = 2441;
 pub(crate) const TOP: u32 = 2144;
@@ -129,16 +131,10 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     for slot in 0..=PORTRAIT {
         let stone = slot < 3;
         let parent = source(if stone { POTENT } else { SPIKE }, slot);
-        let look = builtin(pack, parent / 3, parent % 3);
-        let palette: [u32; 8] = if look == Some(Look::Storybook) {
-            [
-                0x916036, 0xad753c, 0xcd9745, 0xe5b854, 0xefd975, 0xfce98b, 0xffea91, 0xfff5b7,
-            ]
-        } else {
-            [
-                0x8c7029, 0xaa8d39, 0xc2ac4a, 0xd5c254, 0xe4d660, 0xede477, 0xf4ee90, 0xfbf8a9,
-            ]
-        };
+        let look = is_original_face(pack, parent / 3, parent % 3);
+        let palette: [u32; 8] = [
+            0x8c7029, 0xaa8d39, 0xc2ac4a, 0xd5c254, 0xe4d660, 0xede477, 0xf4ee90, 0xfbf8a9,
+        ];
         for y in 0..16 {
             for x in 0..16 {
                 let shade = if stone {
@@ -148,11 +144,6 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                 } else {
                     continue;
                 };
-                let shade = match (look, shade) {
-                    (Some(Look::Storybook), 7 | 8) => 8,
-                    (Some(Look::Storybook), 4) if stone => 5,
-                    _ => shade,
-                };
                 let [_, r, g, b] = palette[shade - 1].to_be_bytes();
                 let mut pixel = Rgba([r, g, b, 255]);
                 if (13..PORTRAIT).contains(&slot) {
@@ -160,7 +151,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                     pixel[0] = r - 28;
                     pixel[2] = b.saturating_add(32);
                 }
-                if look.is_none() {
+                if !look {
                     let edit = pack[(parent % 16 * 16 + x, parent / 16 * 16 + y)];
                     let base = super::pixel(parent / 3, parent % 3, x, y);
                     for c in 0..3 {

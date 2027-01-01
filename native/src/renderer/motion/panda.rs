@@ -1,5 +1,5 @@
 //! Use the unused low rest timers on gait 13. Foxes use the far end,
-//! boars never set a timer at rest. Both looks keep the same mesh.
+//! boars never set a timer at rest.
 use super::*;
 use rustcraft_survival::life::PandaPose;
 

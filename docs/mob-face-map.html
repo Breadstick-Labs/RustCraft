@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Mob face map · RustCraft Studio</title>
+<style>
+  :root { color-scheme:dark; font:16px/1.45 system-ui,sans-serif; color:#eff1e9; background:#10181d; --gold:#ffcf72; --line:#385058 }
+  * { box-sizing:border-box }
+  body { width:min(94%,1200px); margin:2rem auto }
+  h1,h2,p,fieldset { margin:0 }
+  h1 { font-size:clamp(1.7rem,4vw,2.6rem); letter-spacing:-.04em }
+  h2 { font-size:1.08rem; overflow-wrap:anywhere }
+  .brand { font:bold .8rem/1.4 ui-monospace,monospace; letter-spacing:.12em; color:#7addc5 }
+  p,small,label,th { color:#c0cfcf }
+  code,td,output { font-family:ui-monospace,monospace; font-size:.88rem }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:.8rem; flex-wrap:wrap }
+  .inputs,main { display:grid; gap:1rem; margin:1.25rem 0 }
+  .inputs { grid-template-columns:1fr 1fr }
+  main { grid-template-columns:minmax(0,1fr) 22rem }
+  label,fieldset,article { min-width:0 }
+  label { display:block; font-size:.9rem }
+  input,button,select,::file-selector-button { font:inherit; color:inherit; background:#0e181c; border:1px solid #55747b; border-radius:4px; padding:.45rem .65rem }
+  ::file-selector-button { cursor:pointer; margin-right:.8rem; background:#254449; color:#dffdf6 }
+  input,select { display:block; width:100%; margin:.25rem 0 }
+  select#zoom { display:inline-block; width:auto; margin:0 0 0 .4rem }
+  input[type=file] { padding:.2rem }
+  button,select { cursor:pointer }
+  :focus-visible { outline:3px solid #83e4d2; outline-offset:2px }
+  :disabled { opacity:.65; cursor:default }
+  fieldset,article { border:1px solid var(--line); background:#19282e; padding:1rem; border-radius:8px }
+  #viewport { height:clamp(300px,55vh,650px); overflow:auto; margin:.9rem 0; padding:16px; background:#131c21; border:1px solid var(--line) }
+  #paper { position:relative; margin:0 auto; background:repeating-conic-gradient(#283b41 0 25%,#34484d 0 50%) 0 / 18px 18px }
+  #sheet { width:100%; height:100%; image-rendering:pixelated; display:block; cursor:crosshair }
+  #highlight { position:absolute; pointer-events:none; outline:2px solid var(--gold); box-shadow:0 0 0 4px #111; outline-offset:1px }
+  #highlight.sail { background:linear-gradient(to bottom left, #101215bc 49.5%, var(--gold) 49.7% 50.3%, transparent 50.5%) }
+  #example { width:min(90%,420px); margin:auto; padding:3rem 0 0; text-align:center }
+  svg { width:100%; display:block; margin-bottom:1rem }
+  #status { min-height:1.5em }
+  #status.problem { color:#ff9985 }
+  #coords { color:var(--gold); font-weight:bold }
+  fieldset label,table { margin-top:.75rem }
+  table { width:100%; border-collapse:collapse; text-align:left; white-space:nowrap }
+  th { font-weight:normal; font-size:.8rem }
+  td,th { padding:.3rem .1rem; border-bottom:1px solid var(--line) }
+  td button { width:100%; text-align:left; padding:.24rem .5rem }
+  tr:has([aria-pressed=true]) { color:var(--gold) }
+  [aria-pressed=true] { background:var(--gold); color:#2d200f }
+  #detail { display:block; margin:.6rem 0; font-size:.83rem }
+  @media (max-width:800px) {
+    main,.inputs { grid-template-columns:minmax(0,1fr) }
+    #viewport { height:42vh; min-height:320px }
+    body { margin:1rem auto }
+    article,fieldset { padding:.75rem }
+    td { font-size:.8rem }
+  }
+</style>
+<header>
+  <div class="brand">RUSTCRAFT STUDIO</div>
+  <h1>Mob face map</h1>
+  <p>Choose <code>parts.csv</code> and a skin, mask or coat PNG from the same look. Both files stay on this device.</p>
+</header>
+<div class="inputs">
+  <label>1 · Part list<input id="csv" type="file" accept=".csv"></label>
+  <label>2 · Paint sheet<input id="png" type="file" accept=".png"></label>
+</div>
+<p role="status" id="status">Try the files in <code>native/assets/mobs/classic</code> with <code>Cow.png</code>.</p>
+<main>
+  <article>
+    <div class="row"><h2 id="title">Box net</h2>
+      <label>Zoom<select id="zoom" disabled><option value="">Fit</option><option>1</option><option>2</option><option>4</option><option>8</option><option>16</option><option>32</option></select></label>
+    </div>
+    <div id="viewport">
+      <div id="example">
+        <svg viewBox="0 0 400 160" role="img" aria-label="An unfolded box. Top and bottom sit above the side panels.">
+          <g stroke="#131c21" stroke-width="3" fill="#2b786f">
+            <path d="M76 0h124v70H76zM200 0h124v70H200zM0 70h76v90H0zM200 70h76v90H200zM276 70h124v90H276z"/>
+            <path d="M76 70h124v90H76z" fill="#ffcf72"/>
+          </g>
+          <g text-anchor="middle" fill="white" font-size="15">
+            <text x="138" y="40">Top</text><text x="262" y="40">Bottom</text>
+            <text x="38" y="120">East</text><text fill="#2d200f" x="138" y="120">Front</text>
+            <text x="238" y="120">West</text><text x="338" y="120">Back</text>
+          </g>
+        </svg>
+        <p>Pick a part to see its six faces.<br>Click a pixel to find its part.</p>
+      </div>
+      <div id="paper" hidden><img id="sheet" alt="Pixel art sheet" draggable="false"><div id="highlight" hidden></div></div>
+    </div>
+    <div class="row"><output id="coords">No face selected</output><output id="pointer"></output></div>
+  </article>
+  <fieldset id="tools" disabled>
+    <h2>Paint coordinates</h2>
+    <label>Find a part<input id="filter" type="search" placeholder="Try muzzle or hoof"></label>
+    <label>Part<select id="part"></select></label>
+    <small id="detail"></small>
+    <table>
+      <thead><tr><th>Face</th><th>Left, top</th><th>Size</th></tr></thead>
+      <tbody id="faces"></tbody>
+    </table>
+  </fieldset>
+</main>
+<p>Count from zero at the top left, rightward and downward. For cropped or mirrored attachments, check the model’s UVs inside the highlighted panel. Edit a copy in your pixel editor, then press F5 in desktop Studio.</p>
+<script>
+'use strict'
+const byId = id => document.getElementById(id)
+const csv = byId('csv'), png = byId('png'), statusLine = byId('status')
+const sheet = byId('sheet'), paper = byId('paper'), viewport = byId('viewport')
+const filter = byId('filter'), select = byId('part'), zoom = byId('zoom')
+const frame = byId('highlight'), coords = byId('coords')
+let parts = [], face = 'Front', generation = 0
+
+function layout(text, name, width, height) {
+  const [header, ...rows] = text.trim().split(/\r?\n/)
+  if (header !== 'skin,part,joint,cx,cy,cz,sx,sy,sz,marks,u,v,width,height,depth,mode')
+    throw Error('Choose a RustCraft parts.csv file.')
+  const found = []
+  const names = new Set()
+  for (const row of rows) {
+    if (!row.startsWith(name + ',')) continue
+    const f = row.split(',')
+    const [, key, joint] = f
+    const [u,v,w,h,d] = f.slice(10,15).map(Number)
+    if (f.length !== 16 || !['fixed', 'tint'].includes(f[15]) || !/^\d{1,3}$/.test(joint) ||
+        !f.slice(3,6).every(n => /^-?\d{1,5}$/.test(n)) || !/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(key) || names.has(key) ||
+        ![u,v,w,h,d].every(Number.isSafeInteger) || Math.min(u,v) < 0 || Math.min(w,h,d) < 1 ||
+        u + 2*(w+d) > width || v + h+d > height)
+      throw Error('Part bounds or names disagree. Choose a PNG and CSV from the same look.')
+    names.add(key)
+    const faces = [
+      ['Front', u+d,v+d,w,h], ['Back', u+2*d+w,v+d,w,h],
+      ['East', u,v+d,d,h], ['West', u+d+w,v+d,d,h],
+      ['Top', u+d,v,w,d], ['Bottom', u+d+w,v,w,d],
+    ]
+    if (name === 'Dragon' && f[4] === '2') faces.length = 1
+    const location = name === 'Dragon'
+      ? ['Box', 'Tapered link', 'Two-sided sail'][f[4]] + ' ' + f[3]
+      : 'center (' + f.slice(3,6).join(', ') + ')'
+    found.push({ key, joint, material:f[15], location, faces, right:u+2*(w+d), bottom:v+d+h })
+  }
+  if (!found.length) throw Error('No entry for this PNG. Keep the original filename and select its matching part list.')
+  return found.sort((a,b) => a.key.localeCompare(b.key))
+}
+
+function scale() {
+  if (!parts.length) return
+  const fit = Math.min(16, (viewport.clientWidth - 32) / sheet.naturalWidth, (viewport.clientHeight - 32) / sheet.naturalHeight)
+  const z = Number(zoom.value) || (fit >= 1 ? Math.floor(fit) : fit)
+  paper.style.width = sheet.naturalWidth * z + 'px'
+  paper.style.height = sheet.naturalHeight * z + 'px'
+  showFace()
+}
+
+function showFace() {
+  const part = parts.find(p => p.key === select.value)
+  const box = part?.faces.find(f => f[0] === face)
+  frame.hidden = !box
+  frame.classList.toggle('sail', part?.faces.length === 1)
+  coords.textContent = 'No face selected'
+  if (!box) return
+  const [, x, y, w, h] = box
+  const pct = (v,n) => v * 100 / n + '%'
+  Object.assign(frame.style, {left:pct(x,sheet.naturalWidth),top:pct(y,sheet.naturalHeight),
+    width:pct(w,sheet.naturalWidth),height:pct(h,sheet.naturalHeight)})
+  for (const button of byId('faces').querySelectorAll('button'))
+    button.setAttribute('aria-pressed', String(button.textContent === face))
+  coords.textContent = face + ' · (' + x + ', ' + y + ') to (' + (x+w-1) + ', ' + (y+h-1) + ') inclusive'
+  if (part.faces.length === 1) coords.textContent += ' · lower-left triangle'
+  const r = frame.getBoundingClientRect(), view = viewport.getBoundingClientRect()
+  if (r.left < view.left || r.right > view.right) viewport.scrollLeft += r.left-view.left-16
+  if (r.top < view.top || r.bottom > view.bottom) viewport.scrollTop += r.top-view.top-16
+}
+
+function showPart() {
+  const part = parts.find(p => p.key === select.value)
+  const body = byId('faces')
+  body.replaceChildren()
+  byId('detail').textContent = part ? 'Joint ' + part.joint + ' · ' + part.material + ' · ' + part.location : 'No matching parts'
+  if (part) {
+    if (!part.faces.some(f => f[0] === face)) face = 'Front'
+    for (const [name,x,y,w,h] of part.faces) {
+      const row = body.insertRow(), btn = document.createElement('button')
+      btn.textContent = name
+      btn.onclick = () => { face = name; showFace() }
+      row.insertCell().append(btn)
+      row.insertCell().textContent = x + ', ' + y
+      row.insertCell().textContent = w + ' × ' + h
+    }
+  }
+  showFace()
+}
+
+function filterParts(key) {
+  const query = filter.value.trim().toLowerCase()
+  const options = parts.filter(p => p.key.toLowerCase().includes(query))
+  select.replaceChildren(...options.map(p => new Option(p.key, p.key)))
+  if (key) select.value = key
+  showPart()
+}
+
+function pixel(e) {
+  const r = sheet.getBoundingClientRect()
+  return [Math.floor((e.clientX - r.left) * sheet.naturalWidth / r.width),
+          Math.floor((e.clientY - r.top) * sheet.naturalHeight / r.height)]
+}
+sheet.onpointermove = e => { byId('pointer').textContent = pixel(e).join(', ') }
+sheet.onpointerleave = () => { byId('pointer').textContent = '' }
+sheet.onclick = e => {
+  const [x,y] = pixel(e)
+  for (const p of parts) {
+    const hit = p.faces.find(([,u,v,w,h]) => x >= u && x < u+w && y >= v && y < v+h)
+    if (!hit) continue
+    if (p.faces.length === 1) {
+      // Match the two-sided sail and its inset sample corners in the baker.
+      const [,u,v,w,h] = hit
+      if (Math.max(0,(x-u)*16-1)*(h*16-2) >= ((y-v+1)*16-1)*(w*16-2)) {
+        byId('pointer').textContent = 'Outside the sail'
+        return
+      }
+    }
+    filter.value = ''
+    face = hit[0]
+    filterParts(p.key)
+    return
+  }
+  byId('pointer').textContent = 'Gutter'
+}
+zoom.onchange = scale
+select.onchange = showPart
+filter.oninput = () => filterParts()
+window.onresize = scale
+
+async function readFiles() {
+  const request = ++generation
+  const list = csv.files[0], art = png.files[0]
+  const previous = select.value
+  parts = []
+  paper.hidden = true
+  byId('example').hidden = false
+  byId('tools').disabled = zoom.disabled = true
+  if (sheet.src) URL.revokeObjectURL(sheet.src)
+  sheet.removeAttribute('src')
+  filter.value = ''
+  filterParts()
+  byId('title').textContent = 'Box net'
+  statusLine.className = ''
+  statusLine.textContent = 'Choose both files to inspect the sheet.'
+  if (!list || !art) return
+  let url
+  try {
+    const match = /^([a-zA-Z][a-zA-Z0-9_]{0,63})(?:\.mask|\.coat)?\.png$/.exec(art.name)
+    if (!match || art.size > 4*1024*1024 || list.size > 2*1024*1024)
+      throw Error('Choose a parts.csv up to 2 MiB and a named mob PNG up to 4 MiB.')
+    const raw = new DataView(await art.slice(0,24).arrayBuffer())
+    if (raw.byteLength < 24 || raw.getUint32(0) !== 0x89504e47 || raw.getUint32(4) !== 0x0d0a1a0a ||
+        raw.getUint32(12) !== 0x49484452) throw Error('Expected a PNG header.')
+    const width = raw.getUint32(16), height = raw.getUint32(20)
+    if (!width || !height || width > 1024 || height > 1024) throw Error('Choose a PNG up to 1024 × 1024.')
+    const boxes = layout(await list.text(),match[1],width,height)
+    if (generation !== request) return
+    url = URL.createObjectURL(art)
+    sheet.src = url
+    await sheet.decode()
+    if (generation !== request) return
+    if (sheet.naturalWidth !== width || sheet.naturalHeight !== height) throw Error('PNG dimensions changed.')
+    parts = boxes
+    byId('title').textContent = art.name
+    statusLine.textContent = width + ' × ' + height + ' pixels · ' + parts.length + ' parts'
+    if (width - Math.max(...parts.map(p => p.right)) >= 8 || height - Math.max(...parts.map(p => p.bottom)) >= 8) {
+      statusLine.className = 'problem'
+      statusLine.textContent += ' · Unused space past the last part. Check that the look matches.'
+    }
+    byId('example').hidden = true
+    paper.hidden = false
+    byId('tools').disabled = zoom.disabled = false
+    filterParts(parts.some(p => p.key === previous) ? previous : null)
+    scale()
+  } catch (error) {
+    if (generation !== request) return
+    if (sheet.src) URL.revokeObjectURL(sheet.src)
+    sheet.removeAttribute('src')
+    statusLine.className = 'problem'
+    statusLine.textContent = error.message
+  } finally {
+    if (url && url !== sheet.src) URL.revokeObjectURL(url)
+  }
+}
+csv.onchange = png.onchange = readFiles
+</script>
+</html>

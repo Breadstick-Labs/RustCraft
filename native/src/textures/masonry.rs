@@ -298,7 +298,7 @@ mod tests {
     }
 
     #[test]
-    fn from_both_looks_and_one_slot_pack_edits() {
+    fn from_classic_and_one_slot_pack_edits() {
         for look in Look::ALL {
             let mut pack = look.terrain();
             let baseline = row(&pack);

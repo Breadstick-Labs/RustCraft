@@ -52,13 +52,11 @@ fn harness_colors_use_one_hover_joint_and_lower_the_goggles_only_on_adults() -> 
             assert_eq!(parts.len(), 1);
             let part = parts[0];
             assert!(keys.insert(part));
-            assert_eq!(part.tack_layer(), Some(0));
-            let mut plain = 0;
-            for ornate in [false, true] {
+            assert_eq!(part.attachment_layer(), Some(0));
+            {
                 let mut v = Vec::new();
-                part.append_with_style(&mut v, [0.; 3], ornate);
-                assert!(v.len() > plain);
-                plain = v.len();
+                part.append(&mut v, [0.; 3]);
+                assert!(!v.is_empty());
                 assert!(
                     v.iter()
                         .all(|p| p.tile == 52 && (1.0..4.2).contains(&p.pos[1]))
@@ -92,7 +90,7 @@ fn harness_colors_use_one_hover_joint_and_lower_the_goggles_only_on_adults() -> 
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
-fn harness_goggles_and_tints_remain_distinct_in_both_looks() -> Result<()> {
+fn harness_goggles_and_tints_remain_distinct() -> Result<()> {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let state = export::headless(&WgpuConfiguration::default())?;
     let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
@@ -153,15 +151,10 @@ fn hatchlings_resolve_the_right_body_and_motion_at_each_age() -> Result<()> {
             assert_eq!(matches!(entity.body, Body::Young(_)), young);
             let model = CreatureModel::of(entity).unwrap();
             assert!(keys.insert(model));
-            let mesh = |ornate| {
-                let mut vertices = Vec::new();
-                model.append_with_style(&mut vertices, [0.; 3], ornate);
-                vertices
-            };
-            let classic = mesh(false);
-            let story = mesh(true);
-            assert!(story.len() > classic.len());
-            for body in [&classic, &story] {
+            {
+                let mut classic = Vec::new();
+                model.append(&mut classic, [0.; 3]);
+                let body = &classic;
                 let mut low = f32::INFINITY;
                 let mut high = f32::NEG_INFINITY;
                 for v in body {
@@ -196,11 +189,10 @@ fn hatchlings_resolve_the_right_body_and_motion_at_each_age() -> Result<()> {
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
-fn hatchlings_keep_their_silhouette_and_replay_their_motion_in_both_looks() -> Result<()> {
+fn hatchlings_keep_their_silhouette_and_replay_their_motion() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let mut stage = Stage::new(&egui::Context::default(), state.clone(), &Art::default());
     let output = export::Readback::new(&state, [512, 384]);
-    let mut classic = Vec::new();
     for look in Look::ALL {
         stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
         for (name, offspring, gait, _, _) in FORMS {
@@ -238,11 +230,6 @@ fn hatchlings_keep_their_silhouette_and_replay_their_motion_in_both_looks() -> R
                     Ok(image)
                 };
                 let first = render("frame 0")?;
-                if look == Look::Classic {
-                    classic.push(first.clone());
-                } else {
-                    assert!(!classic.contains(&first), "unchanged {label}");
-                }
                 for option in ["front", "side", "back", "iso", "field frame 5"] {
                     render(option)?;
                 }

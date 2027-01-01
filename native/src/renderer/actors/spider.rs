@@ -64,11 +64,11 @@ mod tests {
     }
 
     #[test]
-    fn spider_jockey_back_meets_the_seated_archer_in_both_looks() {
-        for ornate in [false, true] {
+    fn spider_jockey_back_meets_the_seated_archer() {
+        {
             let mesh = |model: CreatureModel, y| {
                 let mut vertices = Vec::new();
-                model.append_with_style(&mut vertices, [0., y, 0.], ornate);
+                model.append(&mut vertices, [0., y, 0.]);
                 vertices
             };
             let ordinary = mesh(CreatureModel::Adult(Spider, 0), 0.);
@@ -98,7 +98,7 @@ mod tests {
                     .fold(f32::INFINITY, f32::min);
                 assert!(
                     (0.0..0.065).contains(&(top - hip)),
-                    "{kind:?} {ornate}: {top} vs {hip}"
+                    "{kind:?} : {top} vs {hip}"
                 );
             }
         }

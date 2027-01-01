@@ -1,7 +1,9 @@
 //! Enamel signal boxes, keyed bridge sockets and stencil plates.
 //! Each directional plane is drawn looking up the tile, then turned
 //! in the terrain shader's UV basis before upload.
-use super::{Look, Rgba, RgbaImage, automation::turn, builtin};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, automation::turn, is_original_face};
 use rustcraft_voxel::Block;
 
 pub(crate) const FIRST: u32 = 3977;
@@ -81,14 +83,6 @@ pub(crate) fn selector(b: Block, face: u32) -> u32 {
     FIRST + slot
 }
 
-pub(crate) fn back(block: Block) -> usize {
-    match selector(block, 3) - FIRST {
-        n @ 0..=35 => (n / 6) as usize,
-        n @ 48..=51 => (n - 48 + 6) as usize,
-        _ => unreachable!(),
-    }
-}
-
 // Ink, low and high steps in the cast shell, chamfer, porcelain,
 // signal, and key. The key is gold only on gated terminals.
 const CLASSIC: [[u32; 8]; 5] = [
@@ -108,25 +102,8 @@ const CLASSIC: [[u32; 8]; 5] = [
         0x170e1f, 0x2d2039, 0x40324e, 0x624970, 0x87668d, 0xcb93ca, 0xffe5ef, 0xefacea,
     ],
 ];
-const STORY: [[u32; 8]; 5] = [
-    [
-        0x412032, 0x78303a, 0xae4c37, 0xd87040, 0xffa95b, 0xffda88, 0xfffac8, 0xff5660,
-    ],
-    [
-        0x15273b, 0x224559, 0x236d70, 0x329984, 0x62cba2, 0xbceeb4, 0xffffd9, 0x48f6e0,
-    ],
-    [
-        0x301740, 0x552960, 0x694599, 0x8454c8, 0xb085eb, 0xe7aff6, 0xfff7f1, 0xff6b9d,
-    ],
-    [
-        0x1c142a, 0x302345, 0x463458, 0x5a536e, 0x807899, 0xc6aed5, 0xfff7e6, 0x6df9dd,
-    ],
-    [
-        0x21122f, 0x381e48, 0x54335a, 0x674477, 0x935e91, 0xe2a2c2, 0xfff1d9, 0xffbdc5,
-    ],
-];
 
-fn paint(slot: u32, x: u32, y: u32, story: bool) -> usize {
+fn paint(slot: u32, x: u32, y: u32) -> usize {
     let u = x.min(15 - x);
     let v = y.min(15 - y);
     let edge = u.min(v);
@@ -142,14 +119,14 @@ fn paint(slot: u32, x: u32, y: u32, story: bool) -> usize {
             (_, 5) if gated => 7,
             (_, 5) => 2,
             (1, 2) => 5,
-            _ if story => 4,
+
             _ => 3,
         };
     }
     if edge == 1 {
         return if gated {
             7
-        } else if story || (u.max(v) == 7) {
+        } else if u.max(v) == 7 {
             4
         } else {
             5
@@ -159,7 +136,7 @@ fn paint(slot: u32, x: u32, y: u32, story: bool) -> usize {
         return 7;
     }
     if edge == 2 || corner == 6 {
-        return if story { 2 } else { 3 };
+        return 3;
     }
     if edge == 3 || corner == 7 {
         return 0;
@@ -199,7 +176,7 @@ fn paint(slot: u32, x: u32, y: u32, story: bool) -> usize {
                 (7, 8..=10) if !gated => 5,
                 (6, 9..=10) if gated => 7,
                 (7, 8) if gated => 6,
-                _ if story => 1,
+
                 _ => 0,
             },
         };
@@ -244,11 +221,11 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
             _ => (4, 0, 0),
         };
         let parent = source(4394 + kind as u16, face);
-        let look = builtin(pack, parent / 3, parent % 3);
-        let story = look == Some(Look::Storybook);
-        let mut ramp = (if story { STORY } else { CLASSIC })[kind as usize];
+        let look = is_original_face(pack, parent / 3, parent % 3);
+
+        let mut ramp = (CLASSIC)[kind as usize];
         if slot < 36 && slot % 12 >= 6 {
-            ramp[7] = if story { 0xffed84 } else { 0xffcf43 }
+            ramp[7] = 0xffcf43
         }
         for y in 0..16 {
             for x in 0..16 {
@@ -258,9 +235,9 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                     3 => (15 - y, x),
                     _ => (x, y),
                 };
-                let [_, r, g, b] = ramp[paint(slot, u, v, story)].to_be_bytes();
+                let [_, r, g, b] = ramp[paint(slot, u, v)].to_be_bytes();
                 let mut pixel = Rgba([r, g, b, 255]);
-                if look.is_none() {
+                if !look {
                     let edit = pack[(parent % 16 * 16 + u, parent / 16 * 16 + v)];
                     let base = super::pixel(parent / 3, parent % 3, u, v);
                     for c in 0..3 {
@@ -277,7 +254,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
 }
 
 #[test]
-fn logic_runes_differ_and_guides_follow_world_uvs_in_both_looks() {
+fn logic_runes_differ_and_guides_follow_world_uvs() {
     use crate::terrain::{face_index, face_tile, tile_index};
     let mut designs = std::collections::HashSet::new();
     for look in Look::ALL {

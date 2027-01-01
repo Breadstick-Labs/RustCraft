@@ -1,11 +1,11 @@
 //! Shell panels use the same side seam, pearl caps and dark lining as the
 //! corresponding storage box. Each cuboid stays in its own local texture space.
-use super::{Vertex, cuboid};
+use super::rig::{Vertex, cuboid};
 use crate::textures::shulker::{FIRST, LINING};
 use glam::{Mat3, Vec3};
 use rustcraft_survival::life::ShulkerShell;
 
-pub(super) fn draw(out: &mut Vec<Vertex>, at: [f32; 3], state: u8, ornate: bool) {
+pub(super) fn draw(out: &mut Vec<Vertex>, at: [f32; 3], state: u8) {
     let start = out.len();
     let shell = ShulkerShell::decode(state);
     let open = f32::from(shell.open);
@@ -31,9 +31,11 @@ pub(super) fn draw(out: &mut Vec<Vertex>, at: [f32; 3], state: u8, ornate: bool)
                     ),
                 };
                 let fixed = |n: f32| 1 + (254. * n) as u32;
-                vertex.tile = (62 + u32::from(lid))
-                    | ((slot % 16 * 256 + fixed(u)) << 8)
-                    | ((slot / 16 * 256 + fixed(v)) << 20);
+                vertex.tile = 62 + u32::from(lid);
+                vertex.shell = [
+                    (slot % 16 * 256 + fixed(u)) as u16,
+                    (slot / 16 * 256 + fixed(v)) as u16,
+                ];
             }
         }
     }
@@ -41,32 +43,11 @@ pub(super) fn draw(out: &mut Vec<Vertex>, at: [f32; 3], state: u8, ornate: bool)
     let head = out.len();
     let core = [0., 0.5 + open * 0.5, 0.];
     let mut part = |offset, half, color| cuboid(out, core, 0., offset, half, color);
-    let gold = if ornate {
-        [1., 0.78, 0.39]
-    } else {
-        [0.98, 0.91, 0.53]
-    };
+    let gold = [0.98, 0.91, 0.53];
     part([0.; 3], [0.25; 3], gold);
     for side in [-1., 1.] {
         let x = side * 0.113;
         part([x, 0., -0.255], [0.041, 0.073, 0.01], [0.13, 0.06, 0.19]);
-        if ornate {
-            part(
-                [x - 0.012, 0.032, -0.269],
-                [0.018, 0.021, 0.006],
-                [1., 0.99, 0.81],
-            );
-            part(
-                [x, 0.113, -0.253],
-                [0.079, 0.018, 0.008],
-                [0.86, 0.46, 0.22],
-            );
-            part(
-                [side * 0.25, -0.09, 0.],
-                [0.01, 0.031, 0.126],
-                [1., 0.64, 0.28],
-            );
-        }
     }
     for vertex in &mut out[head..] {
         vertex.tile = 64;
@@ -111,9 +92,9 @@ fn shulker_shell_tracks_support_and_reuses_the_undyed_box_panels() {
                 });
             let model = CreatureModel::of(e).unwrap();
             assert!(model == CreatureModel::Adult(Creature::Shulker, face as u8 | open));
-            for ornate in [false, true] {
+            {
                 let mut mesh = Vec::new();
-                model.append_with_style(&mut mesh, e.at, ornate);
+                model.build(&mut mesh, e.at);
                 let delta = if open != 0 { up } else { Vec3::ZERO };
                 let mut low = Vec3::splat(f32::INFINITY);
                 let mut high = -low;
@@ -124,10 +105,11 @@ fn shulker_shell_tracks_support_and_reuses_the_undyed_box_panels() {
                     high = high.max(p);
                     match v.tile & 255 {
                         joint @ (62 | 63) => {
-                            let slot = ((v.tile >> 16) & 15) + (v.tile >> 28) * 16;
+                            let [u, t] = v.shell.map(u32::from);
+                            let slot = (u >> 8) + (t >> 8) * 16;
                             slots.insert(slot);
                             if slot == 0 {
-                                let y = (v.tile >> 24) & 15;
+                                let y = (t >> 4) & 15;
                                 assert!(if joint == 62 { y >= 8 } else { y <= 8 });
                             }
                         }
@@ -141,7 +123,7 @@ fn shulker_shell_tracks_support_and_reuses_the_undyed_box_panels() {
                 assert_eq!(slots, [0, 1, 2, LINING - FIRST].into());
                 assert_eq!(low, Vec3::new(-0.5, 0., -0.5) + delta.min(Vec3::ZERO));
                 assert_eq!(high, Vec3::new(0.5, 1., 0.5) + delta.max(Vec3::ZERO));
-                assert_eq!(mesh.len(), if ornate { 11 * 36 } else { 5 * 36 });
+                assert_eq!(mesh.len(), 5 * 36);
             }
         }
     }

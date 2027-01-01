@@ -4,44 +4,56 @@ use image::{Rgba, RgbaImage};
 
 pub(super) const LEVELS: u32 = 5;
 
-pub(super) fn reduce(source: &RgbaImage, level: u32) -> RgbaImage {
-    let step = 1 << level;
-    let side = 16 / step;
-    let mut pixels = RgbaImage::new(source.width() / step, source.height() / step);
+/// Reduce each face once. Keep the original alpha weights and color sums
+/// until emission. Rounded colors and adjusted cutout edges must never
+/// become inputs to the next level.
+pub(super) fn smaller(source: &RgbaImage) -> [RgbaImage; LEVELS as usize - 1] {
+    let mut levels = std::array::from_fn(|i| {
+        RgbaImage::new(source.width() >> (i + 1), source.height() >> (i + 1))
+    });
     for y in (0..source.height()).step_by(16) {
         for x in (0..source.width()).step_by(16) {
             let mut mask = true;
             let mut covered = 0;
-            for v in 0..side {
-                for u in 0..side {
-                    let mut sums = [0u32; 3];
-                    let mut weight = 0;
-                    for j in y + v * step..y + (v + 1) * step {
-                        for i in x + u * step..x + (u + 1) * step {
-                            let [r, g, b, a] = source[(i, j)].0.map(u32::from);
-                            mask &= a == 0 || a == 255;
-                            covered += u32::from(a >= 128);
-                            weight += a;
-                            sums[0] += a * r;
-                            sums[1] += a * g;
-                            sums[2] += a * b;
-                        }
-                    }
-                    // Straight RGBA for the shader. Hidden RGB in transparent pack
-                    // pixels must never bleed onto a leaf, fence or flower.
-                    let [r, g, b] = sums.map(|n| ((n + weight / 2) / weight.max(1)) as u8);
-                    let count = step * step;
-                    let alpha = ((weight + count / 2) / count) as u8;
-                    pixels[(x / step + u, y / step + v)] = Rgba([r, g, b, alpha]);
+            // A 16² face fits in four KiB. Even all-white sums fit in u32.
+            let mut face = [[0u32; 4]; 256];
+            for v in 0..16 {
+                for u in 0..16 {
+                    let [r, g, b, a] = source[(x + u, y + v)].0.map(u32::from);
+                    mask &= a == 0 || a == 255;
+                    covered += u32::from(a >= 128);
+                    face[(v * 16 + u) as usize] = [r * a, g * a, b * a, a];
                 }
             }
-            if mask && (1..256).contains(&covered) {
-                let target = (covered + step * step / 2) / (step * step);
-                preserve_mask(&mut pixels, x / step, y / step, side, target);
+            let mut side = 16;
+            for image in &mut levels {
+                let stride = side;
+                side /= 2;
+                let step = 16 / side;
+                let count = step * step;
+                let (left, top) = (x / step, y / step);
+                for v in 0..side {
+                    for u in 0..side {
+                        // Each output overwrites only inputs already visited.
+                        let i = ((v * stride + u) * 2) as usize;
+                        let j = i + stride as usize;
+                        let sum = std::array::from_fn(|c| {
+                            face[i][c] + face[i + 1][c] + face[j][c] + face[j + 1][c]
+                        });
+                        face[(v * side + u) as usize] = sum;
+                        let [r, g, b, weight] = sum;
+                        let [r, g, b] = [r, g, b].map(|n| ((n + weight / 2) / weight.max(1)) as u8);
+                        let alpha = ((weight + count / 2) / count) as u8;
+                        image[(left + u, top + v)] = Rgba([r, g, b, alpha]);
+                    }
+                }
+                if mask && (1..256).contains(&covered) {
+                    preserve_mask(image, left, top, side, (covered + count / 2) / count);
+                }
             }
         }
     }
-    pixels
+    levels
 }
 
 // Keep the closest representable number of passing texels at the 0.5
@@ -85,8 +97,7 @@ mod tests {
                 _ => [255, 255, 255, 0],
             })
         });
-        for level in 1..LEVELS {
-            let mip = reduce(&image, level);
+        for (mip, level) in smaller(&image).into_iter().zip(1..LEVELS) {
             let side = 16 >> level;
             assert_eq!(mip.dimensions(), (2 * side, 2 * side));
             let mut covered = 0;
@@ -109,12 +120,22 @@ mod tests {
             let v = if x % 2 == 0 { 30 } else { 220 };
             Rgba([v, v, v, 255])
         });
-        for level in 1..LEVELS {
-            assert!(
-                reduce(&image, level)
-                    .pixels()
-                    .all(|p| p.0 == [125, 125, 125, 255])
-            );
+        for mip in smaller(&image) {
+            assert!(mip.pixels().all(|p| p.0 == [125, 125, 125, 255]));
         }
+    }
+
+    #[test]
+    fn faint_colors_survive_rounding_at_intermediate_levels() {
+        let mut image = RgbaImage::new(16, 16);
+        image[(0, 0)] = Rgba([255, 0, 0, 1]);
+        image[(2, 0)] = Rgba([0, 0, 255, 127]);
+        let [half, quarter, eighth, last] = smaller(&image);
+        // This red sample is invisible at half size. It still contributes
+        // one part in 128 to the color of each coarser level.
+        assert_eq!(half[(0, 0)].0, [255, 0, 0, 0]);
+        assert_eq!(quarter[(0, 0)].0, [2, 0, 253, 8]);
+        assert_eq!(eighth[(0, 0)].0, [2, 0, 253, 2]);
+        assert_eq!(last[(0, 0)].0, [2, 0, 253, 1]);
     }
 }

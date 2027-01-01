@@ -63,10 +63,8 @@ fn sherds_follow_each_pot_face_in_the_world_pass() -> anyhow::Result<()> {
                                 "{look:?} turn {turn} side {side} item {item} at {x},{y}"
                             );
                             if ink == b'5' {
-                                // Warm gold in Classic, turquoise in Storybook.
-                                assert_eq!(
+                                assert!(
                                     pixel[0] > pixel[2],
-                                    look == Look::Classic,
                                     "{look:?} item {item} highlight {pixel:?}"
                                 );
                             }

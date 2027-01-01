@@ -1,6 +1,6 @@
 //! Village fittings. Brass, split cedar and the manuscript are painted
 //! on the same sixteen-unit grid as the supports and sloping book rest.
-use super::{Look, Rgba, RgbaImage, builtin};
+use super::{Rgba, RgbaImage, is_original_face};
 use rustcraft_voxel::Block;
 
 pub(crate) const FIRST: u32 = 2761;
@@ -53,12 +53,8 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
     }
 }
 
-fn brass(x: u32, y: u32, story: bool) -> u32 {
-    let gold = if story {
-        [0x773e24, 0xb56727, 0xe69c36, 0xfac455, 0xffe49a, 0xfff4c2]
-    } else {
-        [0x703716, 0xb6600b, 0xe79712, 0xffc721, 0xffe45a, 0xffffba]
-    };
+fn brass(x: u32, y: u32) -> u32 {
+    let gold = [0x703716, 0xb6600b, 0xe79712, 0xffc721, 0xffe45a, 0xffffba];
     // Narrow flash left of centre, chased band and a square boss.
     let shine = match (x, y) {
         (7 | 8, 13..) => 0,
@@ -68,19 +64,15 @@ fn brass(x: u32, y: u32, story: bool) -> u32 {
         (5 | 6, 4 | 10) => 5,
         (_, 4 | 10) => 4,
         (6, _) => 5,
-        (7, _) if story => 4,
+
         (5 | 10, _) => 2,
         _ => 3,
     };
     gold[shine]
 }
 
-fn ashlar(x: u32, y: u32, story: bool) -> u32 {
-    let stone = if story {
-        [0x514852, 0x776b6b, 0x988e84, 0xb4ac9b, 0xd3cdb9]
-    } else {
-        [0x44434a, 0x605e65, 0x81838b, 0xa4a3a3, 0xcac6bc]
-    };
+fn ashlar(x: u32, y: u32) -> u32 {
+    let stone = [0x44434a, 0x605e65, 0x81838b, 0xa4a3a3, 0xcac6bc];
     let nick = (x + y / 4 * 3) % 8;
     stone[match (y % 4, nick) {
         (3, _) => 0,
@@ -91,46 +83,36 @@ fn ashlar(x: u32, y: u32, story: bool) -> u32 {
     }]
 }
 
-fn timber(x: u32, y: u32, story: bool) -> u32 {
-    let wood = if story {
-        [0x502b2b, 0x783e2e, 0x9d5638, 0xb97644, 0xd8975b, 0xf0bb78]
-    } else {
-        [0x482616, 0x683717, 0x915125, 0xb97133, 0xe0994a, 0xffc56d]
-    };
+fn timber(x: u32, y: u32) -> u32 {
+    let wood = [0x482616, 0x683717, 0x915125, 0xb97133, 0xe0994a, 0xffc56d];
     let knot = (x + 5 * (y / 4)) % 16;
     wood[match (y % 4, knot) {
         (3, _) => 0,
         (0, 0..=2) => 4,
         (0, _) => 5,
         (1, 4..=6) | (2, 3..=7) => 2,
-        (2, _) if story => 3,
+
         (2, _) => 2,
         (1, 8..=13) => 4,
         _ => 3,
     }]
 }
 
-fn surface(slot: u32, x: u32, y: u32, story: bool) -> u32 {
+fn surface(slot: u32, x: u32, y: u32) -> u32 {
     let edge = x.min(15 - x).min(y.min(15 - y));
     match slot {
-        0 => brass(x, y, story),
-        1 => ashlar(x, y, story),
-        2 => timber(x, y + 3, story),
+        0 => brass(x, y),
+        1 => ashlar(x, y),
+        2 => timber(x, y + 3),
         // Pegged end boards read continuously across the seams between
         // wall and floor even as the fill level changes.
         3 => match (x, y) {
             (1 | 14, 1 | 13) => 0x493235,
             (1 | 14, 2 | 14) => 0xe2a361,
-            _ => timber(x, y, story),
+            _ => timber(x, y),
         },
         4 => match edge {
-            0 => {
-                if story {
-                    0xfac785
-                } else {
-                    0xf6b358
-                }
-            }
+            0 => 0xf6b358,
             1 => {
                 if x == y || x + y == 15 {
                     0x66402c
@@ -138,15 +120,11 @@ fn surface(slot: u32, x: u32, y: u32, story: bool) -> u32 {
                     0xb57741
                 }
             }
-            _ => timber(x, y, story),
+            _ => timber(x, y),
         },
-        5 => timber(y, x, story),
+        5 => timber(y, x),
         6 | 7 => {
-            let soil = if story {
-                [0x502f31, 0x70402c, 0x945736, 0xad7646]
-            } else {
-                [0x452514, 0x673719, 0x884e2d, 0xad6c36]
-            };
+            let soil = [0x452514, 0x673719, 0x884e2d, 0xad6c36];
             let patch = ((x + y / 3) / 3 + (y + x / 5) / 2 * 3) % 4;
             match (x, y) {
                 (3..=4, 5) | (5, 4) | (9..=10, 11) | (11, 10) | (8..=9, 3) | (5..=6, 9)
@@ -155,13 +133,7 @@ fn surface(slot: u32, x: u32, y: u32, story: bool) -> u32 {
                     0xfff4ce
                 }
                 (3..=4, 6) | (11, 11) | (7..=8, 4) | (5, 10) if slot == 7 => 0xcfbfa0,
-                (5..=6, 6) | (7, 5) | (10..=11, 8) | (9, 9) => {
-                    if story {
-                        0xb5b75f
-                    } else {
-                        0x94a63d
-                    }
-                }
+                (5..=6, 6) | (7, 5) | (10..=11, 8) | (9, 9) => 0x94a63d,
                 (6..=7, 7) | (10..=11, 9) => 0x595f25,
                 _ => soil[patch as usize],
             }
@@ -177,9 +149,9 @@ fn surface(slot: u32, x: u32, y: u32, story: bool) -> u32 {
                 }
             }
             (4 | 11, 6..=13) => 0xe4ad65,
-            _ => timber(x, y + 1, story),
+            _ => timber(x, y + 1),
         },
-        9 => timber(x, y, story),
+        9 => timber(x, y),
         _ => {
             // Invert the stand's world turn. The reader is at local -Z.
             let (x, y) = match (slot - 10) % 4 {
@@ -196,7 +168,7 @@ fn surface(slot: u32, x: u32, y: u32, story: bool) -> u32 {
                     (2..=4, 6 | 10) | (3..=5, 8) => 0x836051,
                     (5, 10) if x > 7 => 0xb45333,
                     (_, 4) => 0xe6c28c,
-                    _ if story => 0xffecbb,
+
                     _ => 0xfff6d2,
                 };
             }
@@ -204,7 +176,7 @@ fn surface(slot: u32, x: u32, y: u32, story: bool) -> u32 {
                 (2 | 13, 1 | 14) => 0xffdc70,
                 (_, 0 | 15) => 0x854427,
                 (_, 1) => 0xf0b25e,
-                _ => timber(x, y + 2, story),
+                _ => timber(x, y + 2),
             }
         }
     }
@@ -222,12 +194,12 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
             _ => (4290, 1),
         };
         let parent = source(id, face);
-        let look = builtin(pack, parent / 3, parent % 3);
+        let look = is_original_face(pack, parent / 3, parent % 3);
         for y in 0..16 {
             for x in 0..16 {
-                let [_, r, g, b] = surface(slot, x, y, look == Some(Look::Storybook)).to_be_bytes();
+                let [_, r, g, b] = surface(slot, x, y).to_be_bytes();
                 let mut color = Rgba([r, g, b, 255]);
-                if look.is_none() {
+                if !look {
                     let wash = pack[(parent % 16 * 16 + x, parent / 16 * 16 + y)];
                     let base = super::pixel(parent / 3, parent % 3, x, y);
                     for c in 0..3 {

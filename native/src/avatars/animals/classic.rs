@@ -19,7 +19,7 @@ impl Animal<'_> {
                 self.paint(Bottom, Sole);
                 for side in [Front, Back, NegX, PosX] {
                     if (x < 0) ^ (z < 0) {
-                        paint::coat_flipped(self.vertices, side, sock as usize);
+                        paint::coat_flipped(self.vertices, side, sock as u8);
                     } else {
                         self.paint(side, sock);
                     }
@@ -49,7 +49,7 @@ impl Animal<'_> {
             .paint(Top, Withers)
             .paint(Front, Bib)
             .paint(Back, Hip);
-        paint::coat_flipped(self.vertices, PosX, flank as usize);
+        paint::coat_flipped(self.vertices, PosX, flank as u8);
         if self.young {
             self.stockings(6, 3, 16, hide, CowLeg);
         } else {
@@ -143,16 +143,7 @@ impl Animal<'_> {
 
     pub(super) fn classic_sheep(&mut self, fleece: u8) {
         let full = fleece & 16 == 0;
-        let wool = match fleece & 15 {
-            0 => [248, 248, 248],
-            n => crate::item_art::DYES[usize::from(n)],
-        };
-        let rainbow = fleece & 32 != 0;
-        let wool = if rainbow {
-            Tint::Wool
-        } else {
-            Tint::Solid(wool)
-        };
+        let wool = self.wool_tint(fleece);
         // Head, trunk and all four legs remain in place under the fleece.
         // The lamb has a shorter trunk and legs but keeps the flat face.
         let (front, chin, belly, back, hips, radius) = if self.young {
@@ -176,26 +167,17 @@ impl Animal<'_> {
                 wool,
             );
         } else {
-            self.section(
-                [-4., belly, shoulder],
-                [4., belly + 6., back],
-                [179, 148, 124],
-            )
-            .sides(Shorn)
-            .paint(Top, ShornBack)
-            .paint(Front, ShornEnd)
-            .paint(Back, ShornEnd);
-            if rainbow && !self.young {
-                self.section([-4.12, 15., -5.], [4.12, 16., -2.], Tint::Wool);
-                self.section([-4.12, 14., 4.], [4.12, 15., 6.], Tint::Wool);
-                self.section([-2., 17., 1.], [2., 18.12, 3.], Tint::Wool);
-            }
+            self.section([-4., belly, shoulder], [4., belly + 6., back], wool)
+                .sides(Shorn)
+                .paint(Top, ShornBack)
+                .paint(Front, ShornEnd)
+                .paint(Back, ShornEnd);
         }
         self.section([-3., chin, front], [3., crown, front + 8.], bone)
             .paint(Front, EweEyes)
             .paint(Top, EweCrown)
             .paint(NegX, EweEar);
-        paint::coat_flipped(self.vertices, PosX, EweEar as usize);
+        paint::coat_flipped(self.vertices, PosX, EweEar as u8);
         for x in [-3., 3.] {
             for z in hips {
                 let first = self.vertices.len();
@@ -347,11 +329,7 @@ impl Animal<'_> {
 
     pub(super) fn joint(&mut self, first: usize, id: u32) {
         for v in &mut self.vertices[first..] {
-            v.tile = if v.tile == u32::MAX {
-                id
-            } else {
-                (v.tile & !255) | id
-            };
+            v.tile = id;
         }
     }
 

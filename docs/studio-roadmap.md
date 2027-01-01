@@ -1,14 +1,16 @@
 # RustCraft Studio roadmap
 
+**1.6.0 update** · [Paint a RustCraft mob](mob-art.md) covers the editable Classic sheets, local repaint folders, model conversion and actor comparisons. The proposals below describe the earlier 1.5.0 baseline. The current game accepts separate terrain PNGs and mob skin folders.
+
 In 1.5.0, you can [try a terrain pack](item-studio.md#test-a-terrain-pack), [inspect actors](item-studio.md#inspect-actors) and [stage a film](shot-scripting.md). This roadmap proposes what to build next.
 
 Build terrain painting and model comparisons in parallel. A creator should be able to repaint bark, replay the same log break and share a working pack. An artist should be able to compare every mob from a fixed camera before changing the game’s models. Bring the two workflows together once the first mob textures are ready.
 
 | Area | In 1.5.0 | Next deliverable |
 | --- | --- | --- |
-| Terrain | Save a Classic or Storybook template, preview a local atlas in **Terrain** or with `--pack`, reload with F5 and export review sheets. | Open, edit, compare and export a playable PNG in Studio. |
+| Terrain | Save a Classic template, preview a local atlas in **Terrain** or with `--pack`, reload with F5 and export review sheets. | Open, edit, compare and export a playable PNG in Studio. |
 | Actors | Inspect 403 initial mob previews and ten projectile models. Save a clean PNG or open the actor in Scripts. Use `recast` to change its appearance or role. | Export the full catalog and compare two builds at matching scale and pose. |
-| Mob materials | Classic and Storybook use shared meshes with painted faces. Terrain PNGs cover blocks only. | Define editable parts and texture coordinates, then support optional mob art in packs. |
+| Mob materials | Classic models have named faces and repaintable PNGs. Terrain overrides are separate. | Connect the offline map to a 3D inspector and package compatible overrides together. |
 
 ## Texture packs
 
@@ -57,7 +59,7 @@ Record the existing **Angle**, **Front**, **Side**, **Back** and **Iso** views f
 
 ### 2. Make the built-in art inspectable
 
-The built-in looks are now selectable in Studio and in the game. To add part inspection, start with sheep and chickens from Gallery. They exercise wool tint, moving legs, a compact bird silhouette and a change of age. Name each model part, define its pivot and mark the texture rectangle for every face. Let artists select a face in 3D, see its pixels on a flat template and switch between original and revised art. Review silhouettes at gameplay distance, facial detail up close, leg separation in motion, seams, fleece tint and readability against daylight and dusk.
+Studio and the game share Classic artwork. Use the [offline face map](mob-face-map.html) and [repaint guide](mob-art.md) as the basis for 3D inspection. Start with sheep and chickens from Gallery. They exercise wool tint, moving legs, a compact bird silhouette and a change of age. Read part names, pivots and texture rectangles from the existing definitions. Let artists select a face in 3D, see its pixels on a flat template and switch between original and revised art. Review silhouettes at gameplay distance, facial detail up close, leg separation in motion, seams, fleece tint and readability against daylight and dusk.
 
 The creature shader in `native/src/voxel.wgsl` uses the vertex tile field for leg joints. Preserve joint data independently of texture coordinates. Keep per-instance lighting, facing, stride and damage tint, and share geometry across repeated creatures. Use one model definition for Studio, desktop and browser rendering. Keep actor identity, collision, movement, saved worlds and network messages stable throughout the art pass.
 

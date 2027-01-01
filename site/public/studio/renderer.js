@@ -19,7 +19,7 @@ self.onmessage = async ({ data }) => {
     } else {
       if (!navigator.gpu) throw Error('WebGPU is unavailable. Try a WebGPU browser with hardware acceleration.')
       let pixels
-      if (data.icons) pixels = await studio.icons(data.states, Uint32Array.from(data.icons), data.storybook)
+      if (data.icons) pixels = await studio.icons(data.states, Uint32Array.from(data.icons))
       else if (data.inspect) pixels = await studio.inspect(JSON.stringify(data.inspect))
       else pixels = await studio.frame(data.frame)
       const result = data.inspect?.structure != null ? { pixels, location: studio.location() } : pixels

@@ -379,7 +379,7 @@ fn copper_panel_grain_swings_with_the_mount_on_both_sides() {
     }
     for pack in [
         Look::Classic.terrain(),
-        Look::Storybook.terrain(),
+        crate::textures::repainted(),
         marked,
         dark,
         bright,

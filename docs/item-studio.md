@@ -1,16 +1,16 @@
 # RustCraft Studio
 
-**[Download RustCraft Studio](https://rustcraft.breadsticklabs.com/#studio)** · [Write your first shot](shot-scripting.md#your-first-shot) · [Inspect actors](#inspect-actors) · [Inspect structures](#inspect-structures) · [Test a texture pack](#test-a-terrain-pack) · [Compare catalog exports](#compare-a-change) · [Work with an agent](studio-agents.md)
+**[Download RustCraft Studio](https://rustcraft.breadsticklabs.com/#studio)** · [Write your first shot](shot-scripting.md#your-first-shot) · [Inspect actors](#inspect-actors) · [Paint a mob](mob-art.md) · [Inspect structures](#inspect-structures) · [Test a texture pack](#test-a-terrain-pack) · [Compare catalog exports](#compare-a-change) · [Work with an agent](studio-agents.md)
 
 To browse items, actors and structures, edit scripts and export previews without installing the desktop app, see [Studio in the browser](browser-studio.md).
 
 Studio is an optional desktop app. Use **Items** to inspect blocks, inventory icons, outfits and hand poses. Choose **Actors** to explore mobs and projectiles. Use **Structures** to tour generated landmarks. Use **Scripts** to stage a scene, direct a camera and export a sequence of frames or a [video](shot-scripting.md#make-a-video). All four views use RustCraft’s renderer and a temporary world in memory. You can work offline without installing the game, choosing a player profile, opening a save or connecting to a server.
 
-## Choose a look
+## Customize Classic
 
-Open **Look** in Items, Actors, Structures or Scripts. **Classic** starts with simple forms and quieter colors. **Storybook** adds patterned coats, more detailed models and brighter terrain. Both use the same inventory sprites. Switching looks keeps the selected actor, view and script. A custom terrain PNG stays active until you choose the built-in terrain again.
+The game and Studio use Classic artwork. Open a terrain PNG in **Terrain** or a folder of [mob repaints](mob-art.md) in **Mob skins**. Press **F5** to reload your edits. Use **Terrain → Use original** or **Mob skins → Use built-in skins** to restore one layer at a time.
 
-In the game, open **Settings → Packs**, choose a look and select **Done**. This preference stays on your device. Studio starts in Classic unless you pass `--look storybook`. It runs independently of the game's settings.
+Studio reads its own files independently of the game. To try an edit in the desktop game, open **Settings → Packs**, select a terrain PNG or update the mob folder, then choose **Done**.
 
 ## Try a scene
 
@@ -36,6 +36,8 @@ Run `./rustcraft-studio --help` for usage, `--version` for the release number or
 ## Inspect a case
 
 In **Items**, search by name, decimal item ID (`35`), exact stack (`35:9`) or serialized block state (`#301`). The default scope includes items outside the Creative palette. Click either key beside the heading to copy the stack or state ID.
+
+The inspector uses the selected variant. Compare wood slab `44:2` (150 fuel ticks) with crimson planks `5:10` (no fuel). For a potion or tipped arrow, **Base duration** shows the effect at full strength for its delivery method. Try `373:16386` for 3,600 ticks of swiftness before splash distance reduces the duration. Instant effects and formulas without effects have no timer.
 
 Select **Placed states** to browse the serialized registry, or type `#` followed by a state number to enter that list. Clear the search to step through orientations, fill levels and growth stages with the arrow keys. In this scope a bare number also selects a state. Search for an exact material such as `35:2` to see just the matching variant. The other views show that material stack. **Browse material stack** returns to the item list. `#0` shows the empty stage and has no inventory stack.
 
@@ -105,7 +107,7 @@ To inspect block states, run `./rustcraft-studio structures data 0 sample.json`.
 
 ## Inspect actors
 
-Choose **Actors → Mobs** and search for `mob:Sheep`. Switch between **Adult** and **Young**. Studio keeps the adult framing so you can judge the change in size. Hover over the wool swatches to see each color’s name and number, then select color 3. Choose the **Side** view, select **Walk** and press **Play**. Pause on frame 7 and toggle **Shorn** to compare the same stride with and without wool. Switch off **Shorn** to edit the color again.
+Choose **Actors → Mobs** and search for `mob:Sheep`. Switch between **Adult** and **Young**. Studio keeps the adult framing so you can judge the change in size. Hover over the wool swatches to see each color’s name and number, then select color 3. Choose the **Side** view, select **Walk** and press **Play**. Pause on frame 7 and toggle **Shorn** to compare the same stride with and without wool. On an adult, switch between red and blue to see the stubble change color. A shorn lamb has no visible stubble, so choose **Adult** or switch off **Shorn** to edit the color.
 
 Choose **Field** to see the animal against terrain, or **Isolated** for a plain background. Try **Day** and **Night**. **Save PNG…** writes the current view at 1024 × 768 without controls. Choose a fresh filename.
 
@@ -147,12 +149,14 @@ For a bee, switch between **Adult** and **Young**, then turn on **Hover**. Scrub
 
 Search for a hive or nest in the item viewer. The placed state shows the entrance direction and honey level. Search for **ready** to find the level 5 fronts. The first five levels share a dry entrance.
 
-The catalog contains **92 mob entries** and **19 projectile entries**. Some entries share a species. Select a row to see its supported combinations.
+The catalog contains **93 mob entries** and **19 projectile entries**. Some entries share a species. Select a row to see its supported combinations.
 
 | Actors | Previews |
 | --- | --- |
 | Villagers and zombie villagers | 112 each. Each of seven regions has 15 adult roles and one child. |
 | Horses | 70 across two ages, seven coats and five markings. Adult equipment is optional. |
+| Young companions | Select **Young** and **Bonded** for a cat, wolf, fox, ocelot or nautilus. Cats and wolves can wear a colored collar. |
+| Lantern Moth | Scrub **Hover** to follow the wing tips. Turn to the back at night to see the glowing tail. |
 | Glow squid | Two ages. The three lighting and ink choices share those models. |
 | Bee | 12 across two ages, calm, angry and spent appearances with and without nectar. |
 | Slimes and magma cubes | Use **Small** for the smallest body and **Variant** for the larger sizes. |
@@ -174,7 +178,7 @@ Use `./rustcraft-studio actors` to open this tab directly. The following command
 ./rustcraft-studio preview mob:Villager librarian.png biome Taiga job Librarian walk frame 7
 ./rustcraft-studio preview mob:Villager child.png young biome Snowy
 ./rustcraft-studio preview mob:ZombieVillager patient.png biome Desert job Cleric curing front frame 3
-./rustcraft-studio --look storybook preview mob:Wolf wolf-book.png iso
+./rustcraft-studio preview mob:Wolf wolf.png iso
 ./rustcraft-studio preview mob:Sheep lamb.png young dye 3 walk side frame 7
 ./rustcraft-studio preview mob:Sheep shorn.png young dye 3 shorn walk side frame 7
 ./rustcraft-studio preview mob:Sheep rainbow.png dye 14 jeb_ side frame 275
@@ -192,6 +196,7 @@ Use `./rustcraft-studio actors` to open this tab directly. The following command
 ./rustcraft-studio preview mob:SulfurCube fuse.png carrying Tnt ignite frame 129
 ./rustcraft-studio preview mob:Salmon salmon.png size Small side swim frame 8
 ./rustcraft-studio preview mob:GlowSquid squid.png young ink night swim frame 18
+./rustcraft-studio preview mob:LanternMoth lantern.png hover back field night frame 3
 ./rustcraft-studio preview mob:Pufferfish puffer.png puff Full front
 ./rustcraft-studio preview mob:TropicalFish tang.png preset Blue_Tang
 ./rustcraft-studio preview mob:TropicalFish reef.png pattern Kob base 0 accent 7 side
@@ -210,7 +215,7 @@ For a villager or zombie villager, choose **Appearance** in Actors to change the
 
 ## Test a terrain pack
 
-In Classic, choose **Terrain → Save original PNG…**. In Storybook, choose **Terrain → Save Storybook PNG…**. Save a new file called `wood.png`. This gives you RustCraft’s unmodified 256 × 384 terrain atlas, with 16 × 16 tiles. Studio refuses to overwrite an existing template.
+Choose **Terrain → Save original PNG…**. Save a new file called `wood.png`. This gives you RustCraft’s unmodified 256 × 384 terrain atlas, with 16 × 16 tiles. Studio refuses to overwrite an existing template.
 
 Open the new PNG in a pixel editor. For a bark test, edit tile `terrain:51`, the fourth tile in the fourth row. Counting from zero at the top left, that is X = 48–63 and Y = 48–63. The next two tiles hold the log’s cut ends. Retain the atlas dimensions and transparency. The game fills missing workshop tiles when loading older packs.
 
@@ -238,11 +243,11 @@ Stained glass uses the three clear glass faces at `terrain:60` through `terrain:
 
 Terracotta uses the clay faces at `terrain:246`, `terrain:247` and `terrain:248` for its grain. Glazed terracotta takes its fine shading from the clay top at `terrain:247`. Studio generates the 16 patterns in memory. To inspect all four directions of magenta glaze, search for `235:2` in the block states. Leave the PNG dimensions unchanged.
 
-Choose **Terrain → Open PNG…** to preview `wood.png`. Use **Terrain → Use original** or **Use Storybook terrain** to return to the current look’s built-in terrain at the same frame. You can also load the pack at startup.
+Choose **Terrain → Open PNG…** to preview `wood.png`. Use **Terrain → Use original** to return to Classic terrain at the same frame. You can also load the pack at startup.
 
 ```sh
 ./rustcraft-studio --pack wood.png
-./rustcraft-studio --look storybook --pack wood.png actors
+./rustcraft-studio --pack wood.png actors
 ```
 
 In **Items**, search for `17:0` to inspect a log or `terrain:51` for the items that use its bark. Hover over the source tiles to see the unlit pixels. Switch to **Scripts** and play **Workshop**. Save a change to `wood.png` in your pixel editor, then press **F5** in Studio. The new terrain appears in **Items**, **Scripts** and the **Field** stage in **Actors**. A failed reload leaves the last valid texture in place. [Compare two takes](shot-scripting.md#compare-two-takes) to check that the new artwork kept the staging and timing.
@@ -251,7 +256,7 @@ Leaves illustrate the difference between source art and final shading. Oak uses 
 
 A terrain pack changes block faces. Keep the script fixed when comparing artwork. For example, changing a sheep’s `dye` number in First Flight changes the actor’s state, so even `compare --art` will report a different scene.
 
-The game generates item sprites and mob models in Rust. Changing their source requires a rebuild. See the [Studio roadmap](studio-roadmap.md) for plans to paint terrain and add mob textures to packs.
+Use **Mob skins → Open folder…** for a mob repaint. Try `native/assets/mobs/examples/bluebell` in Classic, then inspect `mob:Cow` from the side. **F5** reloads both open terrain and mob textures. You can combine `--pack wood.png` and `--skins DIRECTORY`. See [Paint a RustCraft mob](mob-art.md) for editable PNGs, named parts, offline model conversion and matched captures.
 
 ## Save one view or a full baseline
 
@@ -359,6 +364,16 @@ cargo run --locked --profile desktop -p rustcraft-native --features item-studio 
 ```
 
 These are alternative launch commands. The first starts the standalone tool. Use `target/desktop/rustcraft-studio` in place of `./rustcraft-studio` in these guides. The second opens Studio through the existing `target/desktop/rustcraft-native --item-studio` entry point. Append the same subcommands to either launcher. Add `.exe` to binary names on Windows. Building the default game again can replace that local binary, so specify `--features item-studio` when rebuilding the development viewer. The regular player downloads and browser game omit the Studio tools.
+
+## Add a generated material
+
+Terrain and inventory now share the painted sheets for one pack change. To add a finish, define its painter, row and tile lookup together in `FINISHES` in `native/src/textures/finishes.rs`. The table position supplies the sheet number to Studio. Check the allocated rows against `finish_origin` in `native/src/voxel.wgsl`. A facing can reuse an existing tile when the shader rotates its coordinates.
+
+`TerrainSheets` in `native/src/textures/sheets.rs` supplies the same source pixels to the terrain atlas and the inventory. The inventory applies its own tint, transparency and backing color. The game releases the temporary sheets after building the atlas. Use this test to catch a missing sheet, an overlapping selector or a tile in the wrong texture column.
+
+```sh
+cargo test --locked --profile desktop -p rustcraft-native --bin rustcraft-native every_generated_face_has_one_owner
+```
 
 ## Verify changes to the viewer
 

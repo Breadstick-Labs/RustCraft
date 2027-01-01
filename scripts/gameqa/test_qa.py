@@ -155,7 +155,7 @@ class Studio(Reports):
 
     def test_environment_and_integrity(self):
         for key in ("look", "adapter", "backend"):
-            with patch.dict(self.data, {key: "storybook"}):
+            with patch.dict(self.data, {key: "unknown"}):
                 self.compare(2)
         with patch.dict(self.data["counts"], items=5):
             self.compare(2)

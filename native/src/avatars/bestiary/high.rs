@@ -38,10 +38,6 @@ pub(super) fn wisp(m: &mut Model) {
         m.pair(j, [9, 28, 3], [4, 8, 4], glint);
         m.part(tail([0, 6, 3]), [0, 6, 8], [6, 4, 10], coat);
     }
-    if m.ornate {
-        m.part(j, [0, 28, -9], [5, 2, 1], glint);
-        m.pair(j, [9, 18, -10], [2, 2, 2], glint);
-    }
 }
 
 pub(super) fn soar(m: &mut Model) {
@@ -123,9 +119,6 @@ pub(super) fn soar(m: &mut Model) {
     if night {
         m.pair(t, [3, y - 8, 24], [5, 3, 10], feathers);
     }
-    if m.ornate {
-        m.pair(j, [6, y + 4, z - 7], [3, 2, 1], shade(coat, 35));
-    }
 }
 
 pub(super) fn storm(m: &mut Model) {
@@ -158,15 +151,12 @@ pub(super) fn storm(m: &mut Model) {
             m.part(j, [x + f, y + 1, -9], [6, 2, 2], 0xe3fffd);
         }
         m.part(j, [x, y - 3, -11], [9, 1, 1], CYAN);
-        if m.ornate {
-            m.part(j, [x - 5, y + 4, -9], [7, 1, 1], 0x615376);
-        }
     }
 }
 
 #[test]
 fn side_heads_straddle_their_own_launch_positions() {
-    for ornate in [true, false] {
+    {
         let mut vertices = Vec::new();
         draw(
             &mut vertices,
@@ -174,7 +164,6 @@ fn side_heads_straddle_their_own_launch_positions() {
             Wither,
             0,
             false,
-            ornate,
             crate::item_art::DYES[14],
         );
         let mut count = [0; 2];

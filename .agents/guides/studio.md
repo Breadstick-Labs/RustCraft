@@ -5,6 +5,7 @@ Run commands from the repository root. [Studio](../../docs/item-studio.md) runs 
 ## Find the source of a mismatch
 
 - **Wrong model or pose.** Start at [CLI dispatch](../../native/src/renderer/studio.rs). The [catalog](../../native/src/renderer/studio/catalog.rs) separates stacks like `260:0` from placed states like `'#286'`. Quote the latter in a shell. Counts, wear and enchantments are slot overlays. Check [actor options](../../native/src/renderer/studio/actors.rs) for case-sensitive mob and projectile keys. [Structures](../../native/src/renderer/studio/structures.rs) use their own camera presets.
+- **A moving mark slips or vanishes.** Find the face in the [offline map](../../docs/mob-face-map.html) and follow the [repaint guide](../../docs/mob-art.md). Compare the [skin vertex](../../native/src/avatars/rig.rs), [layout](../../native/src/renderer/pipeline.rs) and [shader](../../native/src/voxel.wgsl). Keep the motion word separate from face UVs. Check the same joint in Classic, with an opaque repaint and with a cutout.
 - **Desktop and export differ.** Compare the [interactive controls](../../native/src/renderer/studio/ui.rs) and [batch exporter](../../native/src/renderer/studio/export.rs) with the same look, pack and view. For shifted rows, check [GPU readback](../../native/src/renderer/studio/readback.rs). WGPU pads rows to the copy alignment. RGBA output needs exactly four bytes per pixel.
 - **Timing changes after a cut.** Follow [`Script::compile`](../../native/src/renderer/studio/cinema/packs.rs) through [`Scene::advance`](../../native/src/renderer/studio/cinema/direction.rs). The [reader](../../native/src/renderer/studio/cinema/reader.rs) reloads the scene and replays from shot-local zero on a backward seek or shot change. Test a direct seek and sequential playback of the same output frame.
 - **A browser preview stalls.** The [editor](../../site/public/studio/studio.js) discards superseded seeks and serializes requests to the [module worker](../../site/public/studio/renderer.js). Only one call can borrow the [Wasm reader](../../native/src/renderer/studio/cinema/browser.rs) at once. Preserve the draft when replacing the worker. Use the [queued site example](site.md#run-a-local-browser-case-on-demand) with both bundles and `studio.spec.js --grep 'change the Bench camera'`.
@@ -47,3 +48,20 @@ node scripts/gameqa/frames.mjs compare --baseline target/gameqa/actor-base --can
 Replace `actor` on both commands with `item`, `block` or a quoted pose such as `'mob:Wolf iso'`. Comparison checks decoded RGBA exactly. Exit 1 flags blank or changed frames. For changes, use the pixel count, maximum channel delta and zero-based bounds in `report.json`. Exit 2 points to invalid inputs, incompatible evidence or a failed command.
 
 Keep the original baseline. Record the failing key and verify intentional differences before saving a new one. Add a case for uncovered poses. For whole catalog exports, use [`qa.py studio`](../../scripts/gameqa/README.md#catalog-exports). For film takes, use `rustcraft-studio compare BASE TAKE`.
+
+## Verify a mob change
+
+Build Studio first. Check the live inventory before capturing. The [roster helper](../../scripts/gameqa/mob-frames.mjs) splits the Classic roster into batches. Use the same binary for coverage and capture. Compare with a separate trusted reference, then inspect changed regions by eye.
+
+```sh
+studio="${CARGO_TARGET_DIR:-target}/desktop/rustcraft-studio"
+gpu=scripts/gameqa/gpu.mjs
+node --test scripts/gameqa/frames.test.mjs scripts/gameqa/mob*.test.mjs
+node scripts/gameqa/mob-coverage.mjs "$studio" target/gameqa/parts
+node "$gpu" status
+node "$gpu" run standalone mob-art my-agent -- node scripts/gameqa/mob-frames.mjs capture "$studio" target/gameqa/cast
+node scripts/gameqa/mob-coverage.mjs "$studio" target/gameqa/checked target/gameqa/cast
+node scripts/gameqa/mob-frames.mjs compare ../rustcraft-base/target/gameqa/cast target/gameqa/cast target/gameqa/mob-diff
+```
+
+A shader specialization must pass `voxel_shaders_validate_without_a_display` and render correctly on both native and WebGPU. Check the moving cutout test `named_terrain_keeps_cutout_depth_when_replaying_a_moving_cow`, plus the browser [hinge and export checks](../../site/tests/mobs.spec.js). Build before taking the GPU. Queue each standalone GPU job once. The integration runner already takes its own ticket.

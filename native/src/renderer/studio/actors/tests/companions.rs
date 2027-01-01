@@ -2,13 +2,60 @@ use super::*;
 use rustcraft_survival::fish::COLORS;
 
 #[test]
+fn young_trust_choices_match_the_projected_coats() -> Result<()> {
+    let mut projected = HashSet::new();
+    for actor in variants() {
+        if let Actor::Mob(Mob::Creature {
+            young: true, look, ..
+        }) = actor
+            && look.bonded()
+        {
+            let (life, _) = actor.at_origin(73, 0);
+            let view = &life.entities[0];
+            assert!(view.bonded() && matches!(view.body, Body::Young(_)));
+            assert!(projected.insert(CreatureModel::of(view).unwrap()));
+        }
+    }
+    // Follow the controls available to the browser and CLI, including
+    // species with a single unnamed coat.
+    for row in listing()["mobs"].as_array().unwrap() {
+        let key = row["key"].as_str().unwrap();
+        if row["young_bond"] != true {
+            assert!(preview(key, "young bonded").is_err(), "{key}");
+            continue;
+        }
+        assert!(row["young"] == true && row["bonded"] == true);
+        let coats = row["variants"]
+            .as_array()
+            .filter(|_| row["adult_variants"] != true);
+        for i in 0..coats.map_or(1, Vec::len) {
+            let mut options = String::from("young bonded");
+            if let Some(names) = coats {
+                options.push_str(" variant ");
+                options.push_str(names[i].as_str().unwrap());
+            }
+            let actor = preview(key, &options)?.actor;
+            let (life, _) = actor.at_origin(73, 0);
+            let model = CreatureModel::of(&life.entities[0]).unwrap();
+            assert!(projected.remove(&model), "{key} {options}");
+        }
+    }
+    assert!(
+        projected.is_empty(),
+        "{} unlisted young companion coats",
+        projected.len()
+    );
+    Ok(())
+}
+
+#[test]
 fn companions_share_pose_and_collar_between_the_bench_and_the_herd() -> Result<()> {
     let mut keys = HashSet::new();
     for kind in [Creature::Cat, Creature::Wolf] {
         for young in [false, true] {
             for &variant in kind.coats_at(young) {
                 for pose in ["watch", "sit"] {
-                    let mut palettes = [HashSet::new(), HashSet::new()];
+                    let mut palettes = HashSet::new();
                     for (n, color) in COLORS.iter().enumerate() {
                         let d = preview(
                             &format!("mob:{}", kind.symbol()),
@@ -34,16 +81,25 @@ fn companions_share_pose_and_collar_between_the_bench_and_the_herd() -> Result<(
                             CreatureModel::of(&e.clone().with_wolf_pose(false, None, true, false))
                                 .unwrap();
                         assert_eq!(angry != key, kind == Creature::Wolf);
-                        for (i, style) in [false, true].into_iter().enumerate() {
+                        {
                             let mut mesh = vec![];
-                            key.append_with_style(&mut mesh, [0.; 3], style);
+                            key.build(&mut mesh, [0.; 3]);
+                            let mesh = crate::avatars::rig::bake(key, &mesh);
                             if kind == Creature::Wolf {
                                 let mut snap = vec![];
-                                angry.append_with_style(&mut snap, [0.; 3], style);
+                                angry.build(&mut snap, [0.; 3]);
+                                let snap = crate::avatars::rig::bake(angry, &snap);
                                 assert_eq!(mesh.len(), snap.len());
-                                assert!(mesh.iter().zip(&snap).any(|(a, b)| a.tile != b.tile));
-                                assert!(mesh.iter().zip(&snap).all(|(a, b)| a.pos == b.pos));
-                                assert_eq!(mesh.iter().any(|v| v.tile & 255 == 181), pose == "sit");
+                                assert!(mesh.iter().zip(&snap).any(|(a, b)| a.uv != b.uv));
+                                assert!(
+                                    mesh.iter()
+                                        .zip(&snap)
+                                        .all(|(a, b)| (a.pos, a.motion) == (b.pos, b.motion))
+                                );
+                                assert_eq!(
+                                    mesh.iter().any(|v| v.motion & 255 == 181),
+                                    pose == "sit"
+                                );
                             }
                             assert!(mesh.iter().any(|v| v.pos[1] == 0.));
                             assert!(
@@ -53,7 +109,7 @@ fn companions_share_pose_and_collar_between_the_bench_and_the_herd() -> Result<(
                             let mut hash = std::collections::hash_map::DefaultHasher::new();
                             use std::hash::Hasher;
                             hash.write(bytemuck::cast_slice(&mesh));
-                            assert!(palettes[i].insert(hash.finish()), "{kind:?} {color}");
+                            assert!(palettes.insert(hash.finish()), "{kind:?} {color}");
                         }
                     }
                 }
@@ -286,11 +342,9 @@ fn parrot_flight_dance_and_calls_use_the_five_live_coats() -> Result<()> {
                 if f != 18 {
                     continue;
                 }
-                for style in [false, true] {
+                {
                     let mut mesh = Vec::new();
-                    CreatureModel::of(&e)
-                        .unwrap()
-                        .append_with_style(&mut mesh, [0.; 3], style);
+                    CreatureModel::of(&e).unwrap().append(&mut mesh, [0.; 3]);
                     let joints: HashSet<_> = mesh.iter().map(|v| v.tile & 255).collect();
                     assert_eq!(joints, (193..=201).collect());
                     assert!(mesh.iter().any(|v| v.pos[1] == 0.));

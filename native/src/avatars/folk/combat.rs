@@ -1,5 +1,5 @@
 //! Keep the authored cloth on its limb when the same model equips a
-//! different weapon. The two packs share a shoulder and hand in a 32-unit
+//! different weapon. The shoulder and hand share a 32-unit
 //! grid. Only the tall guard and young actors scale that entire frame.
 use super::*;
 use rustcraft_survival::life::{ArmorMaterial, Weapon};
@@ -11,14 +11,9 @@ const LEG: u32 = 123;
 const ARM: u32 = 125;
 pub(super) const GRIP: u32 = 127;
 
-// An atlas coordinate lives above the joint byte. Plain cuboids use the
-// max-value sentinel, so they must lose those upper bits when articulated.
+// The joint follows the limb, independently of its skin.
 fn attach(v: &mut Vertex, joint: u32) {
-    v.tile = if v.tile == u32::MAX {
-        joint
-    } else {
-        (v.tile & !255) | joint
-    };
+    v.tile = joint;
 }
 
 pub(super) fn reaching(vertices: &mut [Vertex], scale: f32, infected: bool, boar: bool) {
@@ -101,7 +96,6 @@ pub(in crate::avatars) fn guard(
     young: bool,
     archer: bool,
     tall: bool,
-    ornate: bool,
 ) {
     use ArmorMaterial::*;
     let (base, rim) = match metal {
@@ -122,9 +116,7 @@ pub(in crate::avatars) fn guard(
     let mut plate = |p: Grid, size: Grid, color, tag| {
         let begin = m.mark();
         m.part(p, size, color);
-        if ornate && metal == Chain {
-            m.art(Face::Front, Design::Wrap);
-        }
+
         m.joint(begin, tag);
     };
     match slot {
@@ -135,12 +127,6 @@ pub(in crate::avatars) fn guard(
             plate([0, 53, 9], [21, 9, 3], base, tag);
             for side in [-1, 1] {
                 plate([side * 10, 51, -1], [3, 11, 17], base, tag);
-                if ornate {
-                    plate([side * 10, 49, -9], [4, 5, 3], rim, tag);
-                }
-            }
-            if ornate {
-                plate([0, 60, -13], [3, 6, 2], rim, tag);
             }
         }
         1 => {
@@ -151,9 +137,6 @@ pub(in crate::avatars) fn guard(
                 let tag = if archer { 76 - arm * 2 } else { ARM + arm };
                 plate([side * 11, 40, 0], [10, 8, 12], base, tag);
                 plate([side * 11, 37, 0], [10, 2, 13], rim, tag);
-            }
-            if ornate {
-                plate([0, 38, -7], [5, 6, 2], rim, tag);
             }
         }
         2 | 3 => {
@@ -173,9 +156,6 @@ pub(in crate::avatars) fn guard(
                 } else {
                     plate([x, 5, -1], [8, 10, 13], base, tag);
                     plate([x, 1, -1], [8, 2, 14], rim, tag);
-                    if ornate {
-                        plate([x, 4, -7], [7, 3, 3], rim, tag);
-                    }
                 }
             }
         }
@@ -214,7 +194,7 @@ pub(in crate::avatars) fn guard(
 }
 
 // The caller scales the complete young boar around its feet.
-pub(super) fn ingot(vertices: &mut Vec<Vertex>, at: Point, left: bool, ornate: bool) {
+pub(super) fn ingot(vertices: &mut Vec<Vertex>, at: Point, left: bool) {
     let start = vertices.len();
     let mut m = Model {
         vertices,
@@ -224,9 +204,7 @@ pub(super) fn ingot(vertices: &mut Vec<Vertex>, at: Point, left: bool, ornate: b
     m.part([x, 18, -4], [10, 3, 6], 0xf5ad24)
         .part([x, 20, -4], [8, 1, 4], 0xffed77)
         .part([x, 18, -7], [8, 2, 1], 0xffcf38);
-    if ornate {
-        m.part([x - 2, 19, -7], [3, 1, 2], 0xfffaad);
-    }
+
     m.joint(start, ARM + u32::from(left));
     finish(&mut vertices[start..], at, false, false);
 }
@@ -238,7 +216,6 @@ pub(in crate::avatars) fn shell(
     at: Point,
     left_handed: bool,
     young: bool,
-    ornate: bool,
 ) {
     let start = vertices.len();
     let mut m = Model {
@@ -246,11 +223,7 @@ pub(in crate::avatars) fn shell(
         seam: 0.018,
     };
     let x = if left_handed { -11 } else { 11 };
-    let (ivory, band, lip) = if ornate {
-        (0xffdfa9, 0x9d492f, 0xef9374)
-    } else {
-        (0xffedcb, 0xad5c44, 0xe5a686)
-    };
+    let (ivory, band, lip) = (0xffedcb, 0xad5c44, 0xe5a686);
     m.part([x, 20, -5], [10, 8, 6], ivory)
         .part([x, 20, -5], [8, 10, 5], ivory)
         .part([x + 3, 17, -6], [6, 5, 6], lip)
@@ -260,10 +233,7 @@ pub(in crate::avatars) fn shell(
         .part([x - 3, 20, -8], [2, 6, 1], band)
         .part([x - 1, 18, -8], [4, 2, 1], band)
         .part([x, 20, -8], [2, 2, 1], band);
-    if ornate {
-        m.part([x - 1, 24, -5], [2, 2, 5], lip)
-            .part([x - 4, 22, -5], [2, 2, 6], lip);
-    }
+
     m.joint(start, ARM + u32::from(!left_handed));
     finish(&mut vertices[start..], at, young, false);
 }
@@ -274,7 +244,6 @@ pub(in crate::avatars) fn grip(
     weapon: Weapon,
     young: bool,
     tall: bool,
-    ornate: bool,
 ) {
     use Weapon::*;
     let start = vertices.len();
@@ -293,20 +262,17 @@ pub(in crate::avatars) fn grip(
     };
     // Grip coordinates are relative to the hand. -Z points along the
     // blade. A right/left swap changes only the shader's hand offset.
-    let wood = if ornate { 0x734129 } else { 0x885737 };
+    let wood = 0x885737;
     match weapon {
         Bare => return,
-        Trident | IceBall => {
-            super::super::projectiles::in_hand(m.vertices, weapon == Trident, ornate)
-        }
+        Trident | IceBall => super::super::rig::projectile(m.vertices, |out| {
+            super::super::projectiles::in_hand(out, weapon == Trident)
+        }),
         w if w.spear() => {
             m.part([0, 0, -10], [2, 2, 47], wood);
             m.part([0, 0, -34], [3, 3, 4], 0x49404b);
             m.part([0, 0, -39], [2, 4, 7], metal);
             m.part([0, 0, -44], [2, 2, 4], metal);
-            if ornate {
-                m.part([0, 0, 12], [3, 3, 3], metal);
-            }
         }
         FishingRod | FungusRod => {
             m.part([0, 0, -12], [2, 2, 31], wood);
@@ -372,13 +338,7 @@ pub(in crate::avatars) fn grip(
                     m.part([0, 0, -6], [3, 11, 2], 0xbe8134);
                     m.part([0, 0, -15], [2, 5, 17], metal);
                     m.part([0, 0, -25], [2, 3, 4], metal);
-                    if ornate {
-                        m.part([0, 0, -14], [3, 1, 15], 0xf1edf5);
-                    }
                 }
-            }
-            if ornate {
-                m.part([0, 0, 4], [3, 3, 3], metal);
             }
         }
     }

@@ -88,6 +88,8 @@ pub struct Desktop {
     trace: Option<trace::Trace>,
     prefs: crate::preferences::Preferences,
     wardrobe: crate::skin::Wardrobe,
+    #[cfg(not(target_arch = "wasm32"))]
+    refresh: crate::textures::Refresh<appearance::Ready>,
     palette: crate::survival_ui::Palette,
     settings_open: bool,
     menu: Menu,
@@ -175,9 +177,7 @@ impl Desktop {
             .clone();
 
         #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
-        let walkthrough = smoke
-            .then(|| walkthrough::Walkthrough::new(&mut prefs))
-            .flatten();
+        let walkthrough = smoke.then(walkthrough::Walkthrough::new).flatten();
         let (wardrobe, error) =
             appearance::install(&cc.egui_ctx, &root, &mut prefs, &renderer, smoke);
         let mut online = crate::online::Online::new(&root);
@@ -237,6 +237,8 @@ impl Desktop {
             root,
             prefs,
             wardrobe,
+            #[cfg(not(target_arch = "wasm32"))]
+            refresh: Default::default(),
             palette: Default::default(),
             settings_open: false,
             menu: if benchmark.is_some() {

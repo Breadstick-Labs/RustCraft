@@ -1,5 +1,7 @@
 //! Purpur paving, fluted columns and carved soulshale.
-use super::{Look, Rgba, RgbaImage, builtin};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, is_original_face};
 
 pub(crate) const FIRST: u32 = 1993;
 pub(crate) const TOP: u32 = 1696;
@@ -33,45 +35,32 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
     [[169, 117, 171], [174, 122, 176], [44, 75, 84]][finish(id).unwrap()]
 }
 
-fn ramp(shale: bool, story: bool) -> [u32; 9] {
-    match (shale, story) {
-        (false, false) => [
+fn ramp(shale: bool) -> [u32; 9] {
+    match shale {
+        false => [
             0x734877, 0x86568b, 0x976499, 0xa26ba6, 0xab76ad, 0xb480b6, 0xbf8bbf, 0xc997ca,
             0xd8acd9,
         ],
-        (false, true) => [
-            0x694274, 0x81528e, 0x905e9f, 0xa16eae, 0xae7ab6, 0xbe89be, 0xcd96c5, 0xe0aacf,
-            0xedbbd6,
-        ],
-        (true, false) => [
+
+        true => [
             0x11212e, 0x192f3c, 0x213c49, 0x294852, 0x31545c, 0x385e64, 0x436c6e, 0x528080,
             0x68908c,
-        ],
-        (true, true) => [
-            0x101c30, 0x172c43, 0x1c4055, 0x214c5e, 0x285b68, 0x306975, 0x3d7b80, 0x56918d,
-            0x76aaa1,
         ],
     }
 }
 
 // Four small dressed stones. The two cuts through the center of the tile
 // fall on joints, so a stair or slab keeps the full shoulder on each course.
-fn paving(x: u32, y: u32, face: u32, story: bool) -> usize {
+fn paving(x: u32, y: u32, face: u32) -> usize {
     let stone = (x / 8 + 2 * (y / 8) + face) % 4;
     let (u, v) = (x % 8, y % 8);
     let vein = (u + v + 3 * stone) % 11;
     match (u, v) {
         (0, _) | (_, 0) => 1 + usize::from(vein < 4),
-        (1, 1..=5) | (1..=6, 1) => {
-            if story && vein < 3 {
-                8
-            } else {
-                6 + usize::from(vein >= 6)
-            }
-        }
+        (1, 1..=5) | (1..=6, 1) => 6 + usize::from(vein >= 6),
         (7, _) | (_, 7) => 3 + usize::from(vein < 5),
         _ => {
-            let glint = if story { vein < 5 } else { vein < 3 };
+            let glint = vein < 3;
             4 + usize::from(stone == 1 || stone == 2) + usize::from(glint)
         }
     }
@@ -79,7 +68,7 @@ fn paving(x: u32, y: u32, face: u32, story: bool) -> usize {
 
 // The end is a square socket with a diamond-shaped core. The side grain
 // transposes for horizontal runs, following quarry::pillar_face.
-fn pillar(x: u32, y: u32, cap: bool, story: bool) -> usize {
+fn pillar(x: u32, y: u32, cap: bool) -> usize {
     if cap {
         let (u, v) = (x.min(15 - x), y.min(15 - y));
         return match u.min(v) {
@@ -91,13 +80,12 @@ fn pillar(x: u32, y: u32, cap: bool, story: bool) -> usize {
                 13.. => 7,
                 12 => 6,
                 11 => 2,
-                _ => 4 + usize::from(story),
+                _ => 4,
             },
         };
     }
-    let high = (y + 5 * (x / 4)) % 16 < if story { 8 } else { 5 };
-    [2, 6, 5, 4, 1, 6, 5, 5, 4, 4, 2, 6, 5, 4, 3, 4][x as usize]
-        + usize::from(high) * (1 + usize::from(story && x % 4 == 1))
+    let high = (y + 5 * (x / 4)) % 16 < 5;
+    [2, 6, 5, 4, 1, 6, 5, 5, 4, 4, 2, 6, 5, 4, 3, 4][x as usize] + usize::from(high)
 }
 
 // One half of a singing mask. Paired arched brows flank the keystone
@@ -121,10 +109,10 @@ const MASK: [&[u8; 8]; 16] = [
     b"22222222",
 ];
 
-fn relief(x: u32, y: u32, face: u32, story: bool) -> usize {
+fn relief(x: u32, y: u32, face: u32) -> usize {
     let cut = usize::from(MASK[y as usize][x.min(15 - x) as usize] - b'0');
     let bed = (y + x / 5 + face * 3) % 8;
-    cut + usize::from(cut >= 2 && (bed < 2 || (story && cut >= 6)))
+    cut + usize::from(cut >= 2 && (bed < 2))
 }
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
@@ -132,20 +120,20 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     for (i, id) in PARENTS.into_iter().enumerate() {
         for face in 0..3 {
             let parent = id * 3 + face;
-            let look = builtin(pack, id, face);
-            let story = look == Some(Look::Storybook);
-            let palette = ramp(i == 2, story);
+            let look = is_original_face(pack, id, face);
+
+            let palette = ramp(i == 2);
             for y in 0..16 {
                 for x in 0..16 {
                     let (u, v) = if i == 1 && face == 2 { (y, x) } else { (x, y) };
                     let shade = match i {
-                        0 => paving(u, v, face, story),
-                        1 => pillar(u, v, face == 1, story),
-                        _ => relief(u, v, face, story),
+                        0 => paving(u, v, face),
+                        1 => pillar(u, v, face == 1),
+                        _ => relief(u, v, face),
                     };
                     let [_, r, g, b] = palette[shade].to_be_bytes();
                     let mut p = Rgba([r, g, b, 255]);
-                    if look.is_none() {
+                    if !look {
                         let chip = pack[(parent % 16 * 16 + u, parent / 16 * 16 + v)];
                         let base = super::pixel(id, face, u, v);
                         for c in 0..3 {
@@ -190,7 +178,7 @@ mod tests {
     }
 
     #[test]
-    fn joint_alignment_rotation_and_mask_survive_both_looks() {
+    fn classic_keeps_joint_alignment_rotation_and_mask() {
         let mut seen = std::collections::HashSet::new();
         for look in Look::ALL {
             let art = sheet(&look.terrain());

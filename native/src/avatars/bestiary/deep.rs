@@ -30,10 +30,6 @@ pub(super) fn swim(m: &mut Model) {
     m.part(BODY, [0, 20, 2], [2, 5, 18], fin);
     m.part(t, [0, 13, 20], [6, 9, 22], coat);
     m.part(t, [0, 15, 23], [2, 15, 25], fin);
-    if m.ornate {
-        m.pair(j, [7, 17, -19], [1, 1, 1], SHELL);
-        m.pair(j, [6, 13, -18], [4, 2, 1], shade(fin, 21));
-    }
 }
 
 fn dolphin(m: &mut Model) {
@@ -84,12 +80,6 @@ fn dolphin(m: &mut Model) {
     let fluke = Joint(110, t.1);
     m.pair(fluke, [4, 16, 28], [8, 3, 8], back);
     m.pair(fluke, [9, 16, 30], [4, 2, 6], dark);
-    if m.ornate {
-        m.pair(BODY, [wide / 2, 20, -5], [1, 2, 4], 0x9edbdb);
-        m.pair(BODY, [wide / 2, 17, 7], [1, 2, 3], 0x9edbdb);
-        m.pair(j, [wide / 2 + 1, 13, -15], [1, 1, 4], milk);
-        m.pair(fluke, [8, 17, 29], [2, 2, 4], flank);
-    }
 }
 
 pub(super) fn sentry(m: &mut Model) {
@@ -103,14 +93,6 @@ pub(super) fn sentry(m: &mut Model) {
         m.pair(BODY, [12, 16, s * 6], [6, 5, 5], point);
         for y in [6, 26] {
             m.pair(BODY, [6, y, s * 5], [4, 10, 4], point);
-            if m.ornate {
-                m.pair(
-                    BODY,
-                    [6, if y < 10 { 2 } else { 30 }, s * 5],
-                    [3, 3, 3],
-                    shade(point, 38),
-                );
-            }
         }
     }
     m.part(BODY, [0, 16, -11], [15, 14, 4], shade(body, -45));
@@ -156,9 +138,7 @@ pub(super) fn spiral(m: &mut Model) {
     ] {
         m.pair(BODY, [10, y, z], [2, h, d], mark);
     }
-    if m.ornate {
-        m.pair(BODY, [11, 19, 4], [1, 3, 2], HONEY);
-    }
+
     if coral {
         for z in [-4, 1, 6, 11] {
             m.part(BODY, [0, 29, z], [4, 6, 3], RED);
@@ -208,13 +188,6 @@ pub(super) fn tack(m: &mut Model, layer: super::super::creatures::Harness) {
             m.pair(BODY, [13, 19, 3], [1, 3, 3], plate);
             m.part(BODY, [0, 21, -9], [18, 6, 3], plate);
             m.part(BODY, [0, 18, -11], [17, 1, 2], edge);
-            if m.ornate {
-                for y in [12, 27] {
-                    for z in [-4, 3, 10] {
-                        m.pair(BODY, [13, y, z], [2, 2, 2], edge);
-                    }
-                }
-            }
         }
         Harness::Saddle { ridden } => {
             let leather = 0x7b402c;
@@ -229,10 +202,6 @@ pub(super) fn tack(m: &mut Model, layer: super::super::creatures::Harness) {
             }
             let foot = if ridden { 25 } else { 21 };
             m.pair(BODY, [14, foot, -2], [5, 1, 5], IRON);
-            if m.ornate {
-                m.part(BODY, [0, 38, 1], [14, 1, 9], 0x572935);
-                m.pair(BODY, [7, 36, 8], [2, 2, 1], HONEY);
-            }
         }
         Harness::Carpet(_) | Harness::Chest | Harness::Flight { .. } => {}
     }

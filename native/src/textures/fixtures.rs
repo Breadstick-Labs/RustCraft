@@ -1,6 +1,8 @@
 //! Small lights use world-projected UVs. Lantern panes occupy only four
 //! columns and five rows, between the folded frame and the foot.
-use super::{Look, Rgba, RgbaImage, builtin, chain};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, chain, is_original_face};
 
 pub(crate) const FIRST: u32 = 2073;
 pub(crate) const TOP: u32 = 1776;
@@ -42,71 +44,44 @@ pub(crate) fn pigment(id: u16) -> Rgb {
         4174 => [255, 183, 80],
         4175 | 4176 => [63, 219, 243],
         4177 => [251, 245, 233],
-        _ => chain::inks(usize::from((id - 4179) % 4), false)[3],
+        _ => chain::inks(usize::from((id - 4179) % 4))[3],
     }
 }
 
-fn glow(id: u16, story: bool) -> [Rgb; 4] {
-    match (id, story) {
-        (4174, false) => [
+fn glow(id: u16) -> [Rgb; 4] {
+    match id {
+        4174 => [
             [206, 85, 29],
             [252, 152, 38],
             [255, 212, 95],
             [255, 248, 182],
         ],
-        (4174, true) => [
-            [205, 69, 52],
-            [255, 133, 64],
-            [255, 199, 91],
-            [255, 252, 212],
-        ],
-        (4175 | 4176, false) => [
+
+        4175 | 4176 => [
             [11, 110, 150],
             [17, 189, 220],
             [73, 238, 248],
             [192, 255, 255],
         ],
-        (4175 | 4176, true) => [
-            [47, 86, 161],
-            [27, 163, 221],
-            [88, 228, 255],
-            [224, 255, 255],
-        ],
-        (_, false) => [
+
+        _ => [
             [26, 131, 68],
             [68, 203, 95],
             [143, 243, 121],
             [226, 255, 185],
         ],
-        (_, true) => [
-            [29, 126, 83],
-            [45, 201, 114],
-            [126, 252, 136],
-            [233, 255, 208],
-        ],
     }
 }
 
-fn lantern(id: u16, face: u32, x: u32, y: u32, story: bool) -> Rgb {
-    let iron = if story {
-        [
-            [38, 30, 53],
-            [55, 45, 77],
-            [74, 70, 103],
-            [100, 102, 138],
-            [153, 165, 191],
-            [246, 190, 106],
-        ]
-    } else {
-        [
-            [27, 29, 42],
-            [40, 44, 61],
-            [58, 63, 82],
-            [79, 88, 107],
-            [119, 134, 151],
-            [173, 183, 185],
-        ]
-    };
+fn lantern(id: u16, face: u32, x: u32, y: u32) -> Rgb {
+    let iron = [
+        [27, 29, 42],
+        [40, 44, 61],
+        [58, 63, 82],
+        [79, 88, 107],
+        [119, 134, 151],
+        [173, 183, 185],
+    ];
     let ink = |band: usize| {
         if id < 4179 {
             iron[band]
@@ -116,7 +91,7 @@ fn lantern(id: u16, face: u32, x: u32, y: u32, story: bool) -> Rgb {
                 (age, x, y),
                 (1, 5..=6, 9..=11) | (2, 10, 12..=14) | (3, 7..=8, 7..=8)
             );
-            chain::inks(age, story)[if patch {
+            chain::inks(age)[if patch {
                 6 + usize::from(band > 2)
             } else {
                 band
@@ -128,7 +103,7 @@ fn lantern(id: u16, face: u32, x: u32, y: u32, story: bool) -> Rgb {
         let v = y.min(15 - y);
         return ink(match (face, u.min(v), u + v) {
             (1, 7, _) => 1,
-            (1, 6, _) if story => 5,
+
             (1, 6, _) => 4,
             (1, _, _) => 2,
             (_, 7, _) => 3,
@@ -137,17 +112,16 @@ fn lantern(id: u16, face: u32, x: u32, y: u32, story: bool) -> Rgb {
             _ => 2,
         });
     }
-    // An off-center flame behind the glass, with a broader pool of
-    // reflected light in Storybook. Copper ages only on the frame.
+    // The flame sits off center behind glass. Copper ages only on the frame.
     if u >= 6 && (10..=14).contains(&y) {
         let step = match (x, y) {
             (7, 12..=13) | (8, 13) => 3,
-            (8, 12) if story => 3,
+
             (7, 11) | (8, 12) | (6 | 9, 13) | (7 | 8, 14) => 2,
             (6 | 9, 10 | 14) => 0,
             _ => 1,
         };
-        return glow(id, story)[step];
+        return glow(id)[step];
     }
     ink(match y {
         0..=6 if u == 6 => 3,
@@ -156,7 +130,7 @@ fn lantern(id: u16, face: u32, x: u32, y: u32, story: bool) -> Rgb {
         7 => 3,
         8 => 1,
         9 if u == 5 => 1,
-        9 if story && u == 6 => 5,
+
         9 => 3,
         15 if u == 5 => 0,
         15 if u == 7 => 3,
@@ -169,15 +143,11 @@ fn lantern(id: u16, face: u32, x: u32, y: u32, story: bool) -> Rgb {
 
 // Torch centers are at 2, 8 or 14 on the projected axis, depending on
 // the wall. The crown keeps its bright middle in every orientation.
-fn torch(face: u32, x: u32, y: u32, story: bool) -> Rgb {
+fn torch(face: u32, x: u32, y: u32) -> Rgb {
     let inner = |v: u32| matches!(v % 6, 1 | 2);
     match face {
         0 => {
-            let wood = if story {
-                [[77, 40, 46], [133, 69, 50], [218, 146, 73]]
-            } else {
-                [[72, 42, 32], [122, 72, 39], [191, 125, 64]]
-            };
+            let wood = [[72, 42, 32], [122, 72, 39], [191, 125, 64]];
             wood[if y % 4 == 3 { 0 } else { 1 + (x % 2) as usize }]
         }
         1 => {
@@ -188,9 +158,9 @@ fn torch(face: u32, x: u32, y: u32, story: bool) -> Rgb {
                 (false, true) => 1,
                 _ => 0,
             };
-            glow(4176, story)[step]
+            glow(4176)[step]
         }
-        _ if inner(x) && story => [222, 166, 79],
+
         _ if inner(x) => [128, 105, 79],
         _ => [57, 51, 65],
     }
@@ -198,25 +168,15 @@ fn torch(face: u32, x: u32, y: u32, story: bool) -> Rgb {
 
 // Symmetric across the diagonal so either horizontal shaft reads the
 // same as a vertical one. Only the wider socket uses the purple glaze.
-fn rod(face: u32, x: u32, y: u32, story: bool) -> Rgb {
+fn rod(face: u32, x: u32, y: u32) -> Rgb {
     let (u, v) = (x.min(15 - x), y.min(15 - y));
-    let ink = if story {
-        [
-            [70, 53, 98],
-            [129, 98, 153],
-            [190, 153, 200],
-            [226, 216, 248],
-            [255, 248, 255],
-        ]
-    } else {
-        [
-            [76, 60, 82],
-            [129, 110, 131],
-            [185, 166, 179],
-            [230, 221, 208],
-            [255, 249, 230],
-        ]
-    };
+    let ink = [
+        [76, 60, 82],
+        [129, 110, 131],
+        [185, 166, 179],
+        [230, 221, 208],
+        [255, 249, 230],
+    ];
     ink[match face {
         0 if x == 7 || y == 7 => 4,
         0 => 3,
@@ -233,18 +193,18 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     for id in KINDS {
         for face in 0..3 {
             let parent = source(id, face);
-            let look = builtin(pack, parent / 3, face);
-            let story = look == Some(Look::Storybook);
+            let look = is_original_face(pack, parent / 3, face);
+
             let tile = selector(id, face).unwrap();
             let suspended = hanging(id).filter(|_| face == 0);
             for y in 0..16 {
                 for x in 0..16 {
                     let mut rgb = match id {
-                        4176 => torch(face, x, y, story),
-                        4177 => rod(face, x, y, story),
-                        _ => lantern(id, face, x, y, story),
+                        4176 => torch(face, x, y),
+                        4177 => rod(face, x, y),
+                        _ => lantern(id, face, x, y),
                     };
-                    if look.is_none() {
+                    if !look {
                         let tint = pack[(parent % 16 * 16 + x, parent / 16 * 16 + y)];
                         let base = super::pixel(parent / 3, face, x, y);
                         for c in 0..3 {

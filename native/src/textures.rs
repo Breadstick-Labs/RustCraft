@@ -39,10 +39,15 @@ pub(crate) mod joinery;
 pub(crate) mod kilns;
 pub(crate) mod logic;
 mod look;
+#[cfg(not(target_arch = "wasm32"))]
+mod refresh;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use refresh::Refresh;
 pub(crate) mod lush;
 pub(crate) mod masonry;
 pub(crate) mod meadow;
 mod millwater;
+pub(crate) mod mob;
 mod nether;
 pub(crate) mod ocean;
 pub(crate) mod orchard;
@@ -76,7 +81,6 @@ pub(crate) mod powder;
 pub(crate) mod power;
 pub(crate) mod quarry;
 pub(crate) mod shulker;
-mod storybook;
 pub(crate) mod straw;
 mod surfaces;
 pub(crate) mod test_blocks;
@@ -166,18 +170,11 @@ impl Tile {
 
 // Match each parent face independently. Reloading a built-in PNG must
 // preserve its details, even when a different face was hand-edited.
-fn builtin(pack: &RgbaImage, id: u32, face: u32) -> Option<Look> {
+fn is_original_face(pack: &RgbaImage, id: u32, face: u32) -> bool {
     let tile = id * 3 + face;
-    Look::ALL.into_iter().find(|look| {
-        (0..256).all(|i| {
-            let (x, y) = (i % 16, i / 16);
-            let base = pixel(id, face, x, y);
-            let expected = match look {
-                Look::Classic => base,
-                Look::Storybook => storybook::pixel(id, face, x, y, base),
-            };
-            pack[(tile % 16 * 16 + x, tile / 16 * 16 + y)].0 == expected
-        })
+    (0..256).all(|i| {
+        let (x, y) = (i % 16, i / 16);
+        pack[(tile % 16 * 16 + x, tile / 16 * 16 + y)].0 == pixel(id, face, x, y)
     })
 }
 
@@ -208,7 +205,7 @@ fn material(id: u32) -> u32 {
 
 fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
     if id == 0 && face != 0 {
-        return concrete::pixel(face, x, y, false);
+        return concrete::pixel(face, x, y);
     }
     let n = grain(material(id), x, y);
     let rgb = match id {
@@ -398,106 +395,47 @@ fn strips(
     })
 }
 
-// Stitch the virtual rows before reducing. One write per level also avoids
-// submitting a separate padded transfer for each small generated sheet.
-fn atlas(pixels: &RgbaImage) -> RgbaImage {
-    let size = atlas_extent(finishes::END);
-    let mut atlas = RgbaImage::new(size.width, size.height);
-    let mut place = |top, sheet: &RgbaImage| {
-        for (origin, _, data) in strips(top, sheet) {
-            for (j, src) in data
-                .as_chunks::<{ WIDTH as usize * 4 }>()
-                .0
-                .iter()
-                .enumerate()
-            {
-                let start = ((origin.y as usize + j) * size.width as usize + origin.x as usize) * 4;
-                atlas.as_mut()[start..start + src.len()].copy_from_slice(src);
-            }
-        }
-    };
-    place(0, pixels);
-    let variants = variants::row(pixels);
-    let logs = timber::sheet(pixels, &variants);
-    let canopy = canopy::sheet(pixels);
-    let flowers = pots::sheet_with_plants(pixels, &variants, &canopy);
-    let quarry = quarry::sheet(pixels);
-    let ores = ores::sheet(pixels, &quarry);
-    for (offset, row) in [
-        (0, variants),
-        (16, glaze::row(pixels)),
-        (32, masonry::row(pixels)),
-        (48, crate::terrain::stonecutter::row(pixels)),
-        (64, logs),
-        (64 + timber::HEIGHT, canopy),
-        (64 + timber::HEIGHT + canopy::HEIGHT, quarry),
-        (
-            64 + timber::HEIGHT + canopy::HEIGHT + quarry::HEIGHT,
-            garden::row(pixels),
-        ),
-        (
-            64 + timber::HEIGHT + canopy::HEIGHT + quarry::HEIGHT + 16,
-            joinery::sheet(pixels),
-        ),
-        (
-            64 + timber::HEIGHT + canopy::HEIGHT + quarry::HEIGHT + 16 + joinery::HEIGHT,
-            crate::terrain::brewing::row(pixels),
-        ),
-        (
-            64 + timber::HEIGHT + canopy::HEIGHT + quarry::HEIGHT + 32 + joinery::HEIGHT,
-            lush::sheet(pixels),
-        ),
-        (
-            64 + timber::HEIGHT
-                + canopy::HEIGHT
-                + quarry::HEIGHT
-                + 32
-                + joinery::HEIGHT
-                + lush::HEIGHT,
-            hopper::row(pixels),
-        ),
-        (
-            64 + timber::HEIGHT
-                + canopy::HEIGHT
-                + quarry::HEIGHT
-                + 48
-                + joinery::HEIGHT
-                + lush::HEIGHT,
-            reef::sheet(pixels),
-        ),
-        (
-            64 + timber::HEIGHT
-                + canopy::HEIGHT
-                + quarry::HEIGHT
-                + 48
-                + joinery::HEIGHT
-                + lush::HEIGHT
-                + reef::HEIGHT,
-            copper::sheet(pixels),
-        ),
-        (apiary::TOP - HEIGHT, apiary::row(pixels)),
-        (chests::TOP - HEIGHT, chests::sheet(pixels)),
-        (earth::TOP - HEIGHT, earth::sheet(pixels)),
-        (pots::TOP - HEIGHT, flowers),
-        (flora::TOP - HEIGHT, flora::sheet(pixels)),
-        (resources::TOP - HEIGHT, resources::sheet(pixels)),
-        (chain::TOP - HEIGHT, chain::sheet(pixels)),
-        (ores::TOP - HEIGHT, ores),
-        (prism::TOP - HEIGHT, prism::sheet(pixels)),
-    ]
-    .into_iter()
-    .chain(finishes::sheets(pixels).map(|(top, row)| (top - HEIGHT, row)))
-    {
-        place(HEIGHT + offset, &row);
-    }
-    atlas
+mod sheets;
+pub(crate) use sheets::TerrainSheets;
+
+/// Keep one complete edit until the next frame boundary.
+pub(crate) struct TerrainUpdate {
+    pub icons: crate::item_art::PreparedIcons,
+    levels: Vec<RgbaImage>,
 }
 
-pub fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, pixels: &RgbaImage) {
-    let base = atlas(pixels);
-    let write = |level: u32, image: &RgbaImage| {
+impl TerrainUpdate {
+    pub fn changed(previous: &RgbaImage, next: &RgbaImage) -> Option<Self> {
+        if previous == next {
+            return None;
+        }
+        let sheets = TerrainSheets::new(next);
+        let icons = crate::item_art::PreparedIcons::new(&sheets);
+        let levels = sheets.levels();
+        Some(Self { icons, levels })
+    }
+
+    pub fn upload(&self, queue: &wgpu::Queue, texture: &wgpu::Texture) {
+        write_levels(queue, texture, &self.levels);
+    }
+}
+
+impl TerrainSheets<'_> {
+    fn levels(self) -> Vec<RgbaImage> {
+        let base = self.atlas();
+        let smaller = mips::smaller(&base);
+        std::iter::once(base).chain(smaller).collect()
+    }
+
+    pub fn upload(self, queue: &wgpu::Queue, texture: &wgpu::Texture) {
+        write_levels(queue, texture, &self.levels());
+    }
+}
+
+fn write_levels(queue: &wgpu::Queue, texture: &wgpu::Texture, levels: &[RgbaImage]) {
+    for (level, image) in levels.iter().enumerate() {
         let mut destination = texture.as_image_copy();
-        destination.mip_level = level;
+        destination.mip_level = level as u32;
         queue.write_texture(
             destination,
             image.as_raw(),
@@ -512,15 +450,25 @@ pub fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, pixels: &RgbaImage) 
                 depth_or_array_layers: 1,
             },
         );
-    };
-    write(0, &base);
-    for level in 1..mips::LEVELS {
-        write(level, &mips::reduce(&base, level));
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn prepared_terrain_uses_the_same_levels_as_an_initial_upload() {
+        let mut pixels = original();
+        assert!(TerrainUpdate::changed(&pixels, &pixels).is_none());
+        let before = pixels.clone();
+        pixels.get_pixel_mut(0, 0)[0] ^= 255;
+        let prepared = TerrainUpdate::changed(&before, &pixels).unwrap();
+        let initial = TerrainSheets::new(&pixels).levels();
+        assert_eq!(prepared.levels.len(), mips::LEVELS as usize);
+        assert!(prepared.levels == initial);
+    }
 
     #[test]
     fn atlas_grows_right_without_reflowing_pack_rows() {
@@ -570,13 +518,13 @@ mod tests {
     }
 
     #[test]
-    fn both_looks_share_cutouts_and_join_matching_materials() {
+    fn a_repaint_can_keep_cutouts_and_join_matching_materials() {
         let classic = Look::Classic.terrain();
-        let storybook = Look::Storybook.terrain();
-        for (a, b) in classic.pixels().zip(storybook.pixels()) {
+        let repaint = crate::textures::repainted();
+        for (a, b) in classic.pixels().zip(repaint.pixels()) {
             assert_eq!(a[3], b[3]);
         }
-        for art in [&classic, &storybook] {
+        for art in [&classic, &repaint] {
             for (id, parent) in [
                 (97, 1),
                 (67, 4),
@@ -687,4 +635,22 @@ fn original_atlas_covers_every_registered_block_face() {
             );
         }
     }
+}
+
+/// A reproducible custom terrain PNG for testing per-face overrides.
+#[cfg(test)]
+pub(crate) fn repainted() -> RgbaImage {
+    let mut atlas = original();
+    for p in atlas.pixels_mut() {
+        for (channel, ink) in p.0[..3].iter_mut().zip([127, 68, 171]) {
+            *channel = ((3 * u16::from(*channel) + ink) / 4) as u8;
+        }
+    }
+    // Custom concrete masks must keep their marker pixel and grayscale.
+    // Change a grain in each so the icon tests can detect stale masks.
+    concrete::restore_masks(&mut atlas);
+    for x in [27, 43] {
+        atlas[(x, 5)] = Rgba([80, 80, 80, 255]);
+    }
+    atlas
 }

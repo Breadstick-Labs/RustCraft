@@ -1,6 +1,8 @@
 //! Forged links. Each view uses the four central texels of the same
 //! 16-unit grid as the iron model, including its overlapping shoulders.
-use super::{Look, Rgba, RgbaImage, builtin, copper};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, copper, is_original_face};
 use rustcraft_voxel::Block;
 
 pub(crate) const FIRST: u32 = 1873;
@@ -31,26 +33,10 @@ pub(crate) fn pigment(b: Block) -> [u8; 3] {
     copper::door_inks(usize::from(b.variant() % 4))[3]
 }
 
-// Brighter, longer reflections and plum shadows on Storybook's copper.
 // Indices 6 and 7 are islands of oxide, then the last bare flecks,
 // then lighter green deposits on the fully oxidized links.
-pub(crate) fn inks(age: usize, story: bool) -> [[u8; 3]; 8] {
-    const ENAMEL: [[u32; 6]; 4] = [
-        [0x632b39, 0x9e4341, 0xbf5c42, 0xe07b49, 0xf7aa61, 0xffdc96],
-        [0x513041, 0x754440, 0x97584b, 0xb67a57, 0xd99966, 0xf2c184],
-        [0x233941, 0x355754, 0x427661, 0x5b9872, 0x88b87b, 0xbada94],
-        [0x1b3549, 0x1b5e65, 0x22877a, 0x35b39a, 0x63d3a9, 0xa0edbc],
-    ];
-    let ramp = |i: usize| {
-        if story {
-            ENAMEL[i].map(|v| {
-                let [_, r, g, b] = v.to_be_bytes();
-                [r, g, b]
-            })
-        } else {
-            copper::door_inks(i)
-        }
-    };
+pub(crate) fn inks(age: usize) -> [[u8; 3]; 8] {
+    let ramp = |i: usize| copper::door_inks(i);
     let [a, b, c, d, e, f] = ramp(age);
     let accent = ramp([0, 2, 1, 2][age]);
     [a, b, c, d, e, f, accent[2], accent[4]]
@@ -83,19 +69,17 @@ fn mark(view: u32, x: u32, y: u32) -> usize {
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     let mut sheet = RgbaImage::new(256, HEIGHT);
-    let looks = [0, 1].map(|face| builtin(pack, 42, face));
+    let looks = [0, 1].map(|face| is_original_face(pack, 42, face));
     for slot in 0..4 * VIEWS {
         let tile = source(FIRST + slot);
         let look = looks[(tile % 3) as usize];
-        let story = look == Some(Look::Storybook);
-        let mut palette = inks((slot / VIEWS) as usize, story);
-        if story {
-            palette[4] = palette[5];
-        }
+
+        let palette = inks((slot / VIEWS) as usize);
+
         for y in 0..16 {
             for x in 0..16 {
                 let mut rgb = palette[mark(slot % VIEWS, x, y)];
-                if look.is_none() {
+                if !look {
                     let grain = pack[(tile % 16 * 16 + x, tile / 16 * 16 + y)];
                     for c in 0..3 {
                         let shift = i32::from(grain[c]) - i32::from(rgb[c]);
@@ -140,7 +124,7 @@ mod tests {
     }
 
     #[test]
-    fn chain_patinas_reach_the_link_rails_in_both_looks() {
+    fn chain_patinas_reach_the_link_rails() {
         assert_eq!(index(FIRST - 1), None);
         assert_eq!(index(FIRST + 24), None);
         let mut views = BTreeSet::new();
@@ -149,7 +133,7 @@ mod tests {
             assert_eq!(art.dimensions(), (256, HEIGHT));
             for slot in 0..24 {
                 let age = (slot / VIEWS) as usize;
-                let palette = inks(age, look == Look::Storybook);
+                let palette = inks(age);
                 let pixel = |x, y| art[(slot % 16 * 16 + x, slot / 16 * 16 + y)].0;
                 let tile: Vec<_> = (0..256).map(|i| pixel(i % 16, i / 16)).collect();
                 assert!(tile.iter().all(|p| p[3] == 255));
@@ -157,10 +141,7 @@ mod tests {
                 if slot % VIEWS == 0 {
                     assert_eq!(pixel(6, 3)[..3], palette[6]);
                     assert_eq!(pixel(9, 3)[..3], palette[7]);
-                    assert_eq!(
-                        pixel(6, 1)[..3],
-                        palette[if look == Look::Storybook { 5 } else { 4 }]
-                    );
+                    assert_eq!(pixel(6, 1)[..3], palette[4]);
                 }
             }
         }

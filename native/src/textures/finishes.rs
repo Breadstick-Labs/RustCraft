@@ -106,103 +106,78 @@ const _: () = {
 };
 pub(crate) const END: u32 = earthen::EXTRA_TOP + earthen::EXTRA_HEIGHT;
 
-pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); 45] {
-    [
-        (volcanic::TOP, volcanic::sheet(pack)),
-        (purpur::TOP, purpur::sheet(pack)),
-        (frost::TOP, frost::sheet(pack)),
-        (bulb::TOP, bulb::sheet(pack)),
-        (straw::TOP, straw::sheet(pack)),
-        (fixtures::TOP, fixtures::sheet(pack)),
-        (powder::TOP, powder::sheet(pack)),
-        (meadow::TOP, meadow::sheet(pack)),
-        (candles::TOP, candles::sheet(pack)),
-        (amber::TOP, amber::sheet(pack)),
-        (currents::TOP, currents::sheet(pack)),
-        (geodes::TOP, geodes::sheet(pack)),
-        (hearth::TOP, hearth::sheet(pack)),
-        (sulfur::TOP, sulfur::sheet(pack)),
-        (staves::TOP, staves::sheet(pack)),
-        (orchard::TOP, orchard::sheet(pack)),
-        (pennants::TOP, pennants::sheet(pack)),
-        (power::TOP, power::sheet(pack)),
-        (ocean::TOP, ocean::sheet(pack)),
-        (sensors::TOP, sensors::sheet(pack)),
-        (village::TOP, village::sheet(pack)),
-        (crafts::TOP, crafts::sheet(pack)),
-        (kilns::TOP, kilns::sheet(pack)),
-        (forge::TOP, forge::sheet(pack)),
-        (wild_growth::TOP, wild_growth::sheet(pack)),
-        (pale::TOP, pale::sheet(pack)),
-        (effigy::TOP, effigy::sheet(pack)),
-        (relic::TOP, relic::sheet(pack)),
-        (heads::TOP, heads::sheet(pack)),
-        (earthen::TOP, earthen::sheet(pack)),
-        (sculk::TOP, sculk::sheet(pack)),
-        (sediment::TOP, sediment::sheet(pack)),
-        (shulker::TOP, shulker::sheet(pack)),
-        (shelves::TOP, shelves::sheet(pack)),
-        (ancient::TOP, ancient::sheet(pack)),
-        (incubation::TOP, incubation::sheet(pack)),
-        (automation::TOP, automation::sheet(pack)),
-        (scaffolding::TOP, scaffolding::sheet(pack)),
-        (channel::TOP, channel::sheet(pack)),
-        (passage::TOP, passage::sheet(pack)),
-        (rime::TOP, rime::sheet(pack)),
-        (indicators::TOP, indicators::sheet(pack)),
-        (logic::TOP, logic::sheet(pack)),
-        (test_blocks::TOP, test_blocks::sheet(pack)),
-        (earthen::EXTRA_TOP, earthen::extra_sheet(pack)),
-    ]
+// A material contributes its position, paint and selector together. Studio
+// and inventory use the same order as the terrain atlas.
+pub(super) const COUNT: usize = FINISHES.len();
+type Finish = (u32, fn(&RgbaImage) -> RgbaImage, fn(u32) -> Option<u32>);
+const FINISHES: &[Finish] = &[
+    (volcanic::TOP, volcanic::sheet, volcanic::index),
+    (purpur::TOP, purpur::sheet, purpur::index),
+    (frost::TOP, frost::sheet, frost::index),
+    (bulb::TOP, bulb::sheet, bulb::index),
+    (straw::TOP, straw::sheet, straw::index),
+    (fixtures::TOP, fixtures::sheet, fixtures::index),
+    (powder::TOP, powder::sheet, powder::index),
+    (meadow::TOP, meadow::sheet, meadow::index),
+    (candles::TOP, candles::sheet, candles::index),
+    (amber::TOP, amber::sheet, amber::index),
+    (currents::TOP, currents::sheet, currents::index),
+    (geodes::TOP, geodes::sheet, geodes::index),
+    (hearth::TOP, hearth::sheet, hearth::index),
+    (sulfur::TOP, sulfur::sheet, sulfur::index),
+    (staves::TOP, staves::sheet, staves::index),
+    (orchard::TOP, orchard::sheet, orchard::index),
+    (pennants::TOP, pennants::sheet, pennants::index),
+    (power::TOP, power::sheet, power::index),
+    (ocean::TOP, ocean::sheet, ocean::index),
+    (sensors::TOP, sensors::sheet, sensors::index),
+    (village::TOP, village::sheet, village::index),
+    (crafts::TOP, crafts::sheet, crafts::index),
+    (kilns::TOP, kilns::sheet, kilns::index),
+    (forge::TOP, forge::sheet, forge::index),
+    (wild_growth::TOP, wild_growth::sheet, wild_growth::index),
+    (pale::TOP, pale::sheet, pale::index),
+    (effigy::TOP, effigy::sheet, effigy::index),
+    (relic::TOP, relic::sheet, relic::index),
+    (heads::TOP, heads::sheet, heads::index),
+    (earthen::TOP, earthen::sheet, earthen::index),
+    (sculk::TOP, sculk::sheet, sculk::index),
+    (sediment::TOP, sediment::sheet, sediment::index),
+    (shulker::TOP, shulker::sheet, shulker::index),
+    (shelves::TOP, shelves::sheet, shelves::index),
+    (ancient::TOP, ancient::sheet, ancient::index),
+    (incubation::TOP, incubation::sheet, incubation::index),
+    (automation::TOP, automation::sheet, automation::index),
+    (scaffolding::TOP, scaffolding::sheet, scaffolding::index),
+    (channel::TOP, channel::sheet, channel::index),
+    (passage::TOP, passage::sheet, passage::index),
+    (rime::TOP, rime::sheet, rime::index),
+    (indicators::TOP, indicators::sheet, indicators::index),
+    (logic::TOP, logic::sheet, logic::index),
+    (test_blocks::TOP, test_blocks::sheet, test_blocks::index),
+    (
+        earthen::EXTRA_TOP,
+        earthen::extra_sheet,
+        earthen::extra_index,
+    ),
+];
+
+pub(crate) fn sheets(pack: &RgbaImage) -> [(u32, RgbaImage); COUNT] {
+    std::array::from_fn(|i| {
+        let (top, paint, _) = FINISHES[i];
+        (top, paint(pack))
+    })
 }
 
 pub(crate) fn index(tile: u32) -> Option<(usize, u32)> {
-    volcanic::index(tile)
-        .map(|slot| (0, slot))
-        .or_else(|| purpur::index(tile).map(|slot| (1, slot)))
-        .or_else(|| frost::index(tile).map(|slot| (2, slot)))
-        .or_else(|| bulb::index(tile).map(|slot| (3, slot)))
-        .or_else(|| straw::index(tile).map(|slot| (4, slot)))
-        .or_else(|| fixtures::index(tile).map(|slot| (5, slot)))
-        .or_else(|| powder::index(tile).map(|slot| (6, slot)))
-        .or_else(|| meadow::index(tile).map(|slot| (7, slot)))
-        .or_else(|| candles::index(tile).map(|slot| (8, slot)))
-        .or_else(|| amber::index(tile).map(|slot| (9, slot)))
-        .or_else(|| currents::index(tile).map(|slot| (10, slot)))
-        .or_else(|| geodes::index(tile).map(|slot| (11, slot)))
-        .or_else(|| hearth::index(tile).map(|slot| (12, slot)))
-        .or_else(|| sulfur::index(tile).map(|slot| (13, slot)))
-        .or_else(|| staves::index(tile).map(|slot| (14, slot)))
-        .or_else(|| orchard::index(tile).map(|slot| (15, slot)))
-        .or_else(|| pennants::index(tile).map(|slot| (16, slot)))
-        .or_else(|| power::index(tile).map(|slot| (17, slot)))
-        .or_else(|| ocean::index(tile).map(|slot| (18, slot)))
-        .or_else(|| sensors::index(tile).map(|slot| (19, slot)))
-        .or_else(|| village::index(tile).map(|slot| (20, slot)))
-        .or_else(|| crafts::index(tile).map(|slot| (21, slot)))
-        .or_else(|| kilns::index(tile).map(|slot| (22, slot)))
-        .or_else(|| forge::index(tile).map(|slot| (23, slot)))
-        .or_else(|| wild_growth::index(tile).map(|slot| (24, slot)))
-        .or_else(|| pale::index(tile).map(|slot| (25, slot)))
-        .or_else(|| effigy::index(tile).map(|slot| (26, slot)))
-        .or_else(|| relic::index(tile).map(|slot| (27, slot)))
-        .or_else(|| heads::index(tile).map(|slot| (28, slot)))
-        .or_else(|| earthen::index(tile).map(|slot| (29, slot)))
-        .or_else(|| sculk::index(tile).map(|slot| (30, slot)))
-        .or_else(|| sediment::index(tile).map(|slot| (31, slot)))
-        .or_else(|| shulker::index(tile).map(|slot| (32, slot)))
-        .or_else(|| shelves::index(tile).map(|slot| (33, slot)))
-        .or_else(|| ancient::index(tile).map(|slot| (34, slot)))
-        .or_else(|| incubation::index(tile).map(|slot| (35, slot)))
-        .or_else(|| automation::index(tile).map(|slot| (36, slot)))
-        .or_else(|| scaffolding::index(tile).map(|slot| (37, slot)))
-        .or_else(|| channel::index(tile).map(|slot| (38, slot)))
-        .or_else(|| passage::index(tile).map(|slot| (39, slot)))
-        .or_else(|| rime::index(tile).map(|slot| (40, slot)))
-        .or_else(|| indicators::index(tile).map(|slot| (41, slot)))
-        .or_else(|| logic::index(tile).map(|slot| (42, slot)))
-        .or_else(|| test_blocks::index(tile).map(|slot| (43, slot)))
-        .or_else(|| earthen::extra_index(tile).map(|slot| (44, slot)))
+    owners(tile).next()
+}
+
+pub(super) fn owners(tile: u32) -> impl Iterator<Item = (usize, u32)> {
+    FINISHES
+        .iter()
+        .enumerate()
+        .filter_map(move |(sheet, (_, _, resolve))| resolve(tile).map(|slot| (sheet, slot)))
 }
 
 pub(crate) fn selector(id: u16, face: u32) -> Option<u32> {

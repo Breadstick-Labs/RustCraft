@@ -4,6 +4,10 @@
 mod actions;
 #[cfg(not(target_arch = "wasm32"))]
 mod bench;
+#[cfg(any(test, not(target_arch = "wasm32")))]
+mod coverage;
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) use coverage::report;
 mod display;
 mod fish;
 mod horse;
@@ -699,7 +703,7 @@ impl Actor {
             return true;
         }
         if let Self::Mob(Mob::Creature { kind, .. }) = self
-            && kind as usize > Creature::Shulker as usize
+            && crate::avatars::CreatureModel::hinged(kind)
         {
             return matches!(
                 kind.species().movement,
@@ -1048,7 +1052,7 @@ pub(super) fn preview(
 ) -> Result<()> {
     let display = Display::parse(key, options)?;
     let state = export::headless(config)?;
-    let mut stage = Stage::new(&egui::Context::default(), state, art);
+    let mut stage = Stage::scene(state, art);
     save(&mut stage, display, path)
 }
 

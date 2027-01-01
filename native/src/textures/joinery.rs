@@ -1,7 +1,7 @@
 //! One row per species, from the same table as portable stacks. These
 //! generated rows follow the editable pack and the other runtime sheets.
 //! Faces of a door share one physical latch, including after a swing.
-use super::{Look, Rgba, RgbaImage, grain, storybook, timber};
+use super::{Rgba, RgbaImage, grain, timber};
 use rustcraft_voxel::{Block, wood};
 
 // A hanging panel can reflect either axis independently. Cache the four
@@ -393,8 +393,8 @@ fn local(index: u32, x: u32, y: u32) -> (u32, u32) {
 }
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
-    let faces =
-        [5, 17, 64, 83, 85, 96, 107].map(|id| (id, [0, 1, 2].map(|f| super::builtin(pack, id, f))));
+    let faces = [5, 17, 64, 83, 85, 96, 107]
+        .map(|id| (id, [0, 1, 2].map(|f| super::is_original_face(pack, id, f))));
     let looks = std::array::from_fn::<_, { SLOTS as usize }, _>(|index| {
         let tile = source(FIRST + index as u32);
         faces.iter().find(|r| r.0 == tile / 3).unwrap().1[tile as usize % 3]
@@ -417,9 +417,8 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
             _ => foliage(original - LEAVES, x, y),
         };
         Rgba(match looks[index as usize] {
-            Some(Look::Classic) => base,
-            Some(Look::Storybook) => storybook::pixel(tile / 3, tile % 3, x, y, base),
-            None => {
+            true => base,
+            false => {
                 // Keep the custom grain and mask on fixtures. Plant holes
                 // come from geometry so a reed silhouette cannot sever a stem.
                 let [r, g, b, a] = raw;

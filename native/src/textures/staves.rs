@@ -1,5 +1,7 @@
 //! Coopered oak barrels and iron-stained cave deposits.
-use super::{Look, Rgba, RgbaImage, builtin};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, is_original_face};
 
 pub(crate) const FIRST: u32 = 2473;
 pub(crate) const TOP: u32 = 2176;
@@ -201,39 +203,25 @@ fn point(slot: u32, x: u32, y: u32) -> Option<usize> {
     Some(value)
 }
 
-fn paint(slot: u32, story: bool, x: u32, y: u32) -> Option<Rgba<u8>> {
+fn paint(slot: u32, x: u32, y: u32) -> Option<Rgba<u8>> {
     let color = if slot < 7 {
-        let ramp: [u32; 15] = if story {
-            [
-                0x241523, 0x39202a, 0x522e2c, 0x703930, 0x90502e, 0x9e6639, 0xb48147, 0xce9851,
-                0xf8c573, 0xffdd92, 0x281f30, 0x413744, 0x575462, 0x9a9a9c, 0xffeabb,
-            ]
-        } else {
-            [
-                0x170f10, 0x2c1b17, 0x493023, 0x603e25, 0x79502d, 0x916336, 0xa57643, 0xbc9259,
-                0xd4a86e, 0xebc680, 0x292328, 0x3a3432, 0x514d4a, 0x858482, 0xe3dbbc,
-            ]
-        };
+        let ramp: [u32; 15] = [
+            0x170f10, 0x2c1b17, 0x493023, 0x603e25, 0x79502d, 0x916336, 0xa57643, 0xbc9259,
+            0xd4a86e, 0xebc680, 0x292328, 0x3a3432, 0x514d4a, 0x858482, 0xe3dbbc,
+        ];
         ramp[cooper(slot, x, y)]
     } else {
-        let ramp: [u32; 9] = if story {
-            [
-                0x422936, 0x5a3641, 0x784749, 0x875854, 0xa87261, 0xb88569, 0xc79575, 0xe9bd94,
-                0xffdfaf,
-            ]
-        } else {
-            [
-                0x382b2a, 0x523732, 0x6c4943, 0x805e55, 0x906b5d, 0xa07b69, 0xb18f77, 0xc7a78d,
-                0xe4c4a7,
-            ]
-        };
+        let ramp: [u32; 9] = [
+            0x382b2a, 0x523732, 0x6c4943, 0x805e55, 0x906b5d, 0xa07b69, 0xb18f77, 0xc7a78d,
+            0xe4c4a7,
+        ];
         let shade = match slot {
             7 => deposit(x, y),
             8 => deposit(y + 6, 16 - x),
             9 => deposit(x + 9, y + 5),
             _ => point(slot, x, y)?,
         };
-        ramp[if story && shade == 5 { 4 } else { shade }]
+        ramp[shade]
     };
     let [_, r, g, b] = color.to_be_bytes();
     Some(Rgba([r, g, b, 255]))
@@ -249,7 +237,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
             7..=9 => source(ROCK, slot - 7),
             _ => source(POINT, 0),
         };
-        let look = builtin(pack, parent / 3, parent % 3);
+        let look = is_original_face(pack, parent / 3, parent % 3);
         for x in 0..16 {
             for y in 0..16 {
                 let (u, v) = match slot {
@@ -258,10 +246,10 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                     6 => (15 - y, x),
                     _ => (x, y),
                 };
-                let Some(mut pixel) = paint(slot, look == Some(Look::Storybook), u, v) else {
+                let Some(mut pixel) = paint(slot, u, v) else {
                     continue;
                 };
-                if look.is_none() {
+                if !look {
                     let edit = pack[(parent % 16 * 16 + u, parent / 16 * 16 + v)];
                     let base = super::pixel(parent / 3, parent % 3, u, v);
                     for c in 0..3 {
@@ -286,7 +274,7 @@ mod tests {
     }
 
     #[test]
-    fn reserved_tiles_and_both_looks_have_distinct_routes() {
+    fn reserved_tiles_and_built_in_faces_have_distinct_routes() {
         assert_eq!(index(FIRST - 1), None);
         assert_eq!(index(FIRST + 21), None);
         for id in [4249, 4253] {

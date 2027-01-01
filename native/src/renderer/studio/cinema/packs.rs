@@ -3,7 +3,7 @@
 use super::*;
 use std::{collections::BTreeMap, sync::Arc};
 
-pub(super) const NAMES: [&str; 3] = ["current", "classic", "storybook"];
+pub(super) const NAMES: [&str; 2] = ["current", "classic"];
 
 #[derive(Default)]
 pub(in crate::renderer::studio) struct Library {
@@ -38,6 +38,23 @@ impl Library {
 pub(super) type Palettes = BTreeMap<String, Arc<Art>>;
 
 impl Script {
+    // A named terrain PNG changes only the ground. Use the actual immutable
+    // mob page selected for this take, even after the artist saves a new PNG.
+    // Built-in pack names deliberately switch the whole look.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn compile_with_art(text: &str, current: &Art, library: &Library) -> Result<Self> {
+        let mut script = Self::compile(text, current.look, library)?;
+        for (name, palette) in &mut script.palettes {
+            if library.files.contains_key(name) {
+                let palette = Arc::make_mut(palette);
+                palette.mobs = current.mobs.clone();
+                palette.mob_cutouts = current.mob_cutouts;
+                palette.skins = current.skins.clone();
+            }
+        }
+        Ok(script)
+    }
+
     pub fn compile(text: &str, look: Look, library: &Library) -> Result<Self> {
         let mut film = Self::parse(text)?;
         for shot in &film.shots {
@@ -48,20 +65,22 @@ impl Script {
                 }
                 let art = match name.as_str() {
                     "classic" => Art::builtin(Look::Classic),
-                    "storybook" => Art::builtin(Look::Storybook),
                     _ => {
                         let (_, pixels) = library.files.get(name).with_context(|| {
                             let hint = if cfg!(target_arch = "wasm32") {
-                                "Use current, classic or storybook here, or bind this pack in desktop Studio".to_string()
+                                "Use current or classic here, or bind this pack in desktop Studio"
+                                    .to_string()
                             } else {
-                                format!("Bind a PNG in Pack changes or use --texture {name} FILE.png")
+                                format!(
+                                    "Bind a PNG in Pack changes or use --texture {name} FILE.png"
+                                )
                             };
-                            format!("line {} ({}): missing texture pack '{name}'. {hint}", change.line, shot.name)
+                            format!(
+                                "line {} ({}): missing texture pack '{name}'. {hint}",
+                                change.line, shot.name
+                            )
                         })?;
-                        Art {
-                            look,
-                            terrain: pixels.clone(),
-                        }
+                        Art::with_terrain(look, pixels.clone())
                     }
                 };
                 film.palettes.insert(name.clone(), Arc::new(art));
@@ -249,11 +268,11 @@ mod tests {
     fn cues_are_local_nonoverlapping_and_independent_of_source_order() -> Result<()> {
         let mut track = Track::default();
         track.add(3, 7, 15, "current diagonal 5")?;
-        track.add(9, 2, 15, "storybook")?;
+        track.add(9, 2, 15, "sunset")?;
         track.add(11, 3, 15, "classic left 3")?;
         assert_eq!(track.sample(1), ("current", None));
-        assert_eq!(track.sample(2), ("storybook", None));
-        assert_eq!(track.sample(3), ("storybook", None));
+        assert_eq!(track.sample(2), ("sunset", None));
+        assert_eq!(track.sample(3), ("sunset", None));
         assert_eq!(track.sample(6), ("classic", None));
         assert_eq!(track.sample(7), ("classic", None));
         assert_eq!(track.sample(12), ("current", None));
@@ -275,8 +294,8 @@ mod tests {
             (7, "classic"),
             (9, "current"),
             (12, "current"),
-            (0, "storybook left 3"),
-            (13, "storybook right 2"),
+            (0, "sunset left 3"),
+            (13, "sunset right 2"),
         ] {
             assert!(track.add(10, frame, 15, cue).is_err(), "{frame} {cue}");
         }
@@ -349,16 +368,26 @@ mod tests {
             error.contains("line ") && error.contains("Bench") && error.contains("spring"),
             "{error}"
         );
-        Look::Storybook.terrain().save(&path)?;
-        for name in ["current", "classic", "storybook", "bad name", "a/b"] {
+        let mut painted = Look::Classic.terrain();
+        painted.get_pixel_mut(0, 0).0 = [167, 47, 28, 255];
+        painted.save(&path)?;
+        for name in ["current", "classic", "bad name", "a/b"] {
             assert!(library.load(name, path.clone()).is_err());
         }
         library.load("spring", path.clone())?;
-        let film = Script::compile(&text, Look::Classic, &library)?;
+        let mut art = Art::default();
+        Arc::make_mut(&mut art.mobs).get_pixel_mut(0, 1).0 = [23, 120, 84, 1];
+        art.mob_cutouts = true;
+        let film = Script::compile_with_art(&text, &art, &library)?;
+        art.mob_cutouts = false;
+        assert!(film.palettes["spring"].mob_cutouts);
+        assert!(Arc::ptr_eq(&film.palettes["spring"].mobs, &art.mobs));
+        Arc::make_mut(&mut art.mobs).get_pixel_mut(0, 1).0 = [7, 44, 225, 1];
+        assert_eq!(film.palettes["spring"].mobs[(0, 1)].0, [23, 120, 84, 1]);
         Look::Classic.terrain().save(&path)?;
         library.load("spring", path)?;
         assert_eq!(film.palettes["spring"].look, Look::Classic);
-        assert_eq!(film.palettes["spring"].terrain, Look::Storybook.terrain());
+        assert_eq!(film.palettes["spring"].terrain, painted);
         assert_ne!(film.palettes["spring"].terrain, library.files["spring"].1);
         Ok(())
     }

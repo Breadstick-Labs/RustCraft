@@ -56,7 +56,7 @@ fn rehearse_edit_and_seek_in_the_studio_window() -> Result<()> {
     swipe
         .doc
         .text
-        .push_str("\nat 33 pack storybook diagonal 30\n");
+        .push_str("\nat 33 pack classic diagonal 30\n");
     swipe.number = 33;
     swipe.open_changes()?;
     draw(&mut swipe, [900, 630])?;
@@ -72,7 +72,7 @@ fn rehearse_edit_and_seek_in_the_studio_window() -> Result<()> {
     let toolbar = |e: &mut Editor| -> Result<image::RgbaImage> {
         export::Readback::new(&state, [1280, 72]).paint(&ctx, &state, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                e.toolbar(ui, None, Look::Classic);
+                e.toolbar(ui, None, false);
             });
         })
     };
@@ -182,8 +182,18 @@ fn rehearse_edit_and_seek_in_the_studio_window() -> Result<()> {
     draw(&mut editor, size)?;
     wait(&mut editor)?;
     screen(draw(&mut editor, size)?, "nightfall.png")?;
-    draw(&mut editor, [896, 630])?;
-    screen(draw(&mut editor, [896, 630])?, "small.png")?;
+    let compact = draw(&mut editor, [896, 630])?;
+    let settled = draw(&mut editor, [896, 630])?;
+    // The second toolbar row should appear on the resize frame itself.
+    assert!(
+        compact
+            .rows()
+            .zip(settled.rows())
+            .take(78)
+            .all(|(a, b)| a.eq(b)),
+        "the wrapped toolbar was clipped during resize"
+    );
+    screen(compact, "small.png")?;
     Ok(())
 }
 
@@ -228,7 +238,7 @@ fn movie_progress_and_cancel_leave_playback_ready_to_retry() -> Result<()> {
     }
     let state = export::headless(&WgpuConfiguration::default())?;
     let ctx = egui::Context::default();
-    let art = Art::builtin(Look::Storybook);
+    let art = Art::with_terrain(Look::Classic, crate::textures::repainted());
     let _studio = ui::Studio::new(&ctx, state.clone(), &art, None);
     let mut editor = Editor::new();
     editor.compile(&ctx, &state, &art);

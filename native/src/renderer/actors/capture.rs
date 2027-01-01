@@ -8,6 +8,7 @@ type Mesh = Option<(wgpu::Buffer, u32)>;
 #[derive(Default)]
 pub(super) struct Cast {
     gait: Vec<Gait>,
+    pub(super) motion: HashMap<u64, CreaturePose>,
     poses: Vec<([f32; 3], f32)>,
     meshes: Vec<Mesh>,
     written: usize,
@@ -136,8 +137,8 @@ impl Actors {
         for (_, model) in spawners::nearby(&frame) {
             self.herd(device, model);
         }
-        // A returning tropical pattern must rejoin the draw order on the
-        // same frame as in uninterrupted playback.
+        // Apply the same idle budget during a seek and continuous play.
+        // Evicted layers rejoin the cast in first-seen order.
         self.retain_models();
     }
 
@@ -146,23 +147,13 @@ impl Actors {
     pub(in crate::renderer) fn capture_pose(&mut self, peers: &[crate::renderer::Peer]) {
         self.capture.gait.resize_with(peers.len(), Gait::default);
         self.capture.poses.clear();
+        self.capture.motion.clear();
         for (gait, peer) in self.capture.gait.iter_mut().zip(peers) {
             self.capture
                 .poses
                 .push(gait.sample(peer.session, peer.epoch, peer.feet, 1.));
         }
         self.begin_entities();
-    }
-
-    // Keep the original first-seen draw order even if the first encounter
-    // with a model was on a frame skipped during a seek.
-    pub(in crate::renderer) fn capture_style(&mut self, device: &wgpu::Device, ornate: bool) {
-        if self.ornate != ornate {
-            self.ornate = ornate;
-            for (&key, herd) in &mut self.creature_models {
-                *herd = Herd::new(device, key, ornate);
-            }
-        }
     }
 
     pub(in crate::renderer) fn capture_frame(
@@ -177,29 +168,11 @@ impl Actors {
         self.rides.sample(&frame, frame.entities.len(), 1.);
         let limit = device.limits().max_buffer_size;
         let cages = spawners::nearby(&frame);
-        let count = frame.entities.len().saturating_add(frame.cages.len());
-        let instances = (count as u64).saturating_mul(std::mem::size_of::<Instance>() as u64);
-        ensure!(
-            instances <= limit && count <= u32::MAX as usize,
-            "Creature transforms need {instances} bytes. This GPU supports {limit} per buffer."
-        );
-        ensure!(
-            instances <= budget,
-            "Creature transforms need {instances} bytes, with {budget} available. Reduce the visible cast or raise RUSTCRAFT_STUDIO_MEMORY_MIB if memory permits."
-        );
-        if instances > self.instance_buffer.size() {
-            self.instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("Studio creature transforms"),
-                size: instances,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-        }
         self.contacts.clear();
         let mut vertices = std::mem::take(&mut self.actor_vertices);
         vertices.clear();
         self.capture.written = 0;
-        self.capture.bytes = instances;
+        self.capture.bytes = 0;
         // Flush only between whole models, keeping CPU staging small and
         // every vertex_index-based quad aligned at the start of a draw.
         let chunk = (4 << 20) / std::mem::size_of::<Vertex>();
@@ -255,17 +228,12 @@ impl Actors {
         self.fireflies.update(&frame, columns);
         self.fireflies
             .draw(&mut motes::Dust::new(&mut vertices, &frame));
-        spawners::relics(&mut vertices, &frame, self.ornate);
+        spawners::relics(&mut vertices, &frame);
         self.capture.bytes += self.channels(&mut vertices, &frame, device, queue);
         for (center, kind) in cages {
             self.preview(device, columns, kind, center, frame.tick);
         }
-        crate::ending::mesh_with_style(
-            &mut vertices,
-            frame.encounter,
-            frame.world.seed(),
-            self.ornate,
-        );
+        crate::ending::mesh(&mut vertices, frame.encounter, frame.world.seed());
         crate::field_art::mesh(
             &mut vertices,
             frame.furnishings,
@@ -282,9 +250,65 @@ impl Actors {
             contacts <= limit && self.capture.bytes.saturating_add(contacts) <= budget,
             "Actor contact shadows need {contacts} more bytes. Reduce the visible cast or check the GPU and Studio budgets."
         );
+        // Include all auxiliary instances (equipment, harnesses,
+        // illusions and cages). One actor need not mean one transform.
+        self.retain_models();
+        let count = self
+            .creature_models
+            .values()
+            .try_fold(0usize, |count, h| count.checked_add(h.instances.len()))
+            .ok_or_else(|| anyhow::anyhow!("Too many creature layers"))?;
+        let meshes: u64 = self.creature_models.values().map(Herd::bytes).sum();
+        let poses = self.capture.motion.capacity() as u64
+            * std::mem::size_of::<(u64, CreaturePose)>() as u64;
+        let reserved = self
+            .capture
+            .bytes
+            .saturating_add(contacts)
+            .saturating_add(poses)
+            .saturating_add(meshes);
+        let instances = transform_bytes(count, limit, budget.saturating_sub(reserved))?;
+        ensure!(
+            reserved <= budget,
+            "The visible cast needs {reserved} bytes, with {budget} available."
+        );
+        if instances > self.instance_buffer.size() {
+            self.instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Studio creature transforms"),
+                size: instances,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+        }
         self.contacts.upload(device, queue);
         self.upload_instances(queue);
         self.upload_chips(device, queue, frame.tick);
         Ok(())
     }
+}
+
+fn transform_bytes(count: usize, limit: u64, budget: u64) -> Result<u64> {
+    let instances = (count as u64).saturating_mul(std::mem::size_of::<Instance>() as u64);
+    ensure!(
+        instances <= limit && count <= u32::MAX as usize,
+        "Creature transforms need {instances} bytes. This GPU supports {limit} per buffer."
+    );
+    // One CPU staging vector and one vertex buffer for the draw.
+    ensure!(
+        instances <= budget / 2,
+        "Creature transforms need {instances} bytes twice, with {budget} available. Reduce the visible cast or raise RUSTCRAFT_STUDIO_MEMORY_MIB if memory permits."
+    );
+    Ok(instances)
+}
+
+#[test]
+fn capacity_counts_all_armor_slots_and_cages_before_upload() {
+    let bytes = INSTANCE_LIMIT as u64 * 64;
+    assert_eq!(
+        transform_bytes(INSTANCE_LIMIT, bytes, 2 * bytes).unwrap(),
+        bytes
+    );
+    assert!(transform_bytes(INSTANCE_LIMIT, bytes - 1, 2 * bytes).is_err());
+    assert!(transform_bytes(INSTANCE_LIMIT, bytes, 2 * bytes - 1).is_err());
+    assert!(transform_bytes(usize::MAX, u64::MAX, u64::MAX).is_err());
 }

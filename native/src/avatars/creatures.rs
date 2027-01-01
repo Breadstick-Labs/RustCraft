@@ -78,13 +78,54 @@ pub enum CreatureModel {
     ChargedCreeper,
 }
 
+// A single exhaustive selection ties the baked body to the pose sampler
+// and Studio controls. A species can move within the catalog without
+// gaining or losing its hinges.
+enum BodyRig {
+    Hinged,
+    Hatchling,
+    Shulker,
+    Bee,
+    GlowSquid,
+    Fish,
+    Horse,
+    Farm,
+    Folk,
+    Wild,
+}
+
+impl BodyRig {
+    fn of(kind: Creature) -> Self {
+        use Creature::*;
+        match kind {
+            Allay | Armadillo | Axolotl | Bat | LanternMoth | Camel | CamelHusk | Cat
+            | CopperGolem | Creaking | Dolphin | Donkey | ElderGuardian | Endermite | Evoker
+            | Fox | Giant | Goat | Guardian | Hoglin | Illusioner | IronGolem | Llama | Mule
+            | Nautilus | Ocelot | Panda | Parrot | Phantom | Piglin | PiglinBrute | Pillager
+            | PolarBear | Rabbit | Ravager | SkeletonHorse | Strider | SulfurCube | TraderLlama
+            | Vex | Vindicator | WanderingTrader | Warden | Witch | Wither | Zoglin
+            | ZombieHorse | ZombieNautilus => Self::Hinged,
+            HappyGhast | Frog | Turtle | Sniffer => Self::Hatchling,
+            Shulker => Self::Shulker,
+            Bee => Self::Bee,
+            GlowSquid => Self::GlowSquid,
+            TropicalFish | Salmon | Cod | Pufferfish => Self::Fish,
+            Horse => Self::Horse,
+            Chicken | Cow | Mooshroom | Pig | Sheep | Wolf => Self::Farm,
+            Drowned | Frostbite | Parched | WitherSkeleton | Bogged | Enderman | Husk | Pigman
+            | Skeleton | Stray | SnowGolem | Villager | Zombie => Self::Folk,
+            Blaze | Breeze | CaveSpider | Creeper | Ghast | MagmaCube | Silverfish | Slime
+            | Spider | Squid => Self::Wild,
+        }
+    }
+}
+
 impl CreatureModel {
     // A live passenger changes the back's silhouette, not the saved hide.
     pub(crate) const RIDDEN_SPIDER: Self = Self::Adult(Creature::Spider, 1);
 
     pub(crate) fn hinged(kind: Creature) -> bool {
-        // Entries following the original roster use mesh-local hinges.
-        (kind as usize) > (Creature::Shulker as usize) && !Self::soldier(kind)
+        matches!(BodyRig::of(kind), BodyRig::Hinged)
     }
 
     // Share wearable meshes across all origins and professions. Keep the
@@ -140,8 +181,18 @@ impl CreatureModel {
         }
     }
 
-    pub fn tack_layer(self) -> Option<u8> {
+    /// Body meshes go first. Armor uses its four actual slots. A hand
+    /// piece follows them, including when its wearer is invisible.
+    pub fn attachment_layer(self) -> Option<u8> {
+        const HAND: u8 = 4;
         match self {
+            Self::WolfArmor { .. } => Some(0),
+            Self::Worn { slot, .. } => Some(slot),
+            Self::Equipment { id, .. } => {
+                let (base, _) = worn_piece(id);
+                Some(Stack::one(base).armor_slot().unwrap_or(HAND))
+            }
+            Self::Carried { .. } | Self::TraderDrink { .. } => Some(HAND),
             Self::Tack(
                 _,
                 Harness::Armor { .. }
@@ -152,17 +203,6 @@ impl CreatureModel {
             Self::Tack(_, Harness::Saddle { ridden }) => Some(1 + u8::from(ridden)),
             _ => None,
         }
-    }
-
-    // Release these after a frame of disuse. The leather colors are
-    // player-generated, so retaining every historical dye is unbounded.
-    pub fn custom_dye(self) -> bool {
-        matches!(
-            self,
-            Self::Tack(_, Harness::Armor { dye: Some(_), .. })
-                | Self::WolfArmor { dye: Some(_), .. }
-                | Self::Fish(Fish::Tropical(_))
-        )
     }
 
     pub fn archer(kind: Creature) -> bool {
@@ -393,17 +433,19 @@ impl CreatureModel {
         })
     }
 
-    #[cfg(test)]
+    // The Studio framer and targeting tests need the envelope only.
     pub fn append(self, vertices: &mut Vec<Vertex>, at: Point) {
-        self.append_with_style(vertices, at, false);
+        let mut rig = Vec::new();
+        self.build(&mut rig, at);
+        vertices.extend(rig.into_iter().map(Vertex::from));
     }
 
-    pub fn append_with_style(self, vertices: &mut Vec<Vertex>, at: Point, ornate: bool) {
+    pub(crate) fn build(self, vertices: &mut Vec<super::rig::Vertex>, at: Point) {
         use Creature::*;
         let mut collar = crate::item_art::DYES[14];
-        let (kind, fleece, young) = match self {
+        let (kind, variant, young) = match self {
             Self::TraderDrink { milk } => {
-                return super::bestiary::trader_drink(vertices, at, ornate, milk);
+                return super::bestiary::trader_drink(vertices, at, milk);
             }
             Self::Companion {
                 kind,
@@ -419,10 +461,10 @@ impl CreatureModel {
                 seated,
                 dye,
                 cracks,
-            } => return animals::wolf_armor(vertices, at, ornate, seated, dye, cracks),
-            Self::Fish(fish) => return super::fish::draw(vertices, at, fish, ornate),
-            Self::Adult(kind, fleece) => (kind, fleece, false),
-            Self::Young(kind, fleece) => (kind, fleece, true),
+            } => return animals::wolf_armor(vertices, at, seated, dye, cracks),
+            Self::Fish(fish) => return super::fish::draw(vertices, at, fish),
+            Self::Adult(kind, variant) => (kind, variant, false),
+            Self::Young(kind, variant) => (kind, variant, true),
             Self::Helmeted { outfit, young } => (Zombie, outfit, young),
             Self::Carried {
                 weapon,
@@ -430,9 +472,9 @@ impl CreatureModel {
                 young,
                 tall,
             } => {
-                folk::grip(vertices, at, weapon, young, tall, ornate);
+                folk::grip(vertices, at, weapon, young, tall);
                 if let Some(left_handed) = shell {
-                    folk::shell(vertices, at, left_handed, young, ornate);
+                    folk::shell(vertices, at, left_handed, young);
                 }
                 return;
             }
@@ -444,15 +486,7 @@ impl CreatureModel {
                 archer,
                 tall,
             } => {
-                return folk::guard(
-                    vertices,
-                    at,
-                    (slot, material, trim),
-                    young,
-                    archer,
-                    tall,
-                    ornate,
-                );
+                return folk::guard(vertices, at, (slot, material, trim), young, archer, tall);
             }
             Self::Equipment {
                 id,
@@ -460,9 +494,9 @@ impl CreatureModel {
                 shell,
                 tall,
             } => {
-                folk::equipment(vertices, at, id, young, tall, ornate);
+                folk::equipment(vertices, at, id, young, tall);
                 if let Some(left_handed) = shell {
-                    folk::shell(vertices, at, left_handed, young, ornate);
+                    folk::shell(vertices, at, left_handed, young);
                 }
                 return;
             }
@@ -481,78 +515,79 @@ impl CreatureModel {
                     armor: Some(armor),
                     saddle: None,
                 };
-                return super::horse::equipment(vertices, at, gear, false, ornate);
+                return super::horse::equipment(vertices, at, gear, false);
             }
             Self::Tack(Horse, Harness::Saddle { ridden }) => {
                 let gear = Tack {
                     saddle: Some(Stack::one(329)),
                     armor: None,
                 };
-                return super::horse::equipment(vertices, at, gear, ridden, ornate);
+                return super::horse::equipment(vertices, at, gear, ridden);
             }
             Self::Tack(HappyGhast, Harness::Flight { color, ridden }) => {
-                return wild::hatchlings::harness(vertices, at, color, ridden, ornate);
+                return wild::hatchlings::harness(vertices, at, color, ridden);
             }
             Self::Tack(kind, layer) => {
-                return super::bestiary::tack(vertices, at, kind, ornate, layer);
+                return super::bestiary::tack(vertices, at, kind, layer);
             }
             Self::ChargedCreeper => (Creeper, 0, false),
-            Self::SaddledPig(coat) => return animals::saddled_pig(vertices, at, ornate, coat),
+            Self::SaddledPig(coat) => return animals::saddled_pig(vertices, at, coat),
         };
         let start = vertices.len();
-        match kind {
-            Allay | Armadillo | Axolotl | Bat | LanternMoth | Camel | CamelHusk | Cat
-            | CopperGolem | Creaking | Dolphin | Donkey | ElderGuardian | Endermite | Evoker
-            | Fox | Giant | Goat | Guardian | Hoglin | Illusioner | IronGolem | Llama | Mule
-            | Nautilus | Ocelot | Panda | Parrot | Phantom | Piglin | PiglinBrute | Pillager
-            | PolarBear | Rabbit | Ravager | SkeletonHorse | Strider | SulfurCube | TraderLlama
-            | Vex | Vindicator | WanderingTrader | Warden | Witch | Wither | Zoglin
-            | ZombieHorse | ZombieNautilus => {
-                return super::bestiary::draw(vertices, at, kind, fleece, young, ornate, collar);
+        match BodyRig::of(kind) {
+            BodyRig::Hinged => {
+                return super::bestiary::draw(vertices, at, kind, variant, young, collar);
             }
-            HappyGhast | Frog | Turtle | Sniffer => {
-                return wild::hatchlings::draw(vertices, at, kind, young, fleece, ornate);
+            BodyRig::Hatchling => {
+                return wild::hatchlings::draw(vertices, at, kind, young, variant);
             }
-            Shulker => return super::shulker::draw(vertices, at, fleece, ornate),
-            Bee => return wild::bee(vertices, at, young, fleece, ornate),
+            BodyRig::Shulker => return super::shulker::draw(vertices, at, variant),
+            BodyRig::Bee => return wild::bee(vertices, at, young, variant),
             // Squid hatchlings have shorter arms, not a scaled adult pose.
-            GlowSquid => return wild::glow_squid(vertices, at, young, ornate),
-            TropicalFish | Salmon | Cod | Pufferfish => {
+            BodyRig::GlowSquid => return wild::glow_squid(vertices, at, young),
+            BodyRig::Fish => {
                 // Static cage and inspector fallbacks are species-specific.
                 // Runtime tropical markings come from the fish side channel.
-                let fish = if kind == TropicalFish && fleece == 0 {
+                let fish = if kind == TropicalFish && variant == 0 {
                     Fish::Tropical(PRESETS[0].1)
                 } else {
-                    Fish::from_parts(kind, fleece, Pattern::Kob)
+                    Fish::from_parts(kind, variant, Pattern::Kob)
                         .or_else(|| Fish::draw(kind, 1))
                         .expect("fish species")
                 };
-                return super::fish::draw(vertices, at, fish, ornate);
+                let start = vertices.len();
+                super::fish::draw(vertices, at, fish);
+                if kind == TropicalFish {
+                    // A static cage has no per-fish instance palette.
+                    // Keep the RGB from the selected preset. The live
+                    // Fish route above batches colors independently.
+                    for point in &mut vertices[start..] {
+                        point.pigment = super::rig::Pigment::Plain;
+                    }
+                }
+                return;
             }
-            Horse => {
-                let coat = Coat::from_code(fleece).unwrap_or_else(|| Coat::from_code(0).unwrap());
-                return super::horse::draw(vertices, at, coat, young, ornate);
+            BodyRig::Horse => {
+                let coat = Coat::from_code(variant).unwrap_or_else(|| Coat::from_code(0).unwrap());
+                return super::horse::draw(vertices, at, coat, young);
             }
-            Chicken | Cow | Mooshroom | Pig | Sheep | Wolf => {
-                animals::draw(vertices, at, kind, fleece, young, ornate, collar);
+            BodyRig::Farm => {
+                animals::draw(vertices, at, kind, variant, young, collar);
             }
-            Drowned | Frostbite | Parched | WitherSkeleton | Bogged | Enderman | Husk | Pigman
-            | Skeleton | Stray | SnowGolem | Villager | Zombie => {
+            BodyRig::Folk => {
                 folk::draw(
                     vertices,
                     at,
                     kind,
-                    ornate,
-                    fleece,
+                    variant,
                     young,
                     matches!(self, Self::Helmeted { .. }),
                 );
             }
-            Blaze | Breeze | CaveSpider | Creeper | Ghast | MagmaCube | Silverfish | Slime
-            | Spider | Squid => {
-                wild::draw(vertices, at, kind, self == Self::ChargedCreeper, ornate);
+            BodyRig::Wild => {
+                wild::draw(vertices, at, kind, self == Self::ChargedCreeper);
                 if self == Self::RIDDEN_SPIDER {
-                    wild::arched_back(vertices, at, ornate);
+                    wild::arched_back(vertices, at);
                 }
             }
         }
@@ -560,7 +595,7 @@ impl CreatureModel {
             // Keep the feet at their anchor, including on the smaller
             // split bodies. Scale after applying the calf/chick markings.
             let scale = match kind {
-                Slime | MagmaCube if !young => match fleece {
+                Slime | MagmaCube if !young => match variant {
                     3 => 1.5,
                     4 => 2.,
                     _ => 1.,
@@ -579,17 +614,17 @@ impl CreatureModel {
 }
 
 #[test]
-fn trial_creatures_have_distinct_shapes_and_colors_in_both_styles() {
+fn trial_creatures_have_distinct_shapes_and_colors() {
     use Creature::*;
 
-    for ornate in [false, true] {
+    {
         let mesh = |body| {
             let mut life = crate::avatars::Cast::default();
             life.entity([0.; 3], body, 20);
             let mut vertices = vec![];
             CreatureModel::of(&life.entities[0])
                 .unwrap()
-                .append_with_style(&mut vertices, [0.; 3], ornate);
+                .append(&mut vertices, [0.; 3]);
             vertices
         };
         for (kind, peer) in [
@@ -621,29 +656,29 @@ fn trial_creatures_have_distinct_shapes_and_colors_in_both_styles() {
 }
 
 #[test]
-fn converted_ingot_stays_in_the_juvenile_main_hand_in_both_styles() {
+fn converted_ingot_stays_in_the_juvenile_main_hand() {
     use glam::Vec3;
     use rustcraft_survival::life::MobKit;
     let mut life = crate::avatars::Cast::default();
     life.entity([2., 1., 3.], Body::Young(Creature::Pigman), 20);
     let e = &mut life.entities[0];
-    let mesh = |entity: &ActorView, ornate| {
+    let mesh = |entity: &ActorView| {
         let mut out = Vec::new();
         CreatureModel::of(entity)
             .unwrap()
-            .append_with_style(&mut out, entity.at, ornate);
+            .append(&mut out, entity.at);
         out
     };
-    for ornate in [false, true] {
+    {
         for left in [false, true] {
             e.kit = MobKit::default()
                 .with_weapon(Weapon::Bare)
                 .with_left_handed(left);
-            let base = mesh(e, ornate);
+            let base = mesh(e);
             e.kit = MobKit::try_from(u32::from(e.kit) | (1 << 20)).unwrap();
             assert!(e.valid_gold_pose());
             assert!(CreatureModel::loadout(e, [0; 5])[0].is_none());
-            let held = mesh(e, ornate);
+            let held = mesh(e);
             let (body, bar) = held.split_at(base.len());
             let arm = 125 + u32::from(left);
             assert!(
@@ -671,7 +706,7 @@ fn converted_ingot_stays_in_the_juvenile_main_hand_in_both_styles() {
 }
 
 #[test]
-fn piglin_barter_keeps_each_ingot_on_its_own_hand_in_both_styles() {
+fn piglin_barter_keeps_each_ingot_on_its_own_hand() {
     use glam::Vec3;
     use rustcraft_survival::life::MobKit;
 
@@ -732,7 +767,7 @@ fn piglin_barter_keeps_each_ingot_on_its_own_hand_in_both_styles() {
         life.entity([0.; 3], body, 16);
         let mut e = life.entities.pop().unwrap();
         for left in [false, true] {
-            for ornate in [false, true] {
+            {
                 for pose in 0u32..=if young { 3 } else { 1 } {
                     e.kit = MobKit::try_from(pose << 19)
                         .unwrap()
@@ -740,9 +775,7 @@ fn piglin_barter_keeps_each_ingot_on_its_own_hand_in_both_styles() {
                         .with_weapon(weapon);
                     assert!(e.valid_gold_pose());
                     let mut mesh = vec![];
-                    CreatureModel::of(&e)
-                        .unwrap()
-                        .append_with_style(&mut mesh, e.at, ornate);
+                    CreatureModel::of(&e).unwrap().append(&mut mesh, e.at);
                     let stock = weapon == Weapon::Crossbow && pose == 0;
                     assert_eq!(mesh.iter().any(|v| v.tile & 255 == 132), stock);
                     let carried = CreatureModel::loadout(&e, [0; 5])[0];
@@ -753,7 +786,7 @@ fn piglin_barter_keeps_each_ingot_on_its_own_hand_in_both_styles() {
                         };
                         assert_eq!(actual, weapon);
                         let mut tool = vec![];
-                        item.append_with_style(&mut tool, e.at, ornate);
+                        item.append(&mut tool, e.at);
                         assert!(!tool.is_empty() && tool.iter().all(|v| v.tile & 255 == 127));
                     } else {
                         assert!(carried.is_none());
@@ -767,12 +800,12 @@ fn piglin_barter_keeps_each_ingot_on_its_own_hand_in_both_styles() {
 }
 
 #[test]
-fn drowned_shell_uses_the_opposite_arm_during_a_throw_in_both_styles() {
+fn drowned_shell_uses_the_opposite_arm_during_a_throw() {
     let mut life = crate::avatars::Cast::default();
     life.entity([0.; 3], Body::Creature(Creature::Drowned), 20);
     let mut e = life.entities.pop().unwrap();
     for left in [false, true] {
-        for ornate in [false, true] {
+        {
             for weapon in [Weapon::Bare, Weapon::Trident, Weapon::FishingRod] {
                 e.kit = e
                     .kit
@@ -783,7 +816,7 @@ fn drowned_shell_uses_the_opposite_arm_during_a_throw_in_both_styles() {
                     let mut out = Vec::new();
                     CreatureModel::loadout(e, [0; 5])[0]
                         .unwrap()
-                        .append_with_style(&mut out, [0.; 3], ornate);
+                        .append(&mut out, [0.; 3]);
                     out
                 };
                 e.body = Body::Creature(Creature::Drowned);
@@ -811,7 +844,7 @@ fn drowned_shell_uses_the_opposite_arm_during_a_throw_in_both_styles() {
 }
 
 #[test]
-fn loadouts_follow_the_hands_in_both_styles_at_every_age() {
+fn loadouts_follow_the_hands_at_every_age() {
     use Creature::*;
     use glam::Vec3;
 
@@ -838,21 +871,17 @@ fn loadouts_follow_the_hands_in_both_styles_at_every_age() {
             let mut e = life.entities.pop().unwrap();
             let unit =
                 if young { 64. } else { 32. } / if kind == WitherSkeleton { 1.25 } else { 1. };
-            for ornate in [false, true] {
+            {
                 let mut mesh = Vec::new();
                 e.kit = Default::default();
                 if CreatureModel::archer(kind) {
                     assert!(CreatureModel::loadout(&e, [0; 5])[0].is_none());
-                    CreatureModel::of(&e)
-                        .unwrap()
-                        .append_with_style(&mut mesh, e.at, ornate);
+                    CreatureModel::of(&e).unwrap().append(&mut mesh, e.at);
                     assert!(mesh.iter().any(|v| v.tile & 255 == 72));
                     mesh.clear();
                 }
                 e.kit = e.kit.with_weapon(Weapon::IronSword);
-                CreatureModel::of(&e)
-                    .unwrap()
-                    .append_with_style(&mut mesh, e.at, ornate);
+                CreatureModel::of(&e).unwrap().append(&mut mesh, e.at);
                 assert!(
                     mesh.iter().all(|v| (120..=126).contains(&(v.tile & 255))),
                     "{kind:?}"
@@ -872,10 +901,7 @@ fn loadouts_follow_the_hands_in_both_styles_at_every_age() {
                         }
                         grip.clamp(lo, hi).distance(grip) < 0.01
                     });
-                    assert!(
-                        connected,
-                        "{kind:?} hand {tag} ornate {ornate} young {young}"
-                    );
+                    assert!(connected, "{kind:?} hand {tag} young {young}");
                 }
                 for (slot, m) in [
                     ArmorMaterial::Copper,
@@ -893,7 +919,7 @@ fn loadouts_follow_the_hands_in_both_styles_at_every_age() {
                 assert!(keys == CreatureModel::loadout(&e, [0; 5]));
                 for (i, key) in keys.into_iter().enumerate() {
                     mesh.clear();
-                    key.unwrap().append_with_style(&mut mesh, e.at, ornate);
+                    key.unwrap().append(&mut mesh, e.at);
                     assert!(!mesh.is_empty());
                     for v in &mesh {
                         assert!(Vec3::from(v.pos).is_finite());
@@ -922,7 +948,7 @@ fn loadouts_follow_the_hands_in_both_styles_at_every_age() {
 #[test]
 fn equipment_layers_are_finite_and_material_specific() {
     use std::collections::HashSet;
-    for ornate in [false, true] {
+    {
         for slot in 0..4 {
             let mut colors = HashSet::new();
             for material in ArmorMaterial::ALL.into_iter().skip(1) {
@@ -935,7 +961,7 @@ fn equipment_layers_are_finite_and_material_specific() {
                     archer: true,
                     tall: false,
                 }
-                .append_with_style(&mut mesh, [0.; 3], ornate);
+                .append(&mut mesh, [0.; 3]);
                 assert!(colors.insert(mesh[0].color.map(f32::to_bits)));
                 assert!(mesh.iter().all(|v| (65..=79).contains(&(v.tile & 255))));
             }
@@ -948,7 +974,7 @@ fn equipment_layers_are_finite_and_material_specific() {
                 young: false,
                 tall: false,
             }
-            .append_with_style(&mut mesh, [0.; 3], ornate);
+            .append(&mut mesh, [0.; 3]);
             assert_eq!(mesh.is_empty(), weapon == Weapon::Bare);
             assert!(
                 mesh.iter()
@@ -965,12 +991,12 @@ fn carried_tools_preserve_the_offhand_without_revealing_parcel_contents() {
     let mut e = life.entities.pop().unwrap();
     for left in [true, false] {
         e.kit = e.kit.with_shell(true).with_left_handed(left);
-        for ornate in [false, true] {
+        {
             let draw = |item| {
                 let mut vertices = vec![];
                 CreatureModel::loadout(&e, [item, 0, 0, 0, 0])[0]
                     .unwrap()
-                    .append_with_style(&mut vertices, e.at, ornate);
+                    .append(&mut vertices, e.at);
                 let arm = 125 + u32::from(!left);
                 assert!(vertices.iter().any(|v| v.tile & 255 == arm));
                 assert!(vertices.iter().any(|v| v.tile & 255 == 127));
@@ -1015,11 +1041,11 @@ fn a_patients_item_id_does_not_hide_the_projected_spear() {
 }
 
 #[test]
-fn fox_finds_follow_the_muzzle_only_on_adults_in_both_styles() {
+fn fox_finds_follow_the_muzzle_only_on_adults() {
     let mut life = crate::avatars::Cast::default();
     life.entity([0.; 3], Body::Creature(Creature::Fox), 10);
     let mut e = life.entities.pop().unwrap();
-    for ornate in [false, true] {
+    {
         for (coat, bonded) in [(0, false), (1, false), (0, true), (1, true)] {
             let mut keys = std::collections::HashSet::new();
             let mut empty = 0;
@@ -1032,7 +1058,7 @@ fn fox_finds_follow_the_muzzle_only_on_adults_in_both_styles() {
                 let model = CreatureModel::of(&e).unwrap();
                 assert!(keys.insert(model));
                 let mut mesh = Vec::new();
-                model.append_with_style(&mut mesh, e.at, ornate);
+                model.append(&mut mesh, e.at);
                 if find.is_none() {
                     empty = mesh.len();
                 } else {
@@ -1057,19 +1083,17 @@ fn fox_finds_follow_the_muzzle_only_on_adults_in_both_styles() {
 }
 
 #[test]
-fn trader_drinks_share_the_wrist_but_not_the_mesh_in_both_styles() {
+fn trader_drinks_share_the_wrist_but_not_the_mesh() {
     let mut life = crate::avatars::Cast::default();
     life.entity([0.; 3], Body::Creature(Creature::WanderingTrader), 20);
     let e = life.entities.pop().unwrap();
     assert!(CreatureModel::loadout(&e, [0; 5])[0].is_none());
-    for ornate in [false, true] {
+    {
         for milk in [false, true] {
             let mut sipping = e.clone().with_mob_pose(MobSignal::Drink(12), 0., 0., false);
             sipping.set_milk(milk);
             let mut body = Vec::new();
-            CreatureModel::of(&sipping)
-                .unwrap()
-                .append_with_style(&mut body, e.at, ornate);
+            CreatureModel::of(&sipping).unwrap().append(&mut body, e.at);
             for joint in 136..=139 {
                 assert!(body.iter().any(|v| v.tile & 255 == joint));
             }
@@ -1077,7 +1101,7 @@ fn trader_drinks_share_the_wrist_but_not_the_mesh_in_both_styles() {
             let mut held = Vec::new();
             let item = CreatureModel::loadout(&sipping, [0; 5])[0].unwrap();
             assert!(item == CreatureModel::TraderDrink { milk });
-            item.append_with_style(&mut held, e.at, ornate);
+            item.append(&mut held, e.at);
             assert!(!held.is_empty() && held.iter().all(|v| v.tile & 255 == 135));
             assert_eq!(held.iter().any(|v| v.pos[0] > 0.38), milk);
         }
@@ -1085,7 +1109,7 @@ fn trader_drinks_share_the_wrist_but_not_the_mesh_in_both_styles() {
 }
 
 #[test]
-fn worn_trim_tracks_the_existing_layer_and_joint_in_both_styles() {
+fn worn_trim_tracks_the_existing_layer_and_joint() {
     use rustcraft_survival::{
         life::{Explorer, Station},
         workshop::Kind,
@@ -1125,13 +1149,11 @@ fn worn_trim_tracks_the_existing_layer_and_joint_in_both_styles() {
         assert!(CreatureModel::dressed(&e, legacy, [0; 4]) == plain);
         for (before, after) in plain[1..].iter().zip(&trimmed[1..]) {
             assert!(before != after);
-            for ornate in [false, true] {
+            {
                 let mut base = vec![];
                 let mut decorated = vec![];
-                before.unwrap().append_with_style(&mut base, e.at, ornate);
-                after
-                    .unwrap()
-                    .append_with_style(&mut decorated, e.at, ornate);
+                before.unwrap().append(&mut base, e.at);
+                after.unwrap().append(&mut decorated, e.at);
                 assert!(!base.is_empty() && decorated.len() > base.len());
                 for (a, b) in base.iter().zip(&decorated) {
                     assert_eq!((a.pos, a.tile, a.color), (b.pos, b.tile, b.color));
@@ -1143,5 +1165,38 @@ fn worn_trim_tracks_the_existing_layer_and_joint_in_both_styles() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn hands_keep_their_place_after_the_body_and_worn_armor() {
+    use CreatureModel::*;
+    let sword = Carried {
+        weapon: Weapon::GoldenSword,
+        shell: None,
+        young: false,
+        tall: false,
+    };
+    let grip = sword.attachment_layer();
+    assert_eq!(grip, Some(4));
+    assert_eq!(Adult(Creature::Pigman, 0).attachment_layer(), None);
+    assert_eq!(Adult(Creature::WitherSkeleton, 0).attachment_layer(), None);
+    assert_eq!(TraderDrink { milk: true }.attachment_layer(), grip);
+    assert_eq!(
+        CreatureModel::equipment(267, true, None, false).attachment_layer(),
+        grip
+    );
+    for slot in 0..4 {
+        let piece = Worn {
+            slot,
+            material: ArmorMaterial::Diamond,
+            trim: None,
+            young: false,
+            archer: false,
+            tall: false,
+        };
+        assert_eq!(piece.attachment_layer(), Some(slot));
+        let projected = CreatureModel::equipment(310 + u16::from(slot), false, None, false);
+        assert_eq!(projected.attachment_layer(), Some(slot));
     }
 }

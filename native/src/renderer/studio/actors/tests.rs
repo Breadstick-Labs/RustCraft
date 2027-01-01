@@ -10,110 +10,7 @@ mod spells;
 use crate::avatars::CreatureModel;
 use std::collections::HashSet;
 
-// Include every renderer cache key even when two bodies have identical art.
-fn variants() -> Vec<Actor> {
-    let mut actors = Vec::new();
-    for actor in Actor::all() {
-        let Actor::Mob(Mob::Creature { kind, look, .. }) = actor else {
-            actors.push(actor);
-            continue;
-        };
-        for young in [false, true] {
-            if young && (look.adult_only() || !young_form(kind)) {
-                continue;
-            }
-            let mut add = |look| actors.push(Actor::Mob(Mob::Creature { kind, young, look }));
-            if forms::applies(kind) {
-                for coat in 0..kind.coats_at(young).len().max(1) as u8 {
-                    if !young {
-                        for i in 0..forms::carrying(kind).len() {
-                            add(Appearance::choose(
-                                kind,
-                                young,
-                                coat,
-                                0,
-                                Some(i as u8),
-                                false,
-                            ));
-                        }
-                    }
-                    for bonded in [false, true] {
-                        if bonded && !kind.bondable_at(young) {
-                            continue;
-                        }
-                        let mut choice = Appearance::choose(kind, young, coat, 0, None, bonded);
-                        if look.adult_only() {
-                            choice.preset = look.preset;
-                        }
-                        add(choice);
-                    }
-                }
-                continue;
-            }
-            match kind {
-                Creature::Shulker => {
-                    for dye in std::iter::once(None).chain((0..16).map(Some)) {
-                        for face in 0..6 {
-                            for open in [false, true] {
-                                add(Appearance::single(Form::Shulker(ShulkerShell {
-                                    face,
-                                    open,
-                                    dye,
-                                })));
-                            }
-                        }
-                    }
-                }
-                Creature::Sheep => {
-                    for shorn in [false, true] {
-                        add(Appearance {
-                            form: Form::Wool { dye: 0, shorn },
-                            preset: Preset::Rainbow,
-                        });
-                        for dye in 0..16 {
-                            add(Appearance::single(Form::Wool { dye, shorn }));
-                        }
-                    }
-                }
-                Creature::Bee => {
-                    for (angry, spent) in [(false, false), (true, false), (false, true)] {
-                        for nectar in [false, true] {
-                            add(Appearance::single(Form::Bee(form::Bee {
-                                nectar,
-                                angry,
-                                spent,
-                                foraging: false,
-                            })));
-                        }
-                    }
-                }
-                Creature::Horse => {
-                    for i in 0..35 {
-                        let coat = rustcraft_survival::life::horses::Coat::from_code(i).unwrap();
-                        add(Appearance::single(Form::Horse(coat)));
-                    }
-                }
-                Creature::Villager | Creature::Zombie
-                    if kind == Creature::Villager || actor.infected() =>
-                {
-                    for i in 1..=if young { 7 } else { 105 } {
-                        let outfit = Outfit::from_code(i, young);
-                        add(Appearance::single(if actor.infected() {
-                            Form::Infected(outfit)
-                        } else {
-                            Form::Villager {
-                                outfit,
-                                exhausted: false,
-                            }
-                        }));
-                    }
-                }
-                _ => add(look),
-            }
-        }
-    }
-    actors
-}
+use super::coverage::variants;
 
 fn preview(key: &str, options: &str) -> Result<Display> {
     Display::parse(
@@ -128,11 +25,10 @@ fn preview(key: &str, options: &str) -> Result<Display> {
 #[test]
 fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> {
     let list = listing();
-    // The four additional Studio subjects are existing alternate states
-    // (saddle, charge, infection) and the independently simulated dragon.
-    let entries = Creature::ALL.len() + 4;
-    assert_eq!(list["mobs"].as_array().unwrap().len(), entries);
-    assert_eq!(list["projectiles"].as_array().unwrap().len(), 19);
+    let mobs = Creature::ALL.len() + 4; // Special skins and the encounter dragon.
+    let shots = Projectile::ALL.len() + 1; // The moving Eye is an encounter actor.
+    assert_eq!(list["mobs"].as_array().unwrap().len(), mobs);
+    assert_eq!(list["projectiles"].as_array().unwrap().len(), shots);
     let mut keys = HashSet::new();
     for actor in Actor::all() {
         assert!(keys.insert(actor.key()));
@@ -149,12 +45,13 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
             }
         }
     }
-    assert_eq!(keys.len(), entries + 19);
-    // Include every trusted young coat as well as the adult choices.
-    assert_eq!(variants().len(), 950);
+    assert_eq!(keys.len(), mobs + shots);
+    let cases = variants();
+    let samples = cases.len();
+    assert!(samples >= 950, "lost coverage in the mixed fixture");
     let mut models = HashSet::new();
     let mut projectiles = HashSet::new();
-    for actor in variants() {
+    for actor in cases {
         let (life, view) = actor.at_origin(73, 0);
         let mut mesh = Vec::new();
         match actor {
@@ -164,14 +61,14 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
                     models.insert(CreatureModel::of(entity).unwrap()),
                     "{actor:?}"
                 );
-                crate::avatars::append_entity(&mut mesh, entity, false);
+                crate::avatars::append_entity(&mut mesh, entity);
             }
             Actor::Projectile(p) => {
                 let entity = &life.entities[0];
                 assert_eq!(Projectile::parse(p.name()), Some(p));
                 assert!(projectiles.insert(serde_json::to_string(&entity.body)?));
                 assert!(CreatureModel::of(entity).is_none());
-                crate::avatars::append_entity(&mut mesh, entity, false);
+                crate::avatars::append_entity(&mut mesh, entity);
             }
             Actor::Dragon | Actor::Eye => {
                 assert!(life.entities.is_empty());
@@ -181,7 +78,7 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
                     assert_eq!(dragon.crystals, 0);
                     assert!(dragon.beam(73).is_none());
                 }
-                crate::ending::mesh_with_style(&mut mesh, &view, 73, false);
+                crate::ending::mesh(&mut mesh, &view, 73);
             }
         }
         assert!(
@@ -194,7 +91,9 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
             assert!(models.contains(&CreatureModel::Adult(kind, rank)));
         }
     }
-    assert_eq!((models.len(), projectiles.len()), (930, 18));
+    assert_eq!(projectiles.len(), Projectile::ALL.len());
+    // No conventional mesh for the Dragon or Eye.
+    assert_eq!(models.len() + projectiles.len() + 2, samples);
     Ok(())
 }
 
@@ -396,7 +295,7 @@ fn actor_options_preserve_valid_forms_and_reject_unknown_combinations() -> Resul
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
-fn drowned_shell_remains_visible_through_a_throw_in_both_looks() -> Result<()> {
+fn drowned_shell_remains_visible_through_a_throw() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
     let output = std::env::var_os("RUSTCRAFT_ACTOR_SCREENSHOTS");
@@ -433,11 +332,36 @@ fn drowned_shell_remains_visible_through_a_throw_in_both_looks() -> Result<()> {
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
-fn rainbow_wool_changes_visible_fleece_and_clipped_adult_stubble_in_both_looks() -> Result<()> {
+fn rainbow_wool_changes_visible_fleece_and_clipped_adult_stubble() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
     for look in Look::ALL {
         stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
+        for form in ["shorn", "young shorn"] {
+            let neutral = preview("mob:Sheep", &format!("{form} side"))?.image(&mut stage)?;
+            let bg = neutral[(0, 0)];
+            let visible = neutral.pixels().filter(|&&p| p != bg).count();
+            let mut swatches = HashSet::new();
+            for dye in 0..16 {
+                let dyed =
+                    preview("mob:Sheep", &format!("{form} dye {dye} side"))?.image(&mut stage)?;
+                let mut flecks = Vec::new();
+                for (a, b) in neutral.pixels().zip(dyed.pixels()) {
+                    if a != b {
+                        assert_eq!(a[3], b[3]);
+                        assert_ne!(*a, bg);
+                        assert_ne!(*b, bg);
+                        flecks.push(*b);
+                    }
+                }
+                if form == "young shorn" || dye == 0 {
+                    assert!(flecks.is_empty());
+                } else {
+                    assert!(flecks.len() > 40 && flecks.len() * 10 < visible);
+                    assert!(swatches.insert(flecks), "duplicate dye {dye} in {look:?}");
+                }
+            }
+        }
         for form in ["", "young", "shorn", "young shorn"] {
             let mut display = preview("mob:Sheep", &format!("{form} jeb_ dye 14 side"))?;
             let white = display.image(&mut stage)?;
@@ -465,22 +389,13 @@ fn rainbow_wool_changes_visible_fleece_and_clipped_adult_stubble_in_both_looks()
 fn actor_images_are_visible_uncropped_repeatable_and_safe_to_save() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
-    use std::hash::{DefaultHasher, Hash, Hasher};
-    let mut classic = Vec::new();
     let zombie = Display::new(Actor::Mob(Mob::new(Creature::Zombie)));
     let reference = zombie.image(&mut stage)?;
     for look in Look::ALL {
         stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
         let mut adult_area = 0;
-        for (i, actor) in variants().into_iter().enumerate() {
+        for actor in variants() {
             let canvas = Display::new(actor).image(&mut stage)?;
-            let mut hash = DefaultHasher::new();
-            canvas.as_raw().hash(&mut hash);
-            if look == Look::Classic {
-                classic.push(hash.finish());
-            } else {
-                assert_ne!(classic[i], hash.finish(), "unchanged {actor:?}");
-            }
             let coverage = |canvas: &image::RgbaImage, angle: &str| {
                 let bg = canvas[(0, 0)];
                 let (w, h) = canvas.dimensions();
@@ -596,7 +511,7 @@ fn actor_images_are_visible_uncropped_repeatable_and_safe_to_save() -> Result<()
             assert_eq!(pose.radius, reference.radius);
             let (_, view) = dragon.actor.at_origin(73, frame);
             let mut mesh = Vec::new();
-            crate::ending::mesh_with_style(&mut mesh, &view, 73, look == Look::Storybook);
+            crate::ending::mesh(&mut mesh, &view, 73);
             assert!(
                 mesh.iter()
                     .all(|v| Vec3::from(v.pos).length() < pose.radius)
@@ -927,12 +842,12 @@ fn villager_jobs_round_trip_and_sold_out_stock_does_not_duplicate_models() -> Re
                     }
                 };
                 assert_eq!(CreatureModel::of(&e) == Some(before), !infected);
-                for ornate in [false, true] {
+                {
                     let mut mesh = Vec::new();
-                    before.append_with_style(&mut mesh, [0.; 3], ornate);
+                    before.append(&mut mesh, [0.; 3]);
                     let mut digest = DefaultHasher::new();
                     bytemuck::cast_slice::<_, u8>(&mesh).hash(&mut digest);
-                    assert!(unique.insert(digest.finish()), "{look:?} {ornate}");
+                    assert!(unique.insert(digest.finish()), "{look:?} ");
                 }
                 let snippet = actor.snippet();
                 let text = snippet.lines().next().unwrap();
@@ -940,7 +855,10 @@ fn villager_jobs_round_trip_and_sold_out_stock_does_not_duplicate_models() -> Re
                 assert_eq!(Actor::Mob(Mob::parse(spec, prefix == "young")?), actor);
             }
         }
-        assert_eq!(unique.len(), 224);
+        assert_eq!(
+            unique.len(),
+            Origin::ALL.len() * (Profession::ALL.len() + 1)
+        );
         for malformed in [
             "job",
             "biome",
@@ -962,7 +880,7 @@ fn villager_jobs_round_trip_and_sold_out_stock_does_not_duplicate_models() -> Re
 }
 
 #[test]
-fn worn_helmets_replace_job_hats_and_child_pompoms_in_both_looks() {
+fn worn_helmets_replace_job_hats_and_child_pompoms() {
     use rustcraft_survival::life::villagers::{Origin, Outfit, Profession};
     for &origin in Origin::ALL {
         for (young, profession) in std::iter::once((true, Profession::Unemployed))
@@ -971,9 +889,9 @@ fn worn_helmets_replace_job_hats_and_child_pompoms_in_both_looks() {
             let outfit = Outfit { origin, profession }.code();
             let body = CreatureModel::Helmeted { outfit, young };
             let scale = if young { 64. } else { 32. };
-            for ornate in [false, true] {
+            {
                 let mut mesh = Vec::new();
-                body.append_with_style(&mut mesh, [0.; 3], ornate);
+                body.append(&mut mesh, [0.; 3]);
                 // Highest point after removing a regional or work hat is
                 // the crown at 55 units plus subpixel cloth separation.
                 assert!(
@@ -982,8 +900,7 @@ fn worn_helmets_replace_job_hats_and_child_pompoms_in_both_looks() {
                     "{origin:?} {profession:?}"
                 );
                 mesh.clear();
-                CreatureModel::equipment(306, young, None, false)
-                    .append_with_style(&mut mesh, [0.; 3], ornate);
+                CreatureModel::equipment(306, young, None, false).append(&mut mesh, [0.; 3]);
                 assert!(mesh.iter().any(|v| v.pos[1] * scale > 57.));
             }
         }
@@ -1062,9 +979,9 @@ fn shooting_turntable_scrubs_complete_hard_cycles_for_every_archer() {
                 assert_eq!(shot.at, [v[0], 1.64 + v[1], v[2]]);
                 assert_eq!(next, [v[0] * 0.99, v[1] * 0.99 - 0.05, v[2] * 0.99]);
             }
-            for ornate in [false, true] {
+            {
                 let mut mesh = vec![];
-                crate::avatars::append_entity(&mut mesh, e, ornate);
+                crate::avatars::append_entity(&mut mesh, e);
                 assert!(mesh.iter().any(|v| v.tile & 255 == 73));
                 assert!(mesh.iter().all(|v| Vec3::from(v.pos).is_finite()));
             }
@@ -1140,9 +1057,9 @@ fn pasture_preview_scrubs_full_cycles_and_rejects_conflicts() -> Result<()> {
                     }
                     _ => assert!(!matches!(pose, Fuse(_))),
                 }
-                for ornate in [false, true] {
+                {
                     let mut mesh = vec![];
-                    crate::avatars::append_entity(&mut mesh, &e, ornate);
+                    crate::avatars::append_entity(&mut mesh, &e);
                     assert!(mesh.iter().any(|v| (80..=95).contains(&(v.tile & 255))));
                 }
             }
@@ -1160,9 +1077,9 @@ fn pasture_preview_scrubs_full_cycles_and_rejects_conflicts() -> Result<()> {
                 if action == "watch" { Rest } else { Fuse(10) }
             );
         }
-        for ornate in [false, true] {
+        {
             let mut mesh = vec![];
-            crate::avatars::append_entity(&mut mesh, &e, ornate);
+            crate::avatars::append_entity(&mut mesh, &e);
             assert!(mesh.iter().any(|v| v.tile & 255 == 88));
             assert!(mesh.iter().all(|v| v.pos[1] <= 1.6 * 0.58));
         }
@@ -1177,7 +1094,7 @@ fn pasture_preview_scrubs_full_cycles_and_rejects_conflicts() -> Result<()> {
 mod barrage;
 
 #[test]
-fn llama_carpets_have_sixteen_dyes_in_both_packs_and_no_armor() -> Result<()> {
+fn llama_carpets_have_sixteen_dyes_and_no_armor() -> Result<()> {
     use rustcraft_survival::life::horses::Appearance;
     for kind in [Creature::Llama, Creature::TraderLlama] {
         let key = format!("mob:{}", kind.symbol());
@@ -1191,7 +1108,7 @@ fn llama_carpets_have_sixteen_dyes_in_both_packs_and_no_armor() -> Result<()> {
         ] {
             assert!(preview(&key, options).is_err(), "{options}");
         }
-        for ornate in [false, true] {
+        {
             let mut colors = std::collections::HashSet::new();
             for i in 0..16 {
                 let d = preview(&key, &format!("carpet {i}"))?;
@@ -1211,10 +1128,10 @@ fn llama_carpets_have_sixteen_dyes_in_both_packs_and_no_armor() -> Result<()> {
                 };
                 let layers = CreatureModel::tack(kind, &h).collect::<Vec<_>>();
                 assert_eq!(layers.len(), 1);
-                assert_eq!(layers[0].tack_layer(), Some(0));
+                assert_eq!(layers[0].attachment_layer(), Some(0));
                 assert!(colors.insert(layers[0]));
                 let mut v = Vec::new();
-                layers[0].append_with_style(&mut v, [0.; 3], ornate);
+                layers[0].append(&mut v, [0.; 3]);
                 assert!(!v.is_empty() && v.iter().all(|p| p.pos[1] > 0. && p.pos[1] < 2.));
             }
         }
@@ -1246,7 +1163,7 @@ fn mount_layers_follow_species_and_cannot_be_applied_to_foals() -> Result<()> {
             let result = preview(&key, option);
             assert_eq!(result.is_ok(), slot.allowed(kind), "{key} {option}");
             if let Ok(d) = result {
-                for ornate in [false, true] {
+                {
                     let mut v = Vec::new();
                     let h = Appearance {
                         id: 1,
@@ -1262,8 +1179,8 @@ fn mount_layers_follow_species_and_cannot_be_applied_to_foals() -> Result<()> {
                     };
                     let layers = CreatureModel::tack(kind, &h).collect::<Vec<_>>();
                     assert_eq!(layers.len(), 1);
-                    assert_eq!(layers[0].custom_dye(), slot == TackSlot::Armor);
-                    layers[0].append_with_style(&mut v, [0.; 3], ornate);
+                    assert_eq!(layers[0].batch().1 != 0, slot == TackSlot::Armor);
+                    layers[0].append(&mut v, [0.; 3]);
                     assert!(!v.is_empty());
                     assert!(
                         v.iter().all(|p| p.pos[1] > 0. && p.pos[1] < 2.0),
@@ -1273,5 +1190,118 @@ fn mount_layers_follow_species_and_cannot_be_applied_to_foals() -> Result<()> {
             }
         }
     }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn shorn_dye_survives_scrubbing_and_png_export() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
+    let output = tempfile::tempdir()?;
+    for look in Look::ALL {
+        stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
+        let shorn = |dye, frame| {
+            preview(
+                "mob:Sheep",
+                &format!("dye {dye} shorn walk side frame {frame}"),
+            )
+        };
+        let red = shorn(14, 7)?.image(&mut stage)?;
+        let blue = shorn(11, 7)?.image(&mut stage)?;
+        let changed = red
+            .pixels()
+            .zip(blue.pixels())
+            .filter(|(r, b)| r[0] > b[0] && r[2] < b[2])
+            .count();
+        assert!(changed > 40, "{look:?}: {changed} changed fibers");
+        assert!(shorn(14, 16)?.image(&mut stage)? != red);
+        assert!(shorn(14, 7)?.image(&mut stage)? == red);
+        let file = output.path().join(format!("{look:?}.png"));
+        save(&mut stage, shorn(11, 7)?, &file)?;
+        assert!(image::open(file)?.to_rgba8() == blue);
+        let young = |code| preview("mob:Sheep", &format!("dye {code} young shorn side"));
+        assert!(young(14)?.image(&mut stage)? == young(11)?.image(&mut stage)?);
+        assert!(preview("mob:Sheep", "dye 11 walk side frame 7")?.image(&mut stage)? != blue);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn color_changes_and_inspector_cuts_reuse_the_same_live_gpu_meshes() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
+    for look in Look::ALL {
+        stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
+        for (name, first, next) in [
+            ("mob:Sheep", "dye 14 shorn", "dye 11 shorn"),
+            (
+                "mob:Horse",
+                "saddle armor Leather tint 11ff80",
+                "saddle armor Leather tint d28456",
+            ),
+            (
+                "mob:TropicalFish",
+                "pattern Kob base 5 accent 2",
+                "pattern Kob base 14 accent 9",
+            ),
+        ] {
+            preview(name, first)?.stage(&mut stage);
+            let prior = stage.gpu.actors.active_meshes();
+            assert!(!prior.is_empty());
+            preview("mob:Cow", "")?.stage(&mut stage);
+            preview(name, next)?.stage(&mut stage);
+            let current = stage.gpu.actors.active_meshes();
+            assert_eq!(prior.len(), current.len());
+            assert!(
+                current.iter().all(|v| prior.contains(v)),
+                "{look:?} {name} rebuilt"
+            );
+        }
+        stage.state.queue.submit([]);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn old_meshes_are_evicted_and_rebuilt_without_changing_the_pose() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let mut stage = Stage::new(
+        &egui::Context::default(),
+        state,
+        &Art::with_terrain(Look::Classic, crate::textures::repainted()),
+    );
+    let focus = preview("mob:Horse", "saddle armor Leather tint 11ff80 walk frame 7")?;
+    let original = focus.image(&mut stage)?;
+    let first = stage.gpu.actors.active_meshes();
+    for (i, actor) in variants().into_iter().enumerate() {
+        if !matches!(actor, Actor::Mob(_)) {
+            continue;
+        }
+        Display::new(actor).stage(&mut stage);
+        if i % 50 == 0 {
+            stage.state.queue.submit([]);
+        }
+        assert!(stage.gpu.actors.idle_mesh_bytes() <= 16 << 20);
+    }
+    // Exercise the boundary independently of the size of the current gallery.
+    let actors = &mut stage.gpu.actors;
+    let idle = actors.idle_mesh_bytes();
+    assert!(idle > 0);
+    let active = actors.active_meshes();
+    assert!(!active.is_empty());
+    actors.trim_idle_models(idle);
+    assert_eq!(actors.idle_mesh_bytes(), idle);
+    actors.trim_idle_models(idle - 1);
+    assert_eq!(actors.idle_mesh_bytes(), 0);
+    assert_eq!(actors.active_meshes(), active);
+    let rebuilt = focus.image(&mut stage)?;
+    let current = stage.gpu.actors.active_meshes();
+    assert!(!first.is_empty());
+    assert_eq!(first.len(), current.len());
+    assert!(first.iter().all(|v| !current.contains(v)));
+    assert!(original == rebuilt);
     Ok(())
 }

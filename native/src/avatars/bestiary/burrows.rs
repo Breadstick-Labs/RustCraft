@@ -80,11 +80,7 @@ pub(super) fn stalk(m: &mut Model, find: u8) {
             HONEY
         },
     );
-    if m.ornate {
-        m.pair(j, [width / 2, y - 2, -19], [5, 1, 1], SHELL);
-        m.pair(j, [width / 2 - 1, y - 4, -19], [4, 1, 1], shade(mask, -26));
-        m.part(j, [1, y + 4, -18], [3, 3, 1], stripes);
-    }
+
     if m.kind == Cat && m.bonded {
         m.part(BODY, [0, height + 4, -9], [15, 11, 3], m.collar);
         m.part(BODY, [0, height - 2, -10], [3, 3, 2], HONEY);
@@ -144,9 +140,6 @@ pub(super) fn dig(m: &mut Model) {
             m.pair(BODY, [10, h - 4, z], [3, 11, 4], shade(shell, -14));
             m.pair(BODY, [11, h - 8, z], [2, 3, 4], shade(shell, -37));
             m.part(BODY, [0, h + 9, z], [14, 1, 4], shade(shell, 14));
-            if m.ornate {
-                m.pair(BODY, [8, h + 8, z - 1], [3, 2, 1], shade(shell, 36));
-            }
         }
         let j = head([0, 13, -10]);
         let width = if m.small { 15 } else { 13 };
@@ -221,10 +214,6 @@ pub(super) fn panda(m: &mut Model) {
         5 => m.part(j, [1, 19, -27], [2, 3, 1], REED),
         6 => m.pair(j, [4, 25, -25], [5, 2, 1], WINE),
         _ => {}
-    }
-    if m.ornate {
-        m.pair(j, [9, 31, -17], [3, 2, 1], shade(ink, 43));
-        m.pair(BODY, [10, h + 6, 5], [2, 4, 5], shade(fur, -23));
     }
 }
 

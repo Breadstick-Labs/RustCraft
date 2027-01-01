@@ -1,5 +1,7 @@
 //! Kiln-fired clay and the small cutouts growing from its four-texel well.
-use super::{Look, Rgba, RgbaImage, builtin, canopy, variants};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, canopy, is_original_face, variants};
 use rustcraft_voxel::Block;
 
 pub(crate) const FIRST: u32 = 1794;
@@ -82,21 +84,13 @@ const CLAY: [u32; 11] = [
     0x502828, 0x743731, 0x874032, 0x9b4c36, 0xb05a3e, 0xbd6849, 0xd47e55, 0xe99b6b, 0x422822,
     0x593728, 0x79503b,
 ];
-const SLIP: [u32; 11] = [
-    0x422436, 0x683042, 0x873b44, 0xa24a46, 0xb8554b, 0xc9674e, 0xe08a56, 0xffbb76, 0x382237,
-    0x563342, 0x764939,
-];
 
 fn clay(pack: &RgbaImage, sheet: &mut RgbaImage) {
     for (i, design) in [SIDE, RIM, FOOT, WELL].into_iter().enumerate() {
         let face = if i == 3 { 0 } else { i as u32 };
         let slot = source(face);
-        let look = builtin(pack, slot / 3, slot % 3);
-        let palette = if look == Some(Look::Storybook) {
-            SLIP
-        } else {
-            CLAY
-        };
+        let look = is_original_face(pack, slot / 3, slot % 3);
+        let palette = CLAY;
         let start = if face == 0 { 10 } else { 5 };
         for y in 0..16 {
             for x in 0..16 {
@@ -105,7 +99,7 @@ fn clay(pack: &RgbaImage, sheet: &mut RgbaImage) {
                 let [_, r, g, b] =
                     palette[(mark as char).to_digit(16).unwrap() as usize].to_be_bytes();
                 let mut pixel = [r, g, b, 255];
-                if look.is_none() {
+                if !look {
                     let tint = pack[(slot % 16 * 16 + x, slot / 16 * 16 + y)];
                     for c in 0..3 {
                         let shift = i32::from(tint[c]) - i32::from(pixel[c]);
@@ -192,15 +186,15 @@ mod tests {
     fn clay_and_soil_keep_distinct_values_and_follow_the_edited_brick_face() {
         let mut pack = Look::Classic.terrain();
         let classic = sheet(&pack);
-        let story = sheet(&Look::Storybook.terrain());
-        for art in [&classic, &story] {
+        let repaint = sheet(&crate::textures::repainted());
+        for art in [&classic, &repaint] {
             let value = |x, y| art[(x, y)][0];
             assert!(value(7, 10) > value(7, 13));
             assert!(value(7, 13) > value(7, 15));
             assert!(value(21, 8) > value(22, 8));
             assert!(value(21, 8) > value(54, 10));
         }
-        assert_ne!(classic[(7, 10)], story[(7, 10)]);
+        assert_ne!(classic[(7, 10)], repaint[(7, 10)]);
         let tile = source(1);
         pack[(tile % 16 * 16 + 5, tile / 16 * 16 + 8)] = Rgba([0, 255, 0, 255]);
         let changed = sheet(&pack);
@@ -209,7 +203,7 @@ mod tests {
     }
 
     #[test]
-    fn each_potted_cutout_is_distinct_rooted_and_clear_of_the_lip_in_both_looks() {
+    fn each_potted_cutout_is_distinct_rooted_and_clear_of_the_lip() {
         assert_eq!(index(FIRST - 1), None);
         assert_eq!(index(INSIDE + 1 + CUTOUTS.len() as u32), None);
         for look in Look::ALL {

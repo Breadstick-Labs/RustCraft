@@ -1,5 +1,5 @@
 //! Two grayscale masks share one pigment table across all sixteen colors.
-//! The original terrain sheet, player packs and both built-in looks stay 256×384.
+//! The Classic terrain sheet and player packs stay 256×384.
 use super::{Rgba, RgbaImage, grain};
 
 pub(crate) fn pigment(id: u16, color: u8) -> [u8; 3] {
@@ -12,7 +12,7 @@ pub(crate) fn pigment(id: u16, color: u8) -> [u8; 3] {
     }
 }
 
-pub(super) fn pixel(tile: u32, x: u32, y: u32, storybook: bool) -> [u8; 4] {
+pub(super) fn pixel(tile: u32, x: u32, y: u32) -> [u8; 4] {
     let fine = grain(251, x, y);
     let luma = if (x, y) == (0, 0) {
         // A neutral registration texel lets packs opt into each mask separately.
@@ -22,19 +22,16 @@ pub(super) fn pixel(tile: u32, x: u32, y: u32, storybook: bool) -> [u8; 4] {
         // samples at the face boundary so the wash tiles without a seam.
         let wash = |u, v| grain(55, u % 16, v % 16) % 7;
         let tone = wash(x, y) + wash(x + 1, y) + wash(x, y + 1) + wash(x + 1, y + 1);
-        let scale = if storybook { 2 } else { 4 };
+        let scale = 4;
         136 + (tone / scale + fine % 5) as u8 - (12 / scale + 2) as u8
     } else if grain(73, x, y).is_multiple_of(29) {
         // A few exposed grains catch the light.
-        if storybook {
-            174 + (fine % 16) as u8
-        } else {
-            166 + (fine % 11) as u8
-        }
+
+        166 + (fine % 11) as u8
     } else {
         // Two independent samples favor midtones. A highlight no longer
         // forces a dark pixel underneath it on every other row.
-        let width = if storybook { 39 } else { 29 };
+        let width = 29;
         (137 - width + fine % width + grain(252, x, y) % width) as u8
     };
     [luma, luma, luma, 255]
@@ -43,14 +40,14 @@ pub(super) fn pixel(tile: u32, x: u32, y: u32, storybook: bool) -> [u8; 4] {
 pub(super) fn restore_masks(sheet: &mut RgbaImage) {
     for tile in [1, 2] {
         let offset = tile * 16;
-        let enabled = sheet[(offset, 0)].0 == pixel(tile, 0, 0, false)
+        let enabled = sheet[(offset, 0)].0 == pixel(tile, 0, 0)
             && (0..256).all(|i| {
                 let [r, g, b, a] = sheet[(offset + i % 16, i / 16)].0;
                 a == 255 && r == g && g == b
             });
         if !enabled {
             for i in 0..256 {
-                sheet[(offset + i % 16, i / 16)] = Rgba(pixel(tile, i % 16, i / 16, false));
+                sheet[(offset + i % 16, i / 16)] = Rgba(pixel(tile, i % 16, i / 16));
             }
         }
     }
@@ -65,14 +62,14 @@ mod tests {
 
     #[test]
     fn concrete_is_smooth_and_powder_has_fine_grain_without_stripes() {
-        for storybook in [false, true] {
+        {
             let mut rows = [0i32; 2];
             let mut grains = 0;
             let mut specks = 0;
             for y in 0..16 {
                 for x in 0..16 {
-                    let cured = pixel(1, x, y, storybook)[0];
-                    let dry = pixel(2, x, y, storybook)[0];
+                    let cured = pixel(1, x, y)[0];
+                    let dry = pixel(2, x, y)[0];
                     assert!(cured.abs_diff(136) <= 8, "deep pit at {x},{y}");
                     assert!(dry.abs_diff(136) <= 60, "coarse grain at {x},{y}");
                     rows[y as usize % 2] += i32::from(dry);
@@ -104,7 +101,8 @@ mod tests {
             old.save(&path).unwrap();
             assert_eq!(load_png(&path).unwrap(), expected);
         }
-        let mut custom = Look::Storybook.terrain();
+        let mut custom = expected.clone();
+        custom[(80, 8)] = Rgba([231, 72, 118, 255]);
         custom[(27, 5)] = Rgba([80, 80, 80, 255]);
         custom.save(&path).unwrap();
         assert_eq!(load_png(&path).unwrap(), custom);
@@ -132,7 +130,7 @@ mod tests {
                 .find(|e| matches!(e.body, Body::FallingBlock { id: 252, .. }))
                 .unwrap();
             let mut vertices = Vec::new();
-            crate::avatars::append_entity(&mut vertices, &e, false);
+            crate::avatars::append_entity(&mut vertices, &e);
             let top = crate::terrain::color(block, 1, true);
             assert_eq!(vertices.len(), 36);
             assert!(vertices.iter().any(|v| v.color == top));

@@ -35,8 +35,11 @@ Use the pinned Rust toolchain and Node.js 24. Pick a test below and confirm that
 cargo test --locked --profile desktop -p rustcraft-native hotbar_change_uses_the_new_item
 cargo test --locked --profile desktop -p rustcraft-native a_corner_edit_replaces_the_visible_seam
 cargo test --locked --profile desktop -p rustcraft-native packed_faces_keep_both_height_orders
+cargo test --locked --profile desktop -p rustcraft-native --bin rustcraft-native item_art::
 node --test scripts/gameqa/client.test.mjs
 ```
+
+For a missing or discolored inventory face, compare the same pose in Classic and a custom pack. Follow the [projected parts](../../native/src/item_art.rs) to the [shared material palette](../../native/src/item_art/atlas.rs). Each face uses its source tile, tint and fallback color. A change to any of these can require a distinct slot. Keep all parts drawn in one mesh on the same page. An atlas address is local to the renderer and can change when the catalog grows.
 
 The Node fixtures exercise the [pixel checks](../../scripts/gameqa/client.mjs) without a GPU. For an intentional layout change, update the region checks and add negative fixtures for missing, stale or duplicate indicators.
 

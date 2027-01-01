@@ -1,6 +1,6 @@
 //! One extra GPU row for material variants. The PNG pack still has the
 //! same 384 faces. Material indices 400–433 select skins.
-use super::{Look, Rgba, RgbaImage, grain, pixel, storybook};
+use super::{Rgba, RgbaImage, grain, pixel};
 use rustcraft_voxel::Block::{self, *};
 
 pub(crate) const START: u32 = 384;
@@ -28,12 +28,43 @@ pub(crate) fn tint(rgba: Rgba<u8>, block: Block) -> Rgba<u8> {
 
 /// Resolve the pigment and material once for all texels of a face.
 pub(crate) fn tint_for(block: Block) -> impl Fn(Rgba<u8>) -> Rgba<u8> {
-    let rgb = crate::terrain::color(block, 1, true);
-    let leaves = block.launch_id() == 18;
-    let boards =
-        !leaves && crate::terrain::tile_index(crate::terrain::source_tile(block, 0)) / 3 == 5;
-    let glass = matches!(block.launch_id(), 160 | 253);
-    move |mut rgba| {
+    let tint = Tint::new(block);
+    move |pixel| tint.apply(pixel)
+}
+
+/// Compare the exact color components used by the shader. Different
+/// materials can use different tone curves for the same source pixels.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct Tint {
+    rgb: [u32; 3],
+    leaves: bool,
+    boards: bool,
+    glass: bool,
+}
+
+impl Tint {
+    pub fn new(block: Block) -> Self {
+        let rgb = crate::terrain::color(block, 1, true).map(f32::to_bits);
+        let leaves = block.launch_id() == 18;
+        let boards =
+            !leaves && crate::terrain::tile_index(crate::terrain::source_tile(block, 0)) / 3 == 5;
+        let glass = matches!(block.launch_id(), 160 | 253);
+        Self {
+            rgb,
+            leaves,
+            boards,
+            glass,
+        }
+    }
+
+    pub fn apply(self, mut rgba: Rgba<u8>) -> Rgba<u8> {
+        let Self {
+            rgb,
+            leaves,
+            boards,
+            glass,
+        } = self;
+        let rgb = rgb.map(f32::from_bits);
         let luma = 0.30 * rgba[0] as f32 + 0.59 * rgba[1] as f32 + 0.11 * rgba[2] as f32;
         let intensity = if leaves {
             // Even dark and bright custom packs retain their tonal order.
@@ -83,16 +114,13 @@ pub(crate) fn row(pixels: &RgbaImage) -> RgbaImage {
             let slot = index(block, face).unwrap();
             let tile = id * 3 + face;
             let source = |x, y| pixels[(tile % 16 * 16 + x, tile / 16 * 16 + y)];
-            let builtin = super::builtin(pixels, id, face);
+            let original = super::is_original_face(pixels, id, face);
             for y in 0..16 {
                 for x in 0..16 {
                     let raw = source(x, y);
-                    row[(slot * 16 + x, y)] = if let Some(look) = builtin {
+                    row[(slot * 16 + x, y)] = if original {
                         let detailed = detail(block, face, x, y, pixel(id, face, x, y));
-                        Rgba(match look {
-                            Look::Classic => detailed,
-                            Look::Storybook => storybook::pixel(id, face, x, y, detailed),
-                        })
+                        Rgba(detailed)
                     } else if id == 6 && raw[0] > raw[1] {
                         raw
                     } else {

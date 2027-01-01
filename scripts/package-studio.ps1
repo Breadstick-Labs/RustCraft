@@ -32,7 +32,7 @@ try {
     $examples = @('workshop', 'doorway', 'before-nightfall', 'gallery', 'flight',
         'breakwater', 'lantern-loom', 'swatches', 'passengers') | ForEach-Object { "examples/shots/$_.shot" }
     $guides = @('docs/item-studio.md', 'docs/shot-scripting.md', 'docs/studio-video.md',
-        'docs/studio-agents.md', 'docs/studio-roadmap.md', 'docs/browser-studio.md')
+        'docs/studio-agents.md', 'docs/studio-roadmap.md', 'docs/browser-studio.md', 'docs/mob-art.md')
     # Include the actor and farming guides linked by this workbench version.
     $workbench = Get-Content -Raw -LiteralPath 'docs/item-studio.md'
     foreach ($article in 'villagers.md', 'horse-care.md', 'farming.md') {
@@ -41,8 +41,28 @@ try {
         }
     }
     # The farming guide embeds a field photo; ship it beside the guide.
-    $offlineAssets = @()
+    $offlineAssets = @('docs/mob-face-map.html')
     if ($guides -ccontains 'docs/farming.md') { $offlineAssets += 'docs/harvest.png' }
+    # An explicit list keeps private drawings and editor backups out of
+    # the archive. Match the repository layout so the offline bridge works
+    # unchanged from the unpacked directory, without npm or a network.
+    $mobs = 'native/assets/mobs'
+    $offlineAssets += @("$mobs/manifest.json", "$mobs/models/Goat.bbmodel",
+        "$mobs/examples/bluebell/Cow.mask.png", "$mobs/examples/bluebell/Cow.coat.png",
+        'scripts/gameqa/mob-blockbench.mjs')
+    $manifest = Get-Content -Raw -LiteralPath "$mobs/manifest.json" | ConvertFrom-Json
+    if ($manifest.schema -ne 1 -or @($manifest.looks).Count -ne 1 -or $manifest.looks[0] -cne "classic") { throw 'Unsupported mob asset manifest.' }
+    foreach ($look in $manifest.looks) {
+        $offlineAssets += "$mobs/$look/parts.csv"
+        foreach ($skin in $manifest.families.skins) {
+            if ($skin -cnotmatch '^[a-zA-Z][a-zA-Z0-9_]{0,63}$') { throw 'Invalid mob skin key.' }
+            $offlineAssets += "$mobs/$look/$skin.png"
+            foreach ($layer in 'mask', 'coat') {
+                $file = "$mobs/$look/$skin.$layer.png"
+                if (Test-Path -LiteralPath $file -PathType Leaf) { $offlineAssets += $file }
+            }
+        }
+    }
     $content = @('LICENSE') + $guides + $offlineAssets + $examples
     foreach ($file in $content) {
         $target = Join-Path $stage $file
@@ -93,9 +113,12 @@ $launch from the extracted folder. Studio runs on its own.
    Apply your changes and play again. Use Save as to keep your own copy.
 4. With FFmpeg installed, click Export, choose a filename and click Save.
    Watch progress below the preview. Studio saves one WebM video.
-5. Choose Actors to inspect the cast. Press 5 for the Iso view. Switch
-   between Classic and Storybook in Look. Use Terrain to save the selected
-   atlas or preview your own textures.
+5. Choose Actors to inspect the cast. Press 5 for the Iso view. Use Terrain
+   to save the Classic atlas or preview your own textures.
+   For a painted cow, search for mob:Cow. Choose
+   Mob skins, then Open folder, and pick native/assets/mobs/examples/bluebell.
+   Open docs/mob-face-map.html in a browser to look up the paint panels.
+   See docs/mob-art.md for editable sheets, F5 reload and the model bridge.
 6. Open Structures to orbit a site, cut through a roof or inspect a feature.
    Select Pieces and search for end_city/ship to see a single template.
 
@@ -173,6 +196,19 @@ scripts with an agent, see docs/studio-agents.md for the built-in --mcp mode.
         $properties = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $unpacked $executable))
         if ($properties.ProductName -cne 'RustCraft Studio' -or $properties.OriginalFilename -cne $name) {
             throw 'Incorrect Studio executable metadata.'
+        }
+    }
+    # Load the unpacked templates through the public override path. Listing
+    # the catalog parses and validates art without a graphics adapter.
+    foreach ($look in $manifest.looks) {
+        $folder = Join-Path $unpacked "$mobs/$look"
+        $json = & (Join-Path $unpacked $executable) --look $look --skins $folder actors list
+        $catalog = ($json -join [Environment]::NewLine) | ConvertFrom-Json
+        if (!$catalog.mobs.Count) { throw "Missing Studio actors for $look." }
+        foreach ($actor in $catalog.mobs) {
+            if ($manifest.families.skins -cnotcontains $actor.name) {
+                throw "Missing $look skin for $($actor.name)."
+            }
         }
     }
     & (Join-Path $PSScriptRoot 'check-studio.ps1') -Directory $unpacked -Executable $executable -Version $version `

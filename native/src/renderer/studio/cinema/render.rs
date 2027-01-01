@@ -15,7 +15,7 @@ impl Renderer {
     pub fn new(mut state: RenderState, size: [u32; 2], art: &Art) -> Result<Self> {
         state.target_format = wgpu::TextureFormat::Rgba8Unorm;
         let film = Film::new(&state, size)?;
-        let mut gpu = TerrainGpu::new(&state, art);
+        let mut gpu = TerrainGpu::new(&state, art, None);
         gpu.actors.begin_capture();
         let current = Arc::new(art.clone());
         Ok(Self {
@@ -152,13 +152,10 @@ impl Renderer {
         check()?;
         let (device, queue) = (&self.state.device, &self.state.queue);
         if !Arc::ptr_eq(&self.active, &art) {
-            textures::upload(queue, &self.gpu.bindings.atlas, &art.terrain);
+            self.gpu.upload_art(queue, &art, None);
             self.active = art;
         }
         if build_cast {
-            self.gpu
-                .actors
-                .capture_style(device, self.active.look == Look::Storybook);
             self.gpu.actors.capture_frame(
                 device,
                 queue,

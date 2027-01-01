@@ -1,4 +1,4 @@
-// Pack changes · edit any cue from the Studio playhead.
+// Open a custom terrain PNG to compare it with Classic. Edit cues at the playhead.
 film 1
 fps 24
 size 960 540
@@ -20,7 +20,7 @@ camera -3,2.4,6 | 0,1,0 | 51
 at 144 camera smooth 3,1.7,6 | 0,1,0 | 51
 
 pack classic
-at 18 pack storybook instant
+at 18 pack current instant
 at 42 pack classic left 18
-at 74 pack storybook right 18
-at 106 pack current diagonal 24
+at 74 pack current right 18
+at 106 pack classic diagonal 24

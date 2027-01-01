@@ -21,6 +21,49 @@ pub(super) struct Bindings {
     pub pivots: wgpu::Buffer,
     pub atlas: wgpu::Texture,
     skins: wgpu::Texture,
+    coats: wgpu::Texture,
+    // Repainting an eye must not rebuild terrain mips or every item icon.
+    pub(super) terrain: image::RgbaImage,
+    previous: std::sync::Weak<image::RgbaImage>,
+}
+
+// Retain only a weak handle to the previous page. If Studio is still
+// previewing it, a small change can use one bounded row upload. A lost
+// snapshot gets a complete page, including empty cells.
+fn changed_rows(
+    page: &image::RgbaImage,
+    previous: Option<&image::RgbaImage>,
+) -> std::ops::Range<u32> {
+    let Some(before) = previous.filter(|old| old.dimensions() == page.dimensions()) else {
+        return 0..page.height();
+    };
+    let stride = (page.width() * 4) as usize;
+    let mut rows = page
+        .as_raw()
+        .chunks_exact(stride)
+        .zip(before.as_raw().chunks_exact(stride))
+        .enumerate();
+    let Some((first, _)) = rows.find(|(_, (a, b))| a != b) else {
+        return 0..0;
+    };
+    let last = rows.rfind(|(_, (a, b))| a != b).map_or(first, |(i, _)| i);
+    first as u32..last as u32 + 1
+}
+
+#[test]
+fn repaint_uploads_cover_single_rows_gaps_and_page_edges() {
+    let base = image::RgbaImage::new(7, 13);
+    let mut page = base.clone();
+    assert_eq!(changed_rows(&page, None), 0..13);
+    assert_eq!(changed_rows(&page, Some(&base)), 0..0);
+    page[(6, 8)][3] = 2;
+    assert_eq!(changed_rows(&page, Some(&base)), 8..9);
+    page[(0, 12)][0] = 1;
+    assert_eq!(changed_rows(&page, Some(&base)), 8..13);
+    page[(0, 0)][0] = 1;
+    assert_eq!(changed_rows(&page, Some(&base)), 0..13);
+    let other = image::RgbaImage::new(7, 22);
+    assert_eq!(changed_rows(&other, Some(&page)), 0..22);
 }
 
 fn texture_binding(
@@ -42,7 +85,11 @@ fn texture_binding(
 }
 
 impl Bindings {
-    pub fn new(state: &RenderState, pixels: &image::RgbaImage) -> (Self, wgpu::BindGroupLayout) {
+    pub fn new(
+        state: &RenderState,
+        art: &crate::textures::Art,
+        sheets: crate::textures::TerrainSheets<'_>,
+    ) -> (Self, wgpu::BindGroupLayout) {
         let device = &state.device;
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Camera"),
@@ -70,7 +117,7 @@ impl Bindings {
             mapped_at_creation: false,
         });
         let atlas = crate::textures::texture(device);
-        crate::textures::upload(&state.queue, &atlas, pixels);
+        sheets.upload(&state.queue, &atlas);
         let skins = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Explorer skins"),
             size: wgpu::Extent3d {
@@ -109,7 +156,22 @@ impl Bindings {
                 .create_view(&Default::default())
         };
         let items_view = sheet("Item sprites", crate::item_art::sprite_sheet());
-        let coats = sheet("Creature coats", &crate::avatars::paint::sheet());
+        let coats = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Mob skins"),
+            size: wgpu::Extent3d {
+                width: art.mobs.width(),
+                height: crate::textures::mob::PAGE_HEIGHT,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        Self::write_mobs(&state.queue, &coats, &art.mobs, None);
+        let coats_view = coats.create_view(&Default::default());
         let skins_view = skins.create_view(&Default::default());
         // Keep pixel art sharp within each mip. Only blend adjacent levels.
         let terrain_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -190,7 +252,7 @@ impl Bindings {
                 },
                 wgpu::BindGroupEntry {
                     binding: 5,
-                    resource: wgpu::BindingResource::TextureView(&coats),
+                    resource: wgpu::BindingResource::TextureView(&coats_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 4,
@@ -211,9 +273,72 @@ impl Bindings {
                 pivots,
                 atlas,
                 skins,
+                coats,
+                terrain: art.terrain.clone(),
+                previous: std::sync::Arc::downgrade(&art.mobs),
             },
             layout,
         )
+    }
+
+    fn write_mobs(
+        queue: &wgpu::Queue,
+        texture: &wgpu::Texture,
+        page: &image::RgbaImage,
+        previous: Option<&image::RgbaImage>,
+    ) {
+        let rows = changed_rows(page, previous);
+        if rows.is_empty() {
+            return;
+        }
+        let mut target = texture.as_image_copy();
+        target.origin.y = rows.start;
+        let stride = page.width() * 4;
+        let offsets = (rows.start * stride) as usize..(rows.end * stride) as usize;
+        queue.write_texture(
+            target,
+            &page.as_raw()[offsets],
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(stride),
+                rows_per_image: None,
+            },
+            wgpu::Extent3d {
+                width: page.width(),
+                height: rows.len() as u32,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+
+    pub fn upload_art(
+        &mut self,
+        queue: &wgpu::Queue,
+        art: &crate::textures::Art,
+        prepared: Option<&crate::textures::TerrainUpdate>,
+    ) -> bool {
+        // Both writes are queued before the next draw. Pixel replacement
+        // never discards motion, held-item poses or cached mesh buffers.
+        let terrain_changed = self.terrain != art.terrain;
+        if terrain_changed {
+            if let Some(update) = prepared {
+                update.upload(queue, &self.atlas);
+            } else {
+                crate::textures::TerrainSheets::new(&art.terrain).upload(queue, &self.atlas);
+            }
+            self.terrain.clone_from(&art.terrain);
+        }
+        let next = std::sync::Arc::downgrade(&art.mobs);
+        if !self.previous.ptr_eq(&next) {
+            Self::write_mobs(
+                queue,
+                &self.coats,
+                &art.mobs,
+                self.previous.upgrade().as_deref(),
+            );
+            self.previous = next;
+        }
+        terrain_changed
     }
 
     // Layer 0 holds the local player, 1 is the fallback, and peers start at 2.
@@ -300,7 +425,9 @@ pub(super) struct Pipelines {
     pub beam: wgpu::RenderPipeline,
     pub chips: wgpu::RenderPipeline,
     pub hand: wgpu::RenderPipeline,
-    pub creatures: wgpu::RenderPipeline,
+    creatures: wgpu::RenderPipeline,
+    pub mob_cutouts: bool,
+    cutouts: std::sync::OnceLock<wgpu::RenderPipeline>,
     pub sky: wgpu::RenderPipeline,
     pub clouds: wgpu::RenderPipeline,
     pub particles: wgpu::RenderPipeline,
@@ -310,7 +437,11 @@ pub(super) struct Pipelines {
 }
 
 impl Pipelines {
-    pub fn new(state: &RenderState, layout: &wgpu::BindGroupLayout) -> (Self, Contacts) {
+    pub fn new(
+        state: &RenderState,
+        layout: &wgpu::BindGroupLayout,
+        mob_cutouts: bool,
+    ) -> (Self, Contacts) {
         let device = &state.device;
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Voxel landscape"),
@@ -322,7 +453,7 @@ impl Pipelines {
             push_constant_ranges: &[],
         });
         let creature_layout = Program::models();
-        let vertex_layout = &creature_layout[..1];
+        let vertex_layout = &[Program::dynamic()];
         let chip_attrs = wgpu::vertex_attr_array![
             0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Uint32, 4 => Float32, 5 => Uint32
         ];
@@ -388,6 +519,8 @@ impl Pipelines {
             chips: build("chip", &chip_layout),
             hand: build("hand", vertex_layout),
             creatures: build("creature", &creature_layout),
+            mob_cutouts,
+            cutouts: Default::default(),
             sky: build("sky_vertex", &[]),
             clouds: build("cloud_vertex", &cloud_layout),
             particles: build("particle_vertex", &particle_layout),
@@ -407,15 +540,25 @@ struct Program {
 }
 
 impl Program {
-    fn models() -> [wgpu::VertexBufferLayout<'static>; 2] {
+    fn dynamic() -> wgpu::VertexBufferLayout<'static> {
         const ATTRS: [wgpu::VertexAttribute; 3] =
             wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint32];
-        const INSTANCES: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![
-            3 => Float32x3, 4 => Uint32, 5 => Float32x3, 6 => Float32, 7 => Float32x2, 8 => Float32x4, 9 => Uint32
+        wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<Vertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &ATTRS,
+        }
+    }
+
+    fn models() -> [wgpu::VertexBufferLayout<'static>; 2] {
+        const ATTRS: [wgpu::VertexAttribute; 4] =
+            wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4, 2 => Uint32, 10 => Uint16x2];
+        const INSTANCES: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![
+            3 => Float32x3, 4 => Uint32, 5 => Float32x3, 6 => Float32, 7 => Float32x2, 8 => Float32x4, 9 => Uint32, 11 => Uint32
         ];
         [
             wgpu::VertexBufferLayout {
-                array_stride: std::mem::size_of::<Vertex>() as u64,
+                array_stride: std::mem::size_of::<crate::avatars::rig::SkinVertex>() as u64,
                 step_mode: wgpu::VertexStepMode::Vertex,
                 attributes: &ATTRS,
             },
@@ -439,7 +582,11 @@ impl Program {
                 layout: Some(&self.layout),
                 vertex: wgpu::VertexState {
                     module: &self.shader,
-                    entry_point: Some(entry),
+                    entry_point: Some(if entry == "creature_cutout" {
+                        "creature"
+                    } else {
+                        entry
+                    }),
                     buffers,
                     compilation_options: Default::default(),
                 },
@@ -453,7 +600,9 @@ impl Program {
                         "hand" => "hand_material",
                         "beam" => "beam_material",
                         "creature" => "creature_material",
-                        "glow_actor" | "glow_creature" => "glow_material",
+                        "creature_cutout" => "creature_cutout_material",
+                        "glow_actor" => "glow_material",
+                        "glow_creature" => "glow_creature_material",
                         _ => "material",
                     }),
                     compilation_options: Default::default(),
@@ -495,12 +644,24 @@ pub(super) struct GlowPipelines {
 }
 
 impl Pipelines {
+    // A discard in the shader prevents early depth tests even on a fully
+    // opaque page. Compile the second pipeline only when a painted panel
+    // actually contains a cutout. Its vertex, light and color paths match.
+    pub fn creatures(&self) -> &wgpu::RenderPipeline {
+        if self.mob_cutouts {
+            self.cutouts
+                .get_or_init(|| self.program.build("creature_cutout", &Program::models()))
+        } else {
+            &self.creatures
+        }
+    }
+
     // Most sessions never hit anything with a spectral arrow.
     pub fn glow(&self) -> &GlowPipelines {
         self.glow.get_or_init(|| {
             let layouts = Program::models();
             GlowPipelines {
-                actor: self.program.build("glow_actor", &layouts[..1]),
+                actor: self.program.build("glow_actor", &[Program::dynamic()]),
                 creature: self.program.build("glow_creature", &layouts),
             }
         })
@@ -512,18 +673,25 @@ fn creature_layout_fits_downlevel_vertex_limits_with_interpolated_look() {
     let layout = Program::models();
     let limits = wgpu::Limits::downlevel_webgl2_defaults();
     let inst = &layout[1];
-    assert_eq!(inst.array_stride, 60);
+    assert_eq!(Program::dynamic().array_stride, 28);
+    assert_eq!(layout[0].array_stride, 24);
+    assert_eq!(layout[0].attributes[3].offset, 20);
+    assert_eq!(layout[0].attributes[3].format, wgpu::VertexFormat::Uint16x2);
+    assert_eq!(inst.array_stride, 64);
+    assert_eq!(inst.attributes[7].offset, 60);
     assert_eq!(inst.attributes[6].offset, 56);
     assert_eq!(inst.attributes[6].format, wgpu::VertexFormat::Uint32);
     assert_eq!(inst.attributes[5].offset, 40);
     assert_eq!(inst.attributes[5].format, wgpu::VertexFormat::Float32x4);
     assert!(inst.array_stride <= u64::from(limits.max_vertex_buffer_array_stride));
-    assert!(
-        layout
-            .iter()
-            .flat_map(|l| l.attributes)
-            .enumerate()
-            .all(|(i, a)| i as u32 == a.shader_location
-                && a.shader_location < limits.max_vertex_attributes)
-    );
+    let mut locations = layout
+        .iter()
+        .flat_map(|l| l.attributes)
+        .map(|a| a.shader_location)
+        .collect::<Vec<_>>();
+    locations.sort_unstable();
+    assert_eq!(locations, (0..12).collect::<Vec<_>>());
+    assert!(limits.max_vertex_attributes >= 12);
+    assert!(limits.max_vertex_buffers >= 2);
+    assert!(limits.max_texture_dimension_2d >= 2048);
 }

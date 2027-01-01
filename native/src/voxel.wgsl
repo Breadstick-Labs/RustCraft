@@ -1028,7 +1028,7 @@ fn hinged(p: vec3<f32>, part: u32, gaze: vec3<f32>, cycle: f32, clock: f32,
 fn creature(
     @builtin(vertex_index) vertex: u32,
     @location(0) pos: vec3<f32>,
-    @location(1) color: vec3<f32>,
+    @location(1) ink: vec4<f32>,
     @location(2) part: u32,
     @location(3) at: vec3<f32>,
     @location(4) lighting: u32,
@@ -1037,8 +1037,10 @@ fn creature(
     @location(7) facing: vec2<f32>,
     @location(8) look: vec4<f32>,
     @location(9) ride: u32,
+    @location(10) texel: vec2<u32>,
+    @location(11) tint: u32,
 ) -> Surface {
-    return creature_surface(vertex, pos, color, part, at, lighting, previous, stride, facing, look, ride);
+    return creature_surface(vertex, pos, ink, part, at, lighting, previous, stride, facing, look, ride, texel, tint);
 }
 
 @vertex
@@ -1046,7 +1048,7 @@ fn glow_creature(
     @builtin(instance_index) copy: u32,
     @builtin(vertex_index) vertex: u32,
     @location(0) pos: vec3<f32>,
-    @location(1) color: vec3<f32>,
+    @location(1) ink: vec4<f32>,
     @location(2) part: u32,
     @location(3) at: vec3<f32>,
     @location(4) lighting: u32,
@@ -1055,8 +1057,10 @@ fn glow_creature(
     @location(7) facing: vec2<f32>,
     @location(8) look: vec4<f32>,
     @location(9) ride: u32,
+    @location(10) texel: vec2<u32>,
+    @location(11) tint: u32,
 ) -> Surface {
-    return projected_rim(creature_surface(vertex, pos, color, part, at, lighting, previous, stride, facing, look, ride), copy);
+    return projected_rim(creature_surface(vertex, pos, ink, part, at, lighting, previous, stride, facing, look, ride, texel, tint), copy);
 }
 
 // Rotate one arm in the vertical plane through its socket and the
@@ -1070,10 +1074,46 @@ fn squid_arm(pos: vec3f, socket: vec3f, radial: vec2f, opening: f32) -> vec3f {
                 pos.z + radial.y * shift);
 }
 
+// Motion profile boundaries are checked against avatars/rig/joints.rs.
+const RIG_STRIDE = vec2(0u, 25u);
+const RIG_MOUNT = vec2(26u, 32u);
+const RIG_SWIMMER = vec2(40u, 43u);
+const RIG_GLOW_SQUID = vec2(44u, 47u);
+const RIG_BEE = vec2(48u, 51u);
+const RIG_BALLOON = vec2(52u, 53u);
+const RIG_PADDLE = vec2(54u, 55u);
+const RIG_SNIFFER = vec2(56u, 58u);
+const RIG_HOP = vec2(59u, 61u);
+const RIG_SHULKER = vec2(62u, 64u);
+const RIG_BOW = vec2(65u, 79u);
+const RIG_WATCH = vec2(80u, 95u);
+const RIG_HINGE = vec2(96u, 119u);
+const RIG_MELEE = vec2(120u, 127u);
+const RIG_RAIDER = vec2(128u, 139u);
+const RIG_ELEMENTAL = vec2(140u, 159u);
+const RIG_CUBE = vec2(160u, 167u);
+const RIG_WOLF = vec2(168u, 174u);
+const RIG_SNOW = vec2(175u, 179u);
+const RIG_WOLF_REST = vec2(180u, 181u);
+const RIG_FELINE = vec2(182u, 192u);
+const RIG_PARROT = vec2(193u, 201u);
+const RIG_IRON_GUARD = vec2(202u, 208u);
+const RIG_POLAR = vec2(209u, 215u);
+const RIG_GOAT = vec2(216u, 221u);
+const RIG_CRAWL = vec2(222u, 224u);
+const RIG_SQUID = vec2(225u, 232u);
+const RIG_BLADE = vec2(253u, 253u);
+const RIG_GLOW = vec2(254u, 254u);
+const RIG_FIXED = vec2(255u, 255u);
+
+fn in_joint_range(joint: u32, codes: vec2<u32>) -> bool {
+    return joint >= codes.x && joint <= codes.y;
+}
+
 fn creature_surface(
     vertex: u32,
     pos: vec3<f32>,
-    color: vec3<f32>,
+    ink: vec4<f32>,
     part: u32,
     at: vec3<f32>,
     lighting: u32,
@@ -1082,32 +1122,34 @@ fn creature_surface(
     facing: vec2<f32>,
     look: vec4<f32>,
     ride: u32,
+    texel: vec2<u32>,
+    tint: u32,
 ) -> Surface {
-    let blade = (part & 255u) == 253u;
-    let joint = select(part & 255u, 100u, blade);
-    let elemental = joint >= 140u && joint <= 159u;
-    let raiding = joint >= 128u && joint <= 139u;
+    let blade = (part & 255u) == RIG_BLADE.x;
+    let joint = select(part & 255u, RIG_HINGE.x + 4u, blade);
+    let elemental = in_joint_range(joint, RIG_ELEMENTAL);
+    let raiding = in_joint_range(joint, RIG_RAIDER);
     let crossbow = ((lighting >> 24u) & 7u) == 5u;
     let repeater = raiding && crossbow;
     let shoulder = crossbow && (joint == 125u || joint == 126u);
-    let rigid = joint >= 96u && joint <= 119u;
-    let feline = joint >= 182u && joint <= 192u;
-    let parrot = joint >= 193u && joint <= 201u;
-    let iron_guard = joint >= 202u && joint <= 208u;
-    let caprine = joint >= 216u && joint <= 221u;
-    let polar = joint >= 209u && joint <= 215u;
-    let cube = (joint >= 160u && joint <= 167u) || (rigid && ((lighting >> 22u) & 15u) == 14u);
+    let rigid = in_joint_range(joint, RIG_HINGE);
+    let feline = in_joint_range(joint, RIG_FELINE);
+    let parrot = in_joint_range(joint, RIG_PARROT);
+    let iron_guard = in_joint_range(joint, RIG_IRON_GUARD);
+    let caprine = in_joint_range(joint, RIG_GOAT);
+    let polar = in_joint_range(joint, RIG_POLAR);
+    let cube = (in_joint_range(joint, RIG_CUBE)) || (rigid && ((lighting >> 22u) & 15u) == 14u);
     let shell = joint == 62u || joint == 63u;
     let attached = (shell || joint == 64u) && (lighting & 2048u) == 0u;
-    let mantle = joint >= 44u && joint <= 47u;
+    let mantle = in_joint_range(joint, RIG_GLOW_SQUID);
     let tentacle = joint == 45u || joint == 47u;
     // Chicken jockeys have a riding pose and no vehicle buffer entry.
     let in_hull = (ride & 0xffffu) != 0u;
     let seated = (ride & 0x8000ffffu) != 0u;
     let half_size = (ride & 0x80000000u) != 0u;
     let pig = (joint >= 80u && joint <= 85u) || joint == 93u || joint == 95u;
-    let combat = joint >= 120u && joint <= 127u;
-    let bow = joint >= 65u && joint <= 79u;
+    let combat = in_joint_range(joint, RIG_MELEE);
+    let bow = in_joint_range(joint, RIG_BOW);
     let size = select(1., select(0.58, 0.5, pig || combat || bow || half_size), (lighting & 1024u) != 0u);
     let pose = select((lighting >> 14u) & 7u, 0u, (lighting & 4096u) != 0u);
     let progress = f32((lighting >> 17u) & 31u);
@@ -1238,7 +1280,7 @@ fn creature_surface(
             let hip = vec3(0., 0.74 * scale, 0.);
             local = hip + archer_tilt(pos - hip, 1.35);
         }
-    } else if joint >= 222u && joint <= 224u {
+    } else if in_joint_range(joint, RIG_CRAWL) {
         // Adjacent legs on the same side alternate. Both halves of a
         // bent leg share one displacement, fading to zero at the hip.
         let step = look.w + stride * camera.range_data.y;
@@ -1254,7 +1296,7 @@ fn creature_surface(
             local.z += 0.079 * swing * cos(step);
             local.y += 0.053 * max(0., swing * sin(step));
         }
-    } else if joint >= 175u && joint <= 179u {
+    } else if in_joint_range(joint, RIG_SNOW) {
         // Both snow rigs throw from the right with a counterbalancing
         // left branch. The carved head and glowing eyes turn together.
         let blend = camera.range_data.y;
@@ -1280,7 +1322,7 @@ fn creature_surface(
             q = root + archer_turn(raised, swing);
         }
         local = archer_turn(q, look.x * (1. - blend));
-    } else if (joint >= 168u && joint <= 174u) || joint == 180u || joint == 181u {
+    } else if (in_joint_range(joint, RIG_WOLF)) || in_joint_range(joint, RIG_WOLF_REST) {
         // The muzzle, ears and face inlays share one poll. Distinct grids
         // retain the neck and brush pivots for each coat and age.
         let blend = camera.range_data.y;
@@ -1325,7 +1367,7 @@ fn creature_surface(
             q.z += 0.64 * (0.25 - abs(t - 0.5)) * amount;
         }
         local = size * archer_turn(q, look.x * (1. - blend));
-    } else if joint >= 80u && joint <= 95u {
+    } else if in_joint_range(joint, RIG_WATCH) {
         let blend = camera.range_data.y;
         let gaze = mix(unpack_gaze(u32(look.y)), unpack_gaze(u32(look.z)), blend);
         let clock = (f32(lighting >> 27u) - (1. - blend)) * 0.31415927;
@@ -1381,7 +1423,7 @@ fn creature_surface(
         let shift = mix(facing.x, facing.y, camera.range_data.y);
         let reach = select(1., 0.5, joint == 64u);
         if joint != 62u { local += shell_axis(u32(stride)) * (reach * shift); }
-    } else if joint >= 40u && joint <= 43u {
+    } else if in_joint_range(joint, RIG_SWIMMER) {
         // Rigid motion keeps the colored markings attached to the flanks.
         // Only the fork bends at its species-specific pivot.
         let phase = stride + (camera.range_data.y - 1.) * 0.31415927;
@@ -1402,7 +1444,7 @@ fn creature_surface(
             local.z += 0.022 * cos(phase + flipper * 0.64);
             local.y += 0.028 * sin(phase + flipper * 0.64);
         }
-    } else if joint >= 48u && joint <= 51u {
+    } else if in_joint_range(joint, RIG_BEE) {
         // Each pair of wings sweeps as a rigid fan around its roots.
         // Seven cycles per second, with smooth sub-tick interpolation.
         let phase = stride + (camera.range_data.y - 1.) * 0.31415927;
@@ -1438,7 +1480,7 @@ fn creature_surface(
         let paddle = select(-1., 1., joint == 55u) * select(-1., 1., pos.z < 0.);
         local.z += paddle * stride * 0.7 * max(0., abs(pos.x) - 10. * unit);
         local.y += max(0., stride * paddle) * unit;
-    } else if joint >= 56u && joint <= 58u {
+    } else if in_joint_range(joint, RIG_SNIFFER) {
         // Two tripods alternate beneath the sniffer. Its nose dips
         // slightly at both ends of the stride.
         let unit = select(1.75, 0.875, size < 1.) / 28.;
@@ -1449,7 +1491,7 @@ fn creature_surface(
             local.z += step * 1.625 * unit;
             local.y += max(0., step) * 3. * unit;
         }
-    } else if joint >= 59u && joint <= 61u {
+    } else if in_joint_range(joint, RIG_HOP) {
         // Extend both hind legs on the upstroke. The forefeet reach
         // forward and return together on landing.
         let lift = abs(stride);
@@ -1459,22 +1501,18 @@ fn creature_surface(
             local.x += select(-0.02, 0.02, joint == 61u) * lift;
             local.y -= lift * 0.06;
         }
-    } else if joint >= 225u && joint <= 240u {
-        // Each style has four mirrored pairs. Storybook's bent arms
-        // already fan out at rest, so they need a smaller sweep.
-        let arm = joint - 225u;
-        let ornate = arm >= 8u;
+    } else if in_joint_range(joint, RIG_SQUID) {
+        // Four pairs of arms share mirrored sockets.
+        let arm = joint - RIG_SQUID.x;
         let pair = arm & 3u;
-        var sockets = array<vec2f, 8>(
-            vec2(2., -4.), vec2(4., -1.), vec2(4., 1.), vec2(2., 4.),
-            vec2(3., -4.), vec2(5., -1.), vec2(5., 3.), vec2(2., 5.));
+        let sockets = array<vec2f, 4>(
+            vec2(2., -4.), vec2(4., -1.), vec2(4., 1.), vec2(2., 4.));
         let side = select(-1., 1., (arm & 4u) != 0u);
-        let base = sockets[pair + select(0u, 4u, ornate)] * vec2(side, 1.);
-        let unit = size / select(34., 32., ornate);
-        let socket = vec3(base.x, select(16., 12., ornate), base.y) * unit;
+        let base = sockets[pair] * vec2(side, 1.);
+        let socket = vec3(base.x, 16., base.y) * (size / 34.);
         let phase = stride + (camera.range_data.y - 1.) * 0.15707963;
         let wave = sin(phase + 0.11 * f32(pair));
-        let opening = select(0.19 + 0.25 * wave, 0.04 + 0.10 * wave, ornate);
+        let opening = 0.19 + 0.25 * wave;
         local = squid_arm(pos, socket, normalize(base), opening);
     } else if mantle {
         // The eight arms rotate around their own sockets. All pieces of
@@ -1592,20 +1630,37 @@ fn creature_surface(
         let cart = (ride & 0xffffu) - 1u;
         world = ride_turn(grade(rotated + at, cart, 0u, 0u), cart) + (center - at);
     }
-    var out = surface(vertex, world, color, 0u);
-    if color.r < 0. {
-        // Sheep leave the gaze channels free for adjacent 24-bit wool
-        // colors. Only fleece vertices opt in, including clipped stubble.
-        let before = unpack4x8unorm(u32(look.y)).rgb;
-        let after = unpack4x8unorm(u32(look.z)).rgb;
-        let shade = -color.r;
-        out.color = min(vec3(shade), mix(before, after, camera.range_data.y) * shade + vec3(color.g));
+    // Indexed cuboids and unindexed projectile triangles share shading.
+    let material = u32(round(ink.a * 255.));
+    let face = material >> 3u;
+    let pigment = material & 7u;
+    let shade = select(0.84, 1., face == 3u);
+    var out = surface(vertex, world, ink.rgb, 0u);
+    // The palette uses one row of the same offline page. Continuous
+    // leather and fleece colors are instance data, never mesh keys.
+    if pigment == 1u {
+        var dye = unpack4x8unorm(tint).rgb;
+        if tint == 0u {
+            let before = unpack4x8unorm(u32(look.y)).rgb;
+            let after = unpack4x8unorm(u32(look.z)).rgb;
+            dye = mix(before, after, camera.range_data.y);
+        }
+        // Limit the highlight to the same face light as fixed paint.
+        // A white fiber then matches its neighbor even on shaded sides.
+        out.color = min(vec3(shade), dye * ink.r + vec3(ink.g));
+    } else if pigment == 2u {
+        let dye = unpack4x8unorm(tint).rgb;
+        out.color = min(vec3(1.), dye * ink.r + vec3(ink.g)) * shade;
+    } else if pigment == 4u || pigment == 5u {
+        let slot = select(tint, tint >> 4u, pigment == 5u) & 15u;
+        // Only tropical fish need this texture read. Keep the rest of
+        // the vertex pass independent of all fragment textures.
+        out.layers.x = 256u + slot;
+        out.color = vec3(ink.r * 2., shade, 0.);
     }
     out.light = lighting & 511u;
-    // Creature meshes consist of cuboids. Their surface is locked to the
-    // model through rotations, even during a stride or an interpolated move.
-    let face = (vertex / 6u) % 6u;
-    let painted = part != 0xffffffffu && part > 255u && joint != 41u && !tentacle && !rigid && !feline && !parrot && !iron_guard && !polar && !caprine;
+    let painted = texel.y != 0u;
+    var effect = vec4f(0.);
     // Bit 11 is a cage miniature. Bit 13 belongs to horse motion outside
     // this group. Neither changes block lighting or the light on neighbors.
     // The charging and armored phases share the ordinary flying rig.
@@ -1613,11 +1668,11 @@ fn creature_surface(
     let phase = (lighting >> 22u) & 31u;
     if rigid && phase == 8u {
         let wave = 0.5 - 0.5*cos(0.31415927*f32(lighting >> 27u));
-        out.color = mix(out.color, vec3(0.26, 0.55, 1.), 0.36 + 0.24*wave);
+        effect = vec4f(vec3(0.26, 0.55, 1.), 0.36 + 0.24*wave);
     } else if rigid && phase == 9u {
         let phase_y = 6.5*pos.y - 0.31415927*f32(lighting >> 27u);
         let edge = smoothstep(0.22, 0.96, cos(phase_y));
-        out.color = mix(out.color, vec3(0.53, 0.9, 0.91), 0.14 + 0.41*edge);
+        effect = vec4f(vec3(0.53, 0.9, 0.91), 0.14 + 0.41*edge);
     }
     // The weapon shares its pose with a sleeve, offhand shell or arrow.
     // Keep those surfaces matte. One full sweep per 64-tick clock cycle.
@@ -1626,36 +1681,38 @@ fn creature_surface(
     if sheen == 2u || (sheen == 1u && tool) {
         let t = f32((ride >> 16u) & 63u) + camera.range_data.y;
         let band = smoothstep(0.1, 0.97, cos(dot(pos, vec3(4., 8., -5.)) - t * 0.09817477));
-        out.color = mix(out.color, vec3(0.76, 0.45, 1.), 0.18 + 0.36 * band);
+        effect = vec4f(vec3(0.76, 0.45, 1.), 0.18 + 0.36 * band);
     }
     let flaring = elemental && (pose == 3u || pose == 2u);
     if flaring && (joint == 141u || joint == 145u) {
-        out.color = mix(out.color, vec3(1., 0.19, 0.04), 0.56);
+        effect = vec4f(vec3(1., 0.19, 0.04), 0.56);
     }
     let ember = joint == 107u && (phase == 11u || phase == 12u);
     if joint == 107u && !ember {
-        out.color *= vec3(0.17, 0.22, 0.24);
+        out.layers.x = 1u;
     }
-    let self_lit = ember || joint == 177u || (joint >= 160u && joint <= 167u && (joint & 1u) != 0u) || (elemental && ((joint & 1u) != 0u || (flaring && joint >= 148u))) || joint == 254u || joint == 66u || joint == 121u || (joint >= 90u && joint <= 92u) || joint == 94u || (mantle && (lighting & (2048u | 8192u)) != 0u);
+    let self_lit = ember || joint == 177u || (in_joint_range(joint, RIG_CUBE) && (joint & 1u) != 0u) || (elemental && ((joint & 1u) != 0u || (flaring && joint >= 148u))) || joint == RIG_GLOW.x || joint == 66u || joint == 121u || (joint >= 90u && joint <= 92u) || joint == 94u || (mantle && (lighting & (2048u | 8192u)) != 0u);
     out.tile = (lighting & 512u) | select(0u, 8u, warning) | select(0u, 1u, painted) | select(0u, 2u, self_lit);
     // Cuboid base colors already carry 0.84 on non-top faces. Give the
     // sides a cooler shadow and distinguish the underside from the front.
     out.ambient = select(1., 0.76, face < 2u);
     if face == 2u { out.ambient = 0.68; }
     // Wet fur darkens the painted markings and the undercoat together.
-    if ((joint >= 168u && joint <= 174u) || joint == 181u) && (lighting & 8192u) != 0u {
+    if ((in_joint_range(joint, RIG_WOLF)) || joint == 181u) && (lighting & 8192u) != 0u {
         let dry = clamp((f32((lighting >> 22u) / 23u) - 1.) / 40., 0., 1.);
         out.ambient *= mix(0.5, 1., dry);
     }
-    if shell { out.tile |= 16u; }
+    if shell {
+        out.tile |= 16u;
+        out.layers.x = u32(round(ink.b * 255.));
+    }
+    out.layers.y = pack4x8unorm(effect);
     if painted {
-        out.face_uv = vec2<f32>(f32((part >> 8u) & 4095u), f32(part >> 20u)) / 16.;
+        out.face_uv = vec2f(texel) / 16.;
         if face == 3u { out.tile |= 4u; }
     } else {
-        var plane = pos.xy;
-        if face < 2u { plane = pos.zy; }
-        if face == 2u || face == 3u { plane = pos.xz; }
-        out.face_uv = plane * (20. / size);
+        // True projectile triangles retain the same material in flight.
+        out.face_uv = pos.xy * (20. / size);
     }
     return out;
 }
@@ -1904,9 +1961,19 @@ fn terrain_corner(vertex: u32, xz: vec2<f32>, rgba: vec4<u32>, packed: vec2<u32>
 
 // Inset and stepped miniatures use the same block-space texture
 // window as the placed mesh. See Vertex::project_face in terrain.rs.
+const DRAGON_SCALE = 0x80000000u;
+
 fn moving_surface(vertex: u32, pos: vec3<f32>, color: vec3<f32>, tile: u32) -> Surface {
     var out = surface(vertex, pos, color, tile);
-    if banner_cloth(out.tile & TILE_MASK) && color.z >= 1048576. {
+    let selector = out.tile & TILE_MASK;
+    // The dynamic encounter stream has no skin attributes. The flat and
+    // luminous selectors reserve negative shade for the dragon's UVs.
+    if (selector == 510u || selector == 511u) && color.z < 0. && color.z >= -1.1 {
+        let hurt = color.x >= 4096.;
+        out.face_uv = color.xy - vec2(select(0., 4096., hurt), 0.);
+        out.layers = vec2(DRAGON_SCALE, select(0u, 1u, hurt));
+        out.color = vec3(-color.z);
+    } else if banner_cloth(selector) && color.z >= 1048576. {
         let parts = vec3<u32>(color);
         out.face_uv = vec2<f32>(parts.xy >> vec2(20u));
         out.layers = vec2((parts.x & 0xfffffu) | ((parts.y & 1023u) << 20u),
@@ -2821,24 +2888,65 @@ fn hand_material(s: Surface) -> @location(0) vec4<f32> {
     return vec4(base * shade * bright, alpha);
 }
 
-// Keep the general terrain/item material independent of creature shading.
-// A single alpha channel encodes base coat, relative tint or opaque paint.
+// The glow depth mask and the color pass agree on cutout coverage.
 @fragment
-fn creature_material(s: Surface) -> @location(0) vec4<f32> {
+fn glow_creature_material(s: Surface) -> @location(0) vec4<f32> {
+    if (s.tile & 1u) != 0u && textureLoad(coats, vec2<i32>(floor(s.face_uv)), 0).a == 0. {
+        discard;
+    }
+    return vec4(1., 0.985, 0.91, s.ambient);
+}
+
+fn creature_ink(s: Surface) -> vec4f {
+    if (s.tile & 1u) == 0u { return vec4f(1.); }
+    return textureLoad(coats, vec2<i32>(floor(s.face_uv)), 0);
+}
+
+@fragment
+fn creature_cutout_material(s: Surface) -> @location(0) vec4f {
+    let ink = creature_ink(s);
+    if ink.a == 0. { discard; }
+    return shade_creature(s, ink);
+}
+
+@fragment
+fn creature_material(s: Surface) -> @location(0) vec4f {
+    return shade_creature(s, creature_ink(s));
+}
+
+fn shade_creature(s: Surface, ink: vec4f) -> vec4f {
     let view = s.pos - camera.eye.xyz;
     let dist = length(view);
     let uv = floor(s.face_uv);
     var color = s.color;
-    if (s.tile & 16u) != 0u {
-        let origin = finish_origin(3433u - 1929u);
-        color *= textureLoad(atlas, origin + vec2<i32>(uv), 0).rgb;
-    } else if (s.tile & 1u) != 0u {
-        let ink = textureLoad(coats, vec2<i32>(uv), 0);
-        if ink.a > 0.75 {
-            color = ink.rgb * select(0.84, 1., (s.tile & 4u) != 0u);
-        } else if ink.a > 0.25 {
+    var luminous = false;
+    if (s.tile & 1u) != 0u {
+        let operation = u32(round(ink.a * 255.));
+        luminous = (operation & 4u) != 0u;
+        let shade = select(0.84, 1., (s.tile & 4u) != 0u);
+        let shell = (s.tile & 16u) != 0u;
+        if s.layers.x >= 256u {
+            let dye = textureLoad(coats, vec2<i32>(i32(s.layers.x & 15u), 0), 0).rgb;
+            color = min(vec3(1.), dye * color.r) * color.g;
+        }
+        if (operation & 2u) == 0u {
+            color = ink.rgb * shade;
+        } else if shell {
+            let slot = s.layers.x;
+            let cell = vec2<i32>(i32(slot & 15u),i32(slot >> 4u));
+            let origin = finish_origin(3433u - 1929u) + cell * 16;
+            color = ink.rgb * shade * textureLoad(atlas, origin + vec2<i32>(floor(s.color.rg * 16.)), 0).rgb;
+        } else {
             color *= ink.rgb;
         }
+        if !shell && s.layers.x == 1u { color *= vec3(0.17, 0.22, 0.24); }
+    }
+    if s.layers.y != 0u {
+        // Same RGBA8 lanes as pack4x8unorm above. On M2 Pro Metal, these
+        // shifts also cost less when no visible actor has an effect.
+        let bytes = (vec4u(s.layers.y) >> vec4u(0u, 8u, 16u, 24u)) & vec4u(255u);
+        let effect = vec4f(bytes) / 255.;
+        color = mix(color, effect.rgb, effect.a);
     }
     // Coarse clusters under a finer broken edge, fading below pixel size.
     let cluster = hash(vec3(floor(uv / 2.), 3.)) - 0.5;
@@ -2857,7 +2965,7 @@ fn creature_material(s: Surface) -> @location(0) vec4<f32> {
         color = mix(color, vec3(1.), 0.82);
     }
     var lit = s;
-    if (s.tile & 2u) != 0u || warning {
+    if luminous || (s.tile & 2u) != 0u || warning {
         lit.light = 512u;
     }
     return illuminate(lit, color, view, dist);
@@ -2883,6 +2991,15 @@ fn material(s: Surface, @builtin(front_facing) front: bool) -> @location(0) vec4
     // submerged viewers. Glass in the same pass still shades just once.
     if !front && !(camera.range_data.z == 1. && (block_id == 8u || block_id == 9u)) {
         discard;
+    }
+    if (tile == 510u || tile == 511u) && s.layers.x == DRAGON_SCALE {
+        let ink = textureLoad(coats, vec2<i32>(floor(s.face_uv)), 0);
+        if ink.a == 0. { discard; }
+        var lit = s;
+        if (u32(round(ink.a * 255.)) & 4u) != 0u { lit.light = 512u; }
+        var hide = ink.rgb * s.color * (1. + 0.3 * noise);
+        if s.layers.y != 0u { hide = mix(hide, vec3(1., 0., 0.), 77. / 255.); }
+        return illuminate(lit, hide, view, dist);
     }
     if abs(normal.y) < 0.1 && block_id == 2u {
         let rim = 0.8 + 0.12 * hash(vec3(fine.x, 0., fine.z));

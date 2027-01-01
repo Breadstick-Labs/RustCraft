@@ -1,6 +1,8 @@
 //! Projected shell paintings. Side coordinates are in the full block grid,
 //! so a small shell samples just four columns and six or seven rows.
-use super::{Look, Rgba, RgbaImage, builtin};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, is_original_face};
 use rustcraft_voxel::Block;
 
 pub(crate) const FIRST: u32 = 3625;
@@ -59,7 +61,7 @@ pub(crate) fn pigment(id: u16) -> [u8; 3] {
 
 // A charcoal frown opens out to a smile as the ridges soften. The last
 // two rows are shared with the folded arms below the cheeks.
-fn ghast(stage: usize, face: u32, x: usize, y: usize, story: bool) -> u32 {
+fn ghast(stage: usize, face: u32, x: usize, y: usize) -> u32 {
     const MOODS: [[&[u8; 8]; 5]; 4] = [
         [
             b".1....1.",
@@ -90,21 +92,12 @@ fn ghast(stage: usize, face: u32, x: usize, y: usize, story: bool) -> u32 {
             b"..0000..",
         ],
     ];
-    let shades = if story {
-        [
-            [0x302339, 0x59465e, 0x716076, 0x918094, 0xaa9aaa, 0xbca9b0],
-            [0x3c2e47, 0x6b546b, 0x89768b, 0xab9bab, 0xc7b9bd, 0xdecac3],
-            [0x413452, 0x74607b, 0xa691a3, 0xc7b5c2, 0xe2d0ce, 0xf1e4dd],
-            [0x443857, 0x7c6988, 0xb6a6be, 0xe0d2dd, 0xfff5e9, 0xfffbf8],
-        ]
-    } else {
-        [
-            [0x28252b, 0x514750, 0x686269, 0x837b80, 0x9d9495, 0xaaa4a4],
-            [0x342f33, 0x64565e, 0x7f777c, 0xa39a9d, 0xb7aeaf, 0xc8c0c0],
-            [0x3d3840, 0x70626a, 0x978f95, 0xbeb7bd, 0xd3ced0, 0xe8e2e4],
-            [0x423d44, 0x7f757f, 0xb9b4ba, 0xd7d5d9, 0xf0eeef, 0xffffff],
-        ]
-    };
+    let shades = [
+        [0x28252b, 0x514750, 0x686269, 0x837b80, 0x9d9495, 0xaaa4a4],
+        [0x342f33, 0x64565e, 0x7f777c, 0xa39a9d, 0xb7aeaf, 0xc8c0c0],
+        [0x3d3840, 0x70626a, 0x978f95, 0xbeb7bd, 0xd3ced0, 0xe8e2e4],
+        [0x423d44, 0x7f757f, 0xb9b4ba, 0xd7d5d9, 0xf0eeef, 0xffffff],
+    ];
     let u = x.wrapping_sub(4) % 8;
     let ink = if face == 0 && (9..14).contains(&y) {
         MOODS[stage][y - 9][u]
@@ -136,7 +129,7 @@ fn ghast(stage: usize, face: u32, x: usize, y: usize, story: bool) -> u32 {
             (0 | 7, _) | (3, 6..=8) | (2, 12..=13) => 2,
             (1..=2, 7) | (4..=5, 10) => 5,
             (2..=4, 11..=13) | (5..=6, 7..=9) => 3,
-            (1..=2, 8..=9) if story => 5,
+
             _ => 4,
         },
     };
@@ -145,12 +138,8 @@ fn ghast(stage: usize, face: u32, x: usize, y: usize, story: bool) -> u32 {
 
 // A loose raft of dark embryos with a glint on each jelly ring.
 // Leave the last row clear so portable wafer edges disappear too.
-fn spawn(x: usize, y: usize, story: bool) -> Option<u32> {
-    let palette = if story {
-        [0x331b2c, 0x59343a, 0x906153, 0xc28e6a, 0xf4c68c, 0xffedbb]
-    } else {
-        [0x21151b, 0x3d2828, 0x70574a, 0x98816b, 0xbcaa8c, 0xe8d6b1]
-    };
+fn spawn(x: usize, y: usize) -> Option<u32> {
+    let palette = [0x21151b, 0x3d2828, 0x70574a, 0x98816b, 0xbcaa8c, 0xe8d6b1];
     for (cx, cy) in [
         (6, 2),
         (10, 2),
@@ -167,7 +156,7 @@ fn spawn(x: usize, y: usize, story: bool) -> Option<u32> {
             (0, 0) => 0,
             (1, 0) => 1,
             (0, -1) => 5,
-            (-1, -1) if !story => 3,
+            (-1, -1) => 3,
             (-1..=1, -1) | (-1, 0) => 4,
             (-1..=1, 1) => 2,
             (2, -1..=0) => 3,
@@ -180,7 +169,7 @@ fn spawn(x: usize, y: usize, story: bool) -> Option<u32> {
 
 // Verde inclusions in a kiln-red shell. Grow two connected branches
 // from the crown to the equator without moving the inclusions.
-fn sniffer(stage: u32, face: u32, x: usize, y: usize, story: bool) -> u32 {
+fn sniffer(stage: u32, face: u32, x: usize, y: usize) -> u32 {
     const FLECKS: [&[u8; 16]; 16] = [
         b"5554333223344522",
         b"5555432233445543",
@@ -199,17 +188,10 @@ fn sniffer(stage: u32, face: u32, x: usize, y: usize, story: bool) -> u32 {
         b"2234455443322211",
         b"3445333221112333",
     ];
-    let palette = if story {
-        [
-            0x36112b, 0x7e2033, 0xac2f39, 0xcc4039, 0xe4563e, 0xff8557, 0x154048, 0x175b4f,
-            0x208163, 0x35a977, 0x71d681, 0xffad72,
-        ]
-    } else {
-        [
-            0x280f1b, 0x651d22, 0x8e2822, 0xac382c, 0xc44835, 0xdd5c46, 0x113b32, 0x17533c,
-            0x23714c, 0x31995f, 0x58b76e, 0xf78b61,
-        ]
-    };
+    let palette = [
+        0x280f1b, 0x651d22, 0x8e2822, 0xac382c, 0xc44835, 0xdd5c46, 0x113b32, 0x17533c, 0x23714c,
+        0x31995f, 0x58b76e, 0xf78b61,
+    ];
     // The crown has its own moss pattern and a sunlit centre. Keep
     // fractures in block coordinates, independent of the shell painting.
     let (u, v) = match face {
@@ -226,9 +208,7 @@ fn sniffer(stage: u32, face: u32, x: usize, y: usize, story: bool) -> u32 {
         (9, 0, 2, 1),
     ]
     .into_iter()
-    .any(|(cx, cy, rx, ry)| {
-        u.abs_diff(cx) * ry + v.abs_diff(cy) * rx <= rx * ry + usize::from(story)
-    });
+    .any(|(cx, cy, rx, ry)| u.abs_diff(cx) * ry + v.abs_diff(cy) * rx <= rx * ry);
     let mut depth = usize::from(FLECKS[v][u] - b'0');
     if face == 1 && x.abs_diff(7) + y.abs_diff(7) <= 6 {
         depth = (depth + 1).min(5);
@@ -258,18 +238,11 @@ fn sniffer(stage: u32, face: u32, x: usize, y: usize, story: bool) -> u32 {
 
 // Both horizontal axes sample the same four-column painting. For a
 // clutch the two staggered rows share the central three columns.
-fn turtle(single: bool, stage: u32, face: u32, x: usize, y: usize, story: bool) -> u32 {
-    let palette = if story {
-        [
-            0x382038, 0x795154, 0xae866b, 0xd2b089, 0xf5d9a4, 0xffefc7, 0xfffbe0, 0x15606a,
-            0x179482, 0x60dbad,
-        ]
-    } else {
-        [
-            0x30222c, 0x655046, 0xa19478, 0xc3b998, 0xe0d9b8, 0xf3ebcb, 0xfffae6, 0x16574d,
-            0x238369, 0x53b899,
-        ]
-    };
+fn turtle(single: bool, stage: u32, face: u32, x: usize, y: usize) -> u32 {
+    let palette = [
+        0x30222c, 0x655046, 0xa19478, 0xc3b998, 0xe0d9b8, 0xf3ebcb, 0xfffae6, 0x16574d, 0x238369,
+        0x53b899,
+    ];
     let center = |n| {
         if single {
             8
@@ -302,7 +275,7 @@ fn turtle(single: bool, stage: u32, face: u32, x: usize, y: usize, story: bool) 
         3
     } else if depth == 14 || x > ridge {
         4
-    } else if depth == 9 || story && x < ridge {
+    } else if depth == 9 {
         6
     } else {
         5
@@ -312,29 +285,23 @@ fn turtle(single: bool, stage: u32, face: u32, x: usize, y: usize, story: bool) 
 
 // Enlarge the motifs for a readable contour at slot size. Every stage
 // and cluster picks the same single, fresh stack.
-fn portrait(id: u16, x: usize, y: usize, story: bool) -> Option<u32> {
+fn portrait(id: u16, x: usize, y: usize) -> Option<u32> {
     if id == 4373 {
         return match (x, y) {
-            (3..=12, 2..=12) => Some(ghast(
-                0,
-                0,
-                4 + (x - 3) * 8 / 10,
-                6 + (y - 2) * 9 / 11,
-                story,
-            )),
-            (1..=4 | 6..=9 | 11..=14, 13..=14) => Some(ghast(0, 2, x, y + 1, story)),
+            (3..=12, 2..=12) => Some(ghast(0, 0, 4 + (x - 3) * 8 / 10, 6 + (y - 2) * 9 / 11)),
+            (1..=4 | 6..=9 | 11..=14, 13..=14) => Some(ghast(0, 2, x, y + 1)),
             _ => None,
         };
     }
     if id == 4374 {
-        return spawn(x, y, story);
+        return spawn(x, y);
     }
     let inset = [8, 6, 5, 4, 3, 3, 2, 2, 2, 2, 2, 2, 3, 4, 6, 8][y];
     if !(inset..16 - inset).contains(&x) {
         return None;
     }
     if id == 4375 {
-        return Some(sniffer(0, 0, x, y, story));
+        return Some(sniffer(0, 0, x, y));
     }
     let (u, v) = match (x, y) {
         (5..=6, 4..=5) | (10..=11, 9..=10) | (4, 10) => (7, 10),
@@ -344,7 +311,7 @@ fn portrait(id: u16, x: usize, y: usize, story: bool) -> Option<u32> {
         _ if (4..=6).contains(&x) && y < 9 => (8, 9),
         _ => (8, 11),
     };
-    Some(turtle(true, 0, 0, u, v, story))
+    Some(turtle(true, 0, 0, u, v))
 }
 
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
@@ -361,22 +328,22 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
         let stage = (slot - base) / 3;
         let face = (slot - base) % 3;
         let parent = source(id, face);
-        let look = builtin(pack, parent / 3, parent % 3);
-        let story = look == Some(Look::Storybook);
+        let look = is_original_face(pack, parent / 3, parent % 3);
+
         for y in 0..16 {
             for x in 0..16 {
                 let color = match slot {
-                    0..SPAWN => Some(ghast(stage as usize, face, x, y, story)),
-                    SPAWN => spawn(x, y, story),
-                    SNIFFER..CLUTCH => Some(sniffer(stage, face, x, y, story)),
-                    CLUTCH..PORTRAITS => Some(turtle(slot >= SINGLE, stage, face, x, y, story)),
-                    _ => portrait(id, x, y, story),
+                    0..SPAWN => Some(ghast(stage as usize, face, x, y)),
+                    SPAWN => spawn(x, y),
+                    SNIFFER..CLUTCH => Some(sniffer(stage, face, x, y)),
+                    CLUTCH..PORTRAITS => Some(turtle(slot >= SINGLE, stage, face, x, y)),
+                    _ => portrait(id, x, y),
                 };
                 let Some(color) = color else { continue };
                 let [_, r, g, b] = color.to_be_bytes();
                 let mut pixel = Rgba([r, g, b, 255]);
                 let (u, v) = (x as u32, y as u32);
-                if look.is_none() {
+                if !look {
                     let edit = pack[(parent % 16 * 16 + u, parent / 16 * 16 + v)];
                     let original = super::pixel(parent / 3, parent % 3, u, v);
                     for c in 0..3 {
@@ -399,7 +366,7 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
-    fn each_look_brightens_the_face_and_extends_visible_shell_cracks() {
+    fn classic_brightens_the_face_and_extends_visible_shell_cracks() {
         let mut all = HashSet::new();
         for look in Look::ALL {
             let art = sheet(&look.terrain());

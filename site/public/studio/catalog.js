@@ -164,7 +164,7 @@ function actorControls(parent, actor) {
       if (goggles.checked && !goggles.disabled) args.push('goggles')
     }
     if (dye) {
-      dye.disabled = shorn.checked
+      dye.disabled = shorn.checked && !!young?.checked
       args.push('dye', String(dye.selectedIndex))
       if (shorn.checked) args.push('shorn')
       if (rainbow?.checked) args.push('jeb_')
@@ -395,8 +395,13 @@ export function catalog(root, request, save, openScript) {
     })
     if (pin) link('Unpin ' + pin, () => { pin = null; select(selected) })
     if (item) {
-      info.append('Stack limit ' + item.limit + (item.durability ? ' · Durability ' + item.durability : '') +
-        (item.fuel ? ' · Fuel ticks ' + item.fuel : '') + (item.creative ? ' · Creative' : ' · Outside Creative'))
+      info.append(item.limit == null ? 'Preview only' : 'Stack limit ' + item.limit)
+      if (item.durability) info.append(' · Durability ' + item.durability)
+      if (item.fuel) info.append(' · Fuel ticks ' + item.fuel)
+      if (item.effectTicks != null) {
+        info.append(item.effectTicks === 1 ? ' · Instant effect' : ' · Base duration ' + item.effectTicks + ' ticks')
+      }
+      info.append(item.creative ? ' · Creative' : ' · Outside Creative')
       if (pot) {
         for (const label of pot.faces.split('\n')) {
           const face = document.createElement('span')
@@ -444,7 +449,7 @@ export function catalog(root, request, save, openScript) {
         if (frame.max !== String(length - 1)) frame.max = String(length - 1)
         if (isActor && view.value) opts.args.push(view.value)
         const inspect = { ...opts, yaw, pitch, zoom: ui.zoom.valueAsNumber / 100,
-          look: ui.look.value, night: ui.night.checked, frame: frame.valueAsNumber }
+          night: ui.night.checked, frame: frame.valueAsNumber }
         ui.number.textContent = inspect.frame + ' / ' + frame.max
         const result = await request({ inspect }, signal)
         signal.throwIfAborted()
@@ -467,11 +472,10 @@ export function catalog(root, request, save, openScript) {
     const first = Math.floor(selected / pageSize) * pageSize
     const indices = matches.slice(first, first + pageSize).map(r => r.index)
     const states = filter.value === 'States'
-    const storybook = ui.look.value === 'storybook'
-    const page = JSON.stringify([states, storybook, indices])
+    const page = JSON.stringify([states, indices])
     if (paintedPage === page) return
     if (iconPage !== page) {
-      const bytes = await request({ icons: indices, states, storybook }, signal)
+      const bytes = await request({ icons: indices, states }, signal)
       signal.throwIfAborted()
       iconPage = page
       iconData = new Uint8ClampedArray(bytes.buffer)
@@ -604,7 +608,6 @@ export function catalog(root, request, save, openScript) {
   ui.prev.onclick = () => select((selected + matches.length - 1) % matches.length)
   ui.next.onclick = () => select((selected + 1) % matches.length)
   variants.onchange = ui.night.onchange = ui.zoom.oninput = draw
-  ui.look.onchange = draw
   ui.reset.onclick = model.ondblclick = reset
   view.onchange = () => { yaw = pitch = 0; draw() }
   frame.oninput = () => { pause(); draw() }

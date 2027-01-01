@@ -408,10 +408,7 @@ fn agents_can_select_host_packs_but_cannot_read_paths_or_save_unbound_cues() -> 
     assert!(!dir.path().join("pending.shot").exists());
     server.library.load("amber", path)?;
     let list = call(&mut server, "list_scripts", json!({}))?;
-    assert_eq!(
-        list["packs"],
-        json!(["current", "classic", "storybook", "amber"])
-    );
+    assert_eq!(list["packs"], json!(["current", "classic", "amber"]));
     assert!(!list.to_string().contains("private.png"));
     assert_eq!(
         call(&mut server, "check_script", json!({"source":source}))?["frames"],

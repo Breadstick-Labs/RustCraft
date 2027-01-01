@@ -1,6 +1,6 @@
 //! Pressed iron, cinnabar crystal, amber glass and redstone torches.
 //! The frame and the socket keep their outlines as the signal changes.
-use super::{Look, Rgba, RgbaImage, builtin};
+use super::{Rgba, RgbaImage, is_original_face};
 use rustcraft_voxel::Block;
 
 pub(crate) const FIRST: u32 = 2601;
@@ -93,16 +93,10 @@ fn turn(slot: u32, x: u32, y: u32) -> (u32, u32) {
 
 // Two pinned hinge barrels, drawn steel lips around four punched holes
 // and a flush latch. The underside shows the latch's backing plate.
-fn iron(slot: u32, x: u32, y: u32, story: bool) -> Option<u32> {
-    let inks = if story {
-        [
-            0x373548, 0x56516c, 0x7a7c98, 0x929bb7, 0xb4c4db, 0xd7e4ed, 0xfff2d4, 0xe29b53,
-        ]
-    } else {
-        [
-            0x303943, 0x505c6a, 0x788592, 0x919fab, 0xb6c3ca, 0xd3dbdf, 0xf8f8ed, 0x9e7855,
-        ]
-    };
+fn iron(slot: u32, x: u32, y: u32) -> Option<u32> {
+    let inks = [
+        0x303943, 0x505c6a, 0x788592, 0x919fab, 0xb6c3ca, 0xd3dbdf, 0xf8f8ed, 0x9e7855,
+    ];
     let (u, v) = (x.min(15 - x), y.min(15 - y));
     let shade = if slot == EDGE {
         match u.min(v) {
@@ -117,7 +111,7 @@ fn iron(slot: u32, x: u32, y: u32, story: bool) -> Option<u32> {
         match (u, y) {
             (2..=5, 0..=2) => match (u, y) {
                 (3..=4, 0) => 6,
-                (3..=4, 1) if story => 7,
+
                 (3..=4, 1) => 3,
                 _ => 0,
             },
@@ -170,21 +164,12 @@ const FACETS: [&[u8; 16]; 16] = [
     b"1122211126012211",
 ];
 
-fn crystal(x: u32, y: u32, story: bool) -> u32 {
-    let inks = if story {
-        [
-            0x5a1734, 0x801435, 0xa91739, 0xc92a42, 0xe93441, 0xff5448, 0xff8a61, 0xffcb94,
-        ]
-    } else {
-        [
-            0x580a17, 0x720d19, 0x98101b, 0xbf1820, 0xe22126, 0xfa3934, 0xff6952, 0xffaea0,
-        ]
-    };
-    let k = match (story, x, y) {
-        (true, 6..=7, 5 | 6) => 6,
-        (true, 5, 6 | 7) => 7,
-        (true, 8..=10, 9 | 10) => 2,
-        (_, 4 | 5, 11) | (_, 9..=10, 3) => 0,
+fn crystal(x: u32, y: u32) -> u32 {
+    let inks = [
+        0x580a17, 0x720d19, 0x98101b, 0xbf1820, 0xe22126, 0xfa3934, 0xff6952, 0xffaea0,
+    ];
+    let k = match (x, y) {
+        (4 | 5, 11) | (9..=10, 3) => 0,
         _ => usize::from(FACETS[y as usize][x as usize] - b'0'),
     };
     inks[k]
@@ -192,19 +177,13 @@ fn crystal(x: u32, y: u32, story: bool) -> u32 {
 
 // A leaded rosette with a small central lens. The bronze clips stay
 // dark when the amber panes turn bright.
-fn lamp(x: u32, y: u32, on: bool, story: bool) -> u32 {
+fn lamp(x: u32, y: u32, on: bool) -> u32 {
     let (u, v) = (x.min(15 - x), y.min(15 - y));
     let (a, b) = (u.min(v), u.max(v));
-    let frame = if story {
-        [0x321f33, 0x5f3846, 0xac6040, 0xe6a651]
-    } else {
-        [0x291d20, 0x513128, 0x895237, 0xb67b49]
-    };
-    let glass = match (story, on) {
-        (false, false) => [0x4c3028, 0x693d2a, 0x854e32, 0xa86841, 0xc58c57],
-        (false, true) => [0xb55c23, 0xe48929, 0xffba40, 0xffdb76, 0xfff6b7],
-        (true, false) => [0x4f293e, 0x743747, 0x944751, 0xb76251, 0xee985a],
-        (true, true) => [0xc75436, 0xf98437, 0xffb348, 0xffdf84, 0xfffbc9],
+    let frame = [0x291d20, 0x513128, 0x895237, 0xb67b49];
+    let glass = match on {
+        false => [0x4c3028, 0x693d2a, 0x854e32, 0xa86841, 0xc58c57],
+        true => [0xb55c23, 0xe48929, 0xffba40, 0xffdb76, 0xfff6b7],
     };
     let step = match (a, b) {
         (0, _) => return frame[0],
@@ -214,7 +193,7 @@ fn lamp(x: u32, y: u32, on: bool, story: bool) -> u32 {
         (2, 3) | (3, 3) | (6, 6) | (6, 7) => return frame[0],
         (7, 7) => 4,
         (2, _) => 0,
-        (3, 4) | (4, 4) | (5, 5) if story => return frame[2],
+
         (4, 4) | (5, 5) => return frame[1],
         (3, _) | (4, 5) => 1,
         (4, 6) | (5, 7) => 3,
@@ -224,29 +203,24 @@ fn lamp(x: u32, y: u32, on: bool, story: bool) -> u32 {
     glass[step]
 }
 
-fn torch(face: u32, x: u32, y: u32, on: bool, story: bool) -> u32 {
+fn torch(face: u32, x: u32, y: u32, on: bool) -> u32 {
     // Projection centers are 2, 8 and 14 for both wall axes and floor.
     let core = matches!(x % 6, 1 | 2);
     match face {
         0 => {
-            let wood = if story {
-                [0x472b37, 0x945049, 0xec9d52]
-            } else {
-                [0x482722, 0x83412d, 0xce8340]
-            };
+            let wood = [0x482722, 0x83412d, 0xce8340];
             wood[if y % 4 == 1 { 0 } else { 1 + x as usize % 2 }]
         }
         1 => {
-            let glass = match (on, story) {
-                (true, true) => [0xc82d58, 0xf2364c, 0xff6454, 0xffd38a],
-                (true, false) => [0xb91525, 0xef202c, 0xff5134, 0xffad60],
-                (false, true) => [0x351e35, 0x542741, 0x7e3956, 0xad4560],
-                (false, false) => [0x300f1a, 0x531421, 0x771e29, 0x9f3237],
+            let glass = match on {
+                true => [0xb91525, 0xef202c, 0xff5134, 0xffad60],
+
+                false => [0x300f1a, 0x531421, 0x771e29, 0x9f3237],
             };
             glass[2 * usize::from(core) + usize::from(matches!(y % 4, 1 | 2))]
         }
         _ if !core => 0x362938,
-        _ if story => 0xeea046,
+
         _ => 0xb97a49,
     }
 }
@@ -255,21 +229,21 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     let mut out = RgbaImage::new(256, HEIGHT);
     for slot in 0..END {
         let parent = source(FIRST + slot);
-        let look = builtin(pack, parent / 3, parent % 3);
-        let story = look == Some(Look::Storybook);
+        let look = is_original_face(pack, parent / 3, parent % 3);
+
         for v in 0..16 {
             for u in 0..16 {
                 let (x, y) = turn(slot, u, v);
                 let color = match slot {
-                    0..=EDGE => iron(slot, x, y, story),
-                    13..=15 => Some(crystal(x, y, story)),
-                    16..=21 => Some(lamp(x, y, slot >= LAMP + 3, story)),
-                    _ => Some(torch((slot - TORCH) % 3, x, y, slot >= TORCH + 3, story)),
+                    0..=EDGE => iron(slot, x, y),
+                    13..=15 => Some(crystal(x, y)),
+                    16..=21 => Some(lamp(x, y, slot >= LAMP + 3)),
+                    _ => Some(torch((slot - TORCH) % 3, x, y, slot >= TORCH + 3)),
                 };
                 let Some(color) = color else { continue };
                 let [_, r, g, b] = color.to_be_bytes();
                 let mut pixel = [r, g, b, 255];
-                if look.is_none() {
+                if !look {
                     let wash = pack[(parent % 16 * 16 + x, parent / 16 * 16 + y)];
                     let base = super::pixel(parent / 3, parent % 3, x, y);
                     for c in 0..3 {
@@ -297,7 +271,7 @@ fn power_hatch_both_faces_follow_the_hinge_even_with_custom_pixels() {
             }
         }
     }
-    let packs = Look::ALL.map(Look::terrain);
+    let packs = [crate::textures::original(), crate::textures::repainted()];
     for pack in packs.iter().chain([&custom]) {
         let atlas = sheet(pack);
         let pixel = |b, face, x: u32, y: u32| {

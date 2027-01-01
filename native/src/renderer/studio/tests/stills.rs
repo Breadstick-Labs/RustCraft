@@ -173,7 +173,7 @@ fn stand_sources_cover_both_themed_and_uniform_terrain() {
             }
         }
     }
-    assert_eq!(seen.len(), 4);
+    assert_eq!(seen.len(), Look::ALL.len() + 2);
 }
 
 #[test]

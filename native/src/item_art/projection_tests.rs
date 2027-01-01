@@ -3,12 +3,24 @@ use super::*;
 use rustcraft_voxel::Block;
 
 fn draw(ctx: &egui::Context, rect: Rect, stack: Stack) -> Vec<egui::epaint::Vertex> {
+    draw_on(ctx, rect, stack, None)
+}
+
+fn draw_on(
+    ctx: &egui::Context,
+    rect: Rect,
+    stack: Stack,
+    texture: Option<egui::TextureId>,
+) -> Vec<egui::epaint::Vertex> {
     let output = ctx.run(Default::default(), |ctx| {
         icon(&ctx.layer_painter(egui::LayerId::background()), rect, stack);
     });
     let mut vertices = Vec::new();
     for shape in output.shapes {
         if let egui::Shape::Mesh(mesh) = shape.shape {
+            if let Some(expected) = texture {
+                assert_eq!(mesh.texture_id, expected, "{stack:?}");
+            }
             vertices.extend_from_slice(&mesh.vertices);
         }
     }
@@ -42,6 +54,78 @@ fn log_has_tall_sides_a_lit_cap_and_space_for_the_slot_border() {
 }
 
 #[test]
+fn moving_a_face_to_another_column_preserves_the_sampling_center() {
+    // At slot scale the central pixels of a narrow support can land
+    // exactly on the boundary between two texels. Check the actual
+    // vertex pair in double precision before rounding to either side.
+    for &block in Block::ALL {
+        let icon = BlockIcon::for_test(block);
+        let [width, height] = icon.size.map(|n| n as f64);
+        for (side, &tile) in icon.tiles.iter().enumerate() {
+            let (x, y) = icon_texel(icon_address(tile as usize).1, 0, 0);
+            let uv = icon.uv(side, 0., 0., 16., 16.);
+            let mid = |a: f32, b: f32| (f64::from(a) + f64::from(b)) / 2.;
+            assert!(
+                (width * mid(uv.min.x, uv.max.x) - f64::from(x + 8)).abs() < 1e-6,
+                "{block:?} {side} X"
+            );
+            assert!(
+                (height * mid(uv.min.y, uv.max.y) - f64::from(y + 8)).abs() < 1e-6,
+                "{block:?} {side} Y"
+            );
+        }
+    }
+}
+
+#[test]
+fn walls_break_sampling_ties_to_the_lower_left() {
+    let mut mesh = egui::Mesh::default();
+    for id in [1, 17, 23, 44, 4290, 4299, 4354] {
+        let icon = BlockIcon::for_test(Block::from_item(id, 0).unwrap());
+        let [width, height] = icon.size.map(|n| n as f32);
+        for half in 1..=8 {
+            let edge = rustcraft_voxel::shape::Bounds {
+                min: [8 - half, 0, 8 - half],
+                max: [8 + half, 16, 8 + half],
+            };
+            mesh.clear();
+            project_part(&mut mesh, &icon, &edge, |x, y, z| egui::pos2(x - z, -y));
+            // At the pixel centered on either wall, tiny differences in
+            // triangle interpolation must not select the other texel.
+            for face in mesh.vertices[..8].as_chunks::<4>().0 {
+                let a = face[0].uv.x * width;
+                let b = face[1].uv.x * width;
+                let mid = (a + b) * 0.5;
+                let expected = if a < b { 7 } else { 8 };
+                let top = face[0].uv.y * height;
+                let bottom = face[3].uv.y * height;
+                let row = (top + bottom) * 0.5;
+                // At the 104 px Studio size, this sample is just above
+                // row two. The face starts 67.5625 px down the screen.
+                let t = (81.5 - 67.5625 - 15.0 * 3.25 / 7.0) / (6.5 * 8.75);
+                let near_top = top + (bottom - top) * t;
+                for offset in [-0.00025, 0.0, 0.00025] {
+                    assert_eq!((mid + offset) as u32 % 16, expected, "{id} {half}");
+                    // The shelf has pixels just over 1/1024 texel from a
+                    // boundary. They must keep their own side of it.
+                    let u = mid + offset;
+                    assert_eq!((u - 1.0 / 1024.0) as u32 % 16, 7);
+                    assert_eq!((u + 1.0 / 1024.0) as u32 % 16, 8);
+                }
+                // One float step at the bottom of a 2048 px atlas.
+                let error = 1024.0 * f32::EPSILON;
+                for offset in [-error, 0.0, error] {
+                    let v = row + offset;
+                    assert_eq!(v as u32 % 16, 8, "{id} {half}");
+                    assert_eq!((v - 1.0 / 2048.0) as u32 % 16, 7);
+                    assert_eq!((near_top + offset) as u32 % 16, 1);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn faces_follow_world_xz_on_top_and_increasing_z_on_the_east_wall() {
     let ctx = egui::Context::default();
     install(&ctx, &crate::textures::original());
@@ -52,10 +136,13 @@ fn faces_follow_world_xz_on_top_and_increasing_z_on_the_east_wall() {
         Stack::one(235),
     ] {
         let b = Block::from_item(stack.id, stack.meta).unwrap();
-        let v = draw(
+        let icon = block_icon(&ctx, b).unwrap();
+        let [width, height] = icon.size;
+        let v = draw_on(
             &ctx,
             Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(128.)),
             stack,
+            Some(icon.texture),
         );
         let [left, right, top] = v.as_chunks::<4>().0 else {
             unreachable!()
@@ -69,10 +156,10 @@ fn faces_follow_world_xz_on_top_and_increasing_z_on_the_east_wall() {
         );
         for (face, axis) in [(left, 2), (right, 0), (top, 1)] {
             let tile = icon_tile(b, crate::terrain::face_index(b, axis, true) as usize);
-            let (x, y) = icon_texel(tile as u32, 0, 0);
+            let (x, y) = icon_texel(icon_address(tile).1, 0, 0);
             for corner in face {
-                assert_eq!((corner.uv.x * 2048.) as u32 / 16, x / 16);
-                assert_eq!((corner.uv.y * 2048.) as u32 / 16, y / 16);
+                assert_eq!((corner.uv.x * width as f32) as u32 / 16, x / 16);
+                assert_eq!((corner.uv.y * height as f32) as u32 / 16, y / 16);
             }
         }
     }
@@ -117,7 +204,9 @@ fn portable_beds_show_both_quilt_halves_four_feet_and_a_pillow() {
         for meta in 0..16 {
             let foot = Block::from_item(26, meta).unwrap().facing([0., 0., -1.]);
             let head = foot.bed_partner([0; 3]).unwrap().1;
-            let vertices = draw(
+            let icon = block_icon(&ctx, foot).unwrap();
+            let [width, height] = icon.size;
+            let vertices = draw_on(
                 &ctx,
                 square,
                 Stack {
@@ -125,9 +214,10 @@ fn portable_beds_show_both_quilt_halves_four_feet_and_a_pillow() {
                     count: 1,
                     meta,
                 },
+                Some(icon.texture),
             );
             assert_eq!(vertices.len(), 7 * 3 * 4);
-            let placed = draw(
+            let placed = draw_on(
                 &ctx,
                 square,
                 Stack {
@@ -135,6 +225,7 @@ fn portable_beds_show_both_quilt_halves_four_feet_and_a_pillow() {
                     meta,
                     count: 1,
                 },
+                Some(icon.texture),
             );
             assert_eq!(placed.len(), vertices.len());
             assert_eq!(placed, vertices);
@@ -145,31 +236,37 @@ fn portable_beds_show_both_quilt_halves_four_feet_and_a_pillow() {
             }
             assert!((extent.center() - square.center()).length() < 0.05);
             assert!(extent.width() >= square.width() * 0.88);
-            let tops = vertices
-                .as_chunks::<12>()
-                .0
-                .iter()
-                .map(|part| {
-                    let uv = part[8].uv;
-                    ((uv.x * 2048.) as u32 / 16, (uv.y * 2048.) as u32 / 16)
-                })
-                .collect::<Vec<_>>();
-            for (material, expected) in [(Block::Planks, 4), (Block::Wool, 1), (head, 1), (foot, 1)]
-            {
-                assert_eq!(
-                    {
-                        let (x, y) = icon_texel(icon_tile(material, 1) as u32, 0, 0);
-                        tops.iter().filter(|&&t| t == (x / 16, y / 16)).count()
-                    },
-                    expected
-                );
+            // Two parts can share a material. Verify each part's position in
+            // draw order and all four corners of its own material crop.
+            let legs = Block::Planks;
+            let parts = [
+                (legs, 0, 0, 3, 3),
+                (legs, 13, 0, 16, 3),
+                (head, 0, 0, 16, 16),
+                (Block::Wool, 1, 1, 15, 8),
+                (legs, 0, 13, 3, 16),
+                (legs, 13, 13, 16, 16),
+                (foot, 0, 0, 16, 16),
+            ];
+            for (part, (material, x, z, a, d)) in vertices.as_chunks::<12>().0.iter().zip(parts) {
+                assert_eq!(block_icon(&ctx, material).unwrap().texture, icon.texture);
+                let (_, local) = icon_address(icon_tile(material, 1));
+                let (u, v) = icon_texel(local, 0, 0);
+                let corners = [(x, z), (a - 1, z), (a - 1, d - 1), (x, d - 1)];
+                for (vertex, (dx, dz)) in part[8..].iter().zip(corners) {
+                    let actual = (
+                        (vertex.uv.x * width as f32) as u32,
+                        (vertex.uv.y * height as f32) as u32,
+                    );
+                    assert_eq!(actual, (u + dx, v + dz), "{material:?} {look:?} {meta}");
+                }
             }
         }
     }
 }
 
 #[test]
-fn straw_bed_shows_both_halves_and_the_bolster_in_both_looks() {
+fn straw_bed_shows_both_halves_and_the_bolster() {
     let square = Rect::from_min_size(egui::pos2(11., 4.), egui::Vec2::splat(36.));
     for look in crate::textures::Look::ALL {
         let ctx = egui::Context::default();
@@ -265,7 +362,7 @@ fn slots_show_the_width_and_thin_edge_of_unplaced_glass_panes() {
 }
 
 #[test]
-fn every_projected_stack_stays_inside_its_cell_in_both_looks() {
+fn every_projected_stack_stays_inside_its_cell() {
     for look in crate::textures::Look::ALL {
         let ctx = egui::Context::default();
         install(&ctx, &look.terrain());
@@ -387,27 +484,8 @@ fn expanding_the_block_palette_preserves_complete_power_of_two_tiles() {
 }
 
 #[test]
-fn icon_pages_never_split_a_block_or_reuse_an_address() {
-    // Maximum possible u16 registry, even if all new states use three unique tiles.
-    let tiles = 16 + 3 * (u16::MAX as usize + 1);
-    let mut seen = std::collections::HashSet::new();
-    for first in (16..tiles).step_by(3) {
-        let (page, start) = icon_address(first);
-        let [width, height] = page_size(tiles, page);
-        assert!(width <= 2048 && height <= 2048);
-        for face in 0..3 {
-            let address = icon_address(first + face);
-            assert_eq!(address, (page, start + face as u32));
-            let (x, y) = icon_texel(address.1, 15, 15);
-            assert!(x < width as u32 && y < height as u32);
-            assert!(seen.insert((page, x, y)));
-        }
-    }
-    assert_eq!(icon_address(16383), (0, 16383));
-    assert_eq!(icon_address(16384), (1, 0));
-    assert_eq!(icon_address(32766), (1, 16382));
-    assert_eq!(icon_address(32767), (2, 0));
-    for start in [16384, 32767] {
+fn full_and_partial_pages_stay_inside_the_device_limit() {
+    for start in [0, PAGE_TILES, 2 * PAGE_TILES, 12 * PAGE_TILES] {
         let (page, _) = icon_address(start);
         for (extra, size) in [
             (3, [256, 16]),
@@ -438,9 +516,11 @@ fn projected_faces_sample_the_compact_page_across_a_row_boundary() {
             }
         }
     }
-    let pages = upload_pages(&ctx, images);
+    PreparedIcons::from_pages(images, [true; STATES]).install(&ctx);
+    let icons = installed_icons(&ctx).unwrap();
+    let pages = &icons.pages;
     let output = ctx.run(Default::default(), |_| {});
-    let icon = BlockIcon::new(Block::Pumpkin, 16384 + 15, &pages);
+    let icon = BlockIcon::from_tiles(Block::Pumpkin, &[16399, 16400, 16401], pages);
     assert_ne!(icon.texture, pages[0].id());
     let (_, upload) = output
         .textures_delta
@@ -658,128 +738,7 @@ fn azaleas_share_their_wooden_stem_and_leaf_faces_across_slots_and_drops() {
 }
 
 #[test]
-fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
-    let mut seen = std::collections::BTreeMap::new();
-    let mut panel_aliases = 0;
-    let mut head_aliases = 0;
-    let mut pot_aliases = 0;
-    let pot_tiles = 3 + earthen::SHERDS.len();
-    let mut reserved = std::collections::BTreeSet::new();
-    for &b in Block::ALL {
-        if let Some(head) = b.head()
-            && b == head.base
-        {
-            // Keep subsequent materials at their original addresses. A
-            // carving uses five adjacent slots in its forty pose triplets.
-            let start = (FIRST_SIGN + SIGN_GROUPS + panel_slot(b as usize) - AFTER_SIGNS) * 3 + 16;
-            let faces = icon_tile(b, 0)..icon_tile(b, 0) + 5;
-            assert!(faces.start >= start && faces.end <= start + 40 * 3);
-            reserved.extend((start..start + 40 * 3).filter(|i| !faces.contains(i)));
-        }
-        if b == Block::DecoratedPot {
-            // Nine sherd masks share a page with the intact pot's three faces.
-            let start = (FIRST_SIGN + SIGN_GROUPS + panel_slot(b as usize) - AFTER_SIGNS) * 3 + 16;
-            let used = icon_tile(b, 0)..icon_tile(b, 0) + pot_tiles;
-            assert!(used.start >= start && used.end <= start + 8 * 3);
-            reserved.extend((start..start + 8 * 3).filter(|i| !used.contains(i)));
-            for mask in 3..pot_tiles {
-                let tile = icon_tile(b, mask);
-                assert_eq!(tile, used.start + mask);
-                assert_eq!(icon_address(tile).0, icon_address(used.start).0);
-                assert!(seen.insert(tile, (b, mask)).is_none());
-            }
-        }
-        for face in 0..if b.is_head() { 5 } else { 3 } {
-            let tile = icon_tile(b, face);
-            if (b as usize) < Block::IronChain as usize {
-                assert_eq!(tile, b as usize * 3 + face);
-            }
-            if let Some(previous) = seen.insert(tile, (b, face)) {
-                let (a, old_face) = previous;
-                assert_eq!(old_face, face);
-                if let (Some(mut first), Some(next)) = (a.copper_fixture(), b.copper_fixture()) {
-                    // Power and water may share a face, but no change of pose or finish may.
-                    assert_ne!(first, next, "{a:?} {b:?}");
-                    first.powered = next.powered;
-                    first.wet = next.wet;
-                    assert_eq!(first, next, "{a:?} {b:?}");
-                    assert_eq!(a.launch_id(), b.launch_id());
-                    assert!(flat_icon_face(a).is_none() && flat_icon_face(b).is_none());
-                    assert_eq!(
-                        crate::terrain::face_tile(a, face as u32),
-                        crate::terrain::face_tile(b, face as u32),
-                        "{a:?} {b:?} {face}"
-                    );
-                    panel_aliases += 1;
-                } else if let (Some(first), Some(next)) = (a.head(), b.head()) {
-                    assert_ne!(first, next);
-                    assert_eq!(first.base, next.base);
-                    assert_eq!(
-                        crate::terrain::face_tile(a, face as u32),
-                        crate::terrain::face_tile(b, face as u32),
-                        "{a:?} {b:?} {face}"
-                    );
-                    head_aliases += 1;
-                } else if a.launch_id() == 4328 || b.launch_id() == 4328 {
-                    assert_eq!((a.launch_id(), b.launch_id()), (4328, 4328));
-                    assert!(!a.pot_cracked() && !b.pot_cracked());
-                    assert_eq!(
-                        crate::terrain::face_tile(a, face as u32),
-                        crate::terrain::face_tile(b, face as u32),
-                        "{a:?} {b:?} {face}"
-                    );
-                    pot_aliases += 1;
-                } else {
-                    assert!(a.is_inscription_addition() && a.is_sign());
-                    assert!(b.is_inscription_addition() && b.is_sign());
-                    assert_eq!((a.launch_id(), a.variant()), (b.launch_id(), b.variant()));
-                }
-            }
-        }
-        if b.automation().is_some() || matches!(b.launch_id(), 4394..=4397) {
-            let fourth = icon_tile(b, 3);
-            assert_eq!(icon_address(fourth).0, icon_address(icon_tile(b, 0)).0);
-            if let Some((other, face)) = seen.insert(fourth, (b, 3)) {
-                assert_eq!((other.launch_id(), face), (b.launch_id(), 3));
-                assert_eq!(
-                    crate::terrain::face_tile(other, 3),
-                    crate::terrain::face_tile(b, 3)
-                );
-            }
-        }
-        if b.launch_id() == 235 {
-            let fourth = icon_tile(b, 3);
-            assert_eq!(fourth, GLAZE + usize::from(b.variant()));
-            seen.entry(fourth).or_insert((b, 3));
-        }
-        if matches!(b.launch_id(), 4291..=4293) {
-            let fourth = icon_tile(b, 3);
-            assert_eq!(fourth, CRAFT_EXTRAS + usize::from(b.launch_id() - 4291));
-            if let Some((previous, face)) = seen.insert(fourth, (b, 3)) {
-                // Only loom poses share the same underside.
-                assert!(b.loom_turn().is_some() && previous.loom_turn().is_some());
-                assert_eq!(face, 3);
-                assert_eq!(
-                    crate::terrain::face_tile(previous, 3),
-                    crate::terrain::face_tile(b, 3)
-                );
-            }
-        }
-        if b.timber_axis() == Some(2) {
-            assert_eq!(icon_tile(b, 3), b.attached([0, 1, 0]).unwrap() as usize * 3);
-        }
-    }
-    // Three faces per duplicate. Doors have two copies, hatches four.
-    assert_eq!(panel_aliases, 3 * (256 + 3 * 128));
-    assert_eq!(head_aliases, 7 * 39 * 5);
-    assert_eq!(pot_aliases, 7 * 3);
-    assert_eq!(reserved.len(), 7 * (40 * 3 - 5) + (8 * 3 - pot_tiles));
-    assert_eq!(seen.len() + reserved.len(), ICON_TILES);
-    assert!(
-        seen.keys()
-            .copied()
-            .eq((0..ICON_TILES).filter(|i| !reserved.contains(i)))
-    );
+fn boards_and_panels_match_the_expected_pixels_and_a_custom_pack() {
     let custom = image::RgbaImage::from_fn(256, 384, |x, y| {
         image::Rgba([
             (x % 16) as u8,
@@ -789,14 +748,21 @@ fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
         ])
     });
     use crate::textures::{Look, copper};
-    for source in [Look::Classic.terrain(), Look::Storybook.terrain(), custom] {
+    for source in [
+        Look::Classic.terrain(),
+        crate::textures::repainted(),
+        custom,
+    ] {
         let (sheet, visible) = icon_pixels(&source);
         assert!(
             sheet
                 .iter()
                 .all(|p| p.width() <= 2048 && p.height() <= 2048)
         );
-        for &board in &Block::ALL[FIRST_SIGN..AFTER_SIGNS] {
+        for &board in Block::ALL
+            .iter()
+            .filter(|b| b.is_inscription_addition() && b.is_sign())
+        {
             let plank = board.wood_kind().unwrap().planks;
             assert_eq!(visible[board as usize], visible[plank as usize]);
             for face in 0..3 {
@@ -812,7 +778,7 @@ fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
             }
         }
         let expected = copper::inventory_sheet(&source);
-        for &panel in &Block::ALL[DOORS..AFTER_PANELS] {
+        for &panel in Block::ALL.iter().filter(|b| b.copper_fixture().is_some()) {
             let mut pose = panel.copper_fixture().unwrap();
             pose.powered = false;
             pose.wet = false;
@@ -844,7 +810,7 @@ fn board_aliases_preserve_all_earlier_icons_and_share_only_equivalent_faces() {
 }
 
 #[test]
-fn piston_caps_are_distinct_and_visible_in_both_packs() {
+fn piston_caps_are_distinct_and_visible() {
     let slot = Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(48.));
     for look in crate::textures::Look::ALL {
         let ctx = egui::Context::default();
@@ -909,6 +875,24 @@ fn sherds_show_only_the_front_and_right_of_the_portable_pot() {
                         .all(|v| rect.contains(v.pos) && v.color == Color32::from_gray(shade))
                 );
             }
+        }
+    }
+}
+
+#[test]
+fn page_reuses_whole_pixel_allocations_and_matches_egui_at_every_opacity() {
+    for spare in [0, 1] {
+        let mut raw = Vec::with_capacity(16 * 16 * 4 + spare);
+        for a in 0..=255_u8 {
+            raw.extend([167, 255 - a, a.wrapping_mul(31), a]);
+        }
+        let original = raw.as_ptr();
+        let reference = egui::ColorImage::from_rgba_unmultiplied([16, 16], &raw);
+        let page = PreparedIcons::page(image::RgbaImage::from_raw(16, 16, raw).unwrap());
+        assert_eq!(page.size, reference.size);
+        assert_eq!(page.pixels, reference.pixels);
+        if spare == 0 {
+            assert_eq!(page.pixels.as_ptr().cast::<u8>(), original);
         }
     }
 }

@@ -2,7 +2,7 @@
 use super::*;
 use Creature::*;
 
-pub(super) fn draw(m: &mut Model<'_>, kind: Creature, ornate: bool, shorn: bool) {
+pub(super) fn draw(m: &mut Model<'_>, kind: Creature, shorn: bool) {
     let (skin, cloth, trim, eyes) = match kind {
         Frostbite => (0x87b7c8, 0x305976, 0xcfdde0, 0x95eafc),
         Drowned => (0x4e807c, 0x304b50, 0x83b7a4, 0x9feede),
@@ -29,10 +29,7 @@ pub(super) fn draw(m: &mut Model<'_>, kind: Creature, ornate: bool, shorn: bool)
                 skin
             },
         );
-        if ornate {
-            m.part([x, 3, -1], [width + 1, 5, width + 3], cloth);
-            m.part([x, 8 + side, 0], [width + 1, 2, width + 1], trim);
-        }
+
         m.joint(start, HIP + leg);
 
         if !husk {
@@ -42,9 +39,7 @@ pub(super) fn draw(m: &mut Model<'_>, kind: Creature, ornate: bool, shorn: bool)
         let start = m.mark();
         m.part([x, 26, 0], [width, 25, width], skin);
         m.part([x, 35, 0], [width + 1, 8, width + 1], cloth);
-        if ornate {
-            m.part([x, 23, 0], [width + 1, 4, width + 1], trim);
-        }
+
         m.joint(start, REACH + 1 - leg);
     }
     let torso = m.mark();
@@ -68,12 +63,6 @@ pub(super) fn draw(m: &mut Model<'_>, kind: Creature, ornate: bool, shorn: bool)
             for x in [-2, 2, 6] {
                 m.part([x, 32, -6], [2, 9 - x / 2, 1], 0xc1c49d);
             }
-        }
-        if ornate {
-            m.part([-3, 30, -5], [5, 10, 1], trim)
-                .art(Face::Front, Design::Binding);
-            m.part([3, 23, -5], [4, 4, 2], 0xd78737)
-                .art(Face::Front, Design::Buckle);
         }
     } else {
         m.part([0, 30, 0], [4, 20, 6], skin);
@@ -103,18 +92,12 @@ pub(super) fn draw(m: &mut Model<'_>, kind: Creature, ornate: bool, shorn: bool)
             for (x, len) in [(-7, 11), (-5, 7), (7, 15)] {
                 m.part([x, 55 - len / 2, -9], [2, len, 2], 0x688b52);
             }
-            if ornate {
-                m.part([-4, 56, 2], [8, 2, 5], 0x9ead70);
-            }
         }
         Frostbite => {
             m.part([0, 54, 0], [19, 6, 18], trim);
             for side in [-1, 1] {
                 m.part([side * 9, 49, 0], [3, 10, 13], cloth);
                 m.part([side * 8, 48, -7], [2, 10 - side * 3, 2], 0xd9eff2);
-            }
-            if ornate {
-                m.part([3, 55, -9], [5, 2, 1], eyes);
             }
         }
         Parched => {
@@ -123,18 +106,11 @@ pub(super) fn draw(m: &mut Model<'_>, kind: Creature, ornate: bool, shorn: bool)
             m.part([-6, 47, 8], [7, 19, 4], cloth);
             m.part([-7, 39, 8], [6, 3, 5], trim);
             m.part([0, 43, -8], [12, 3, 3], 0xa56039);
-            if ornate {
-                m.part([-6, 53, -9], [4, 5, 2], 0xd08641)
-                    .art(Face::Front, Design::Buckle);
-            }
         }
         WitherSkeleton => {
             m.part([0, 44, -8], [13, 5, 2], cloth);
             for x in [-4, 0, 4] {
                 m.part([x, 43, -9], [2, 4, 1], trim);
-            }
-            if ornate {
-                m.part([-5, 52, -8], [6, 1, 1], trim);
             }
         }
         Husk => {
@@ -157,9 +133,6 @@ pub(super) fn draw(m: &mut Model<'_>, kind: Creature, ornate: bool, shorn: bool)
             for (x, y, z, cap) in [(-4, 58, 2, 0xc64b32), (5, 57, -3, 0xe1964d)] {
                 m.part([x, 56, z], [2, 4, 2], 0xfce3af);
                 m.part([x, y, z], [7, 3, 7], cap);
-                if ornate {
-                    m.part([x + 1, y + 1, z - 1], [3, 1, 3], 0xffda9e);
-                }
             }
         }
         _ => unreachable!(),

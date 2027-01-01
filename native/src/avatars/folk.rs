@@ -1,6 +1,5 @@
 //! Two-legged characters and the snow porter. Draw at the origin,
-//! facing -Z, then anchor the feet. Storybook uses 32 units per block
-//! and Classic uses the same pixel grid as the player, except the watcher
+//! facing -Z, then anchor the feet. Classic uses the same pixel grid as the player, except the watcher
 //! and trial variants.
 mod archer;
 mod cargo;
@@ -9,18 +8,15 @@ mod combat;
 pub(super) use combat::{grip, guard, shell};
 mod equipment;
 pub(super) use equipment::equipment;
-mod foundry;
-mod lantern;
 mod patterns;
 mod trials;
 mod village;
 
 use super::{
-    Vertex, cuboid,
     paint::{self, Face},
+    rig::{Vertex, cuboid},
 };
 use glam::{EulerRot, Quat, Vec3};
-pub(super) use patterns::CLOTH;
 use patterns::Design;
 use rustcraft_survival::life::{Creature, Point};
 
@@ -31,20 +27,17 @@ type Grid = [i16; 3];
 // the shoulder pivot with a smaller arc so the hands stay in front.
 const HIP: u32 = 2;
 const HIGH_HIP: u32 = 4;
-const SHOULDER: u32 = 6;
 const HIGH_SHOULDER: u32 = 8;
 const REACH: u32 = 10;
 const SNOW_BODY: u32 = 175;
 const SNOW_HEAD: u32 = 176;
-const SNOW_EYES: u32 = 177;
 const SNOW_BRANCH: u32 = 178;
-const SNOW_MITTEN: u32 = 179;
 
 pub(super) fn draw(
     vertices: &mut Vec<Vertex>,
     at: Point,
     kind: Creature,
-    ornate: bool,
+
     appearance: u8,
     young: bool,
     helmeted: bool,
@@ -64,7 +57,6 @@ pub(super) fn draw(
     );
     let scale = if trial
         || infected
-        || ornate
         || matches!(
             kind,
             Creature::Enderman | Creature::Villager | Creature::Skeleton
@@ -74,20 +66,11 @@ pub(super) fn draw(
         1.8 / 32.
     };
     if trial {
-        trials::draw(&mut model, kind, ornate, appearance & 2 != 0);
+        trials::draw(&mut model, kind, appearance & 2 != 0);
     } else if kind == Creature::Villager || infected {
-        village::resident(&mut model, appearance, young, ornate, infected, helmeted);
-    } else if !ornate {
-        classic::draw(&mut model, kind, appearance);
+        village::resident(&mut model, appearance, young, infected, helmeted);
     } else {
-        match kind {
-            Creature::Zombie => foundry::miner(&mut model),
-            Creature::Pigman => foundry::boar(&mut model),
-            Creature::Skeleton => foundry::scout(&mut model),
-            Creature::Enderman => lantern::watcher(&mut model),
-            Creature::SnowGolem => lantern::porter(&mut model, appearance == 1),
-            _ => unreachable!("unexpected biped {kind:?}"),
-        }
+        classic::draw(&mut model, kind, appearance);
     }
     if matches!(
         kind,
@@ -101,14 +84,14 @@ pub(super) fn draw(
         // origin. The soles stay planted and the hips meet the pelvis.
         for v in &mut model.vertices[start..] {
             if matches!(v.tile & 255, HIP | 3) {
-                v.tile = (v.tile & !255) | (78 + (v.tile & 1));
+                v.tile = 78 + (v.tile & 1);
                 v.pos[1] *= 1.2;
             } else {
                 v.pos[1] += 4.;
             }
         }
         let bow = kind != Creature::WitherSkeleton && appearance & 1 == 0;
-        archer::equip(&mut model, kind, ornate, bow);
+        archer::equip(&mut model, kind, bow);
         if !bow {
             combat::swordsman(&mut model, start, kind == Creature::WitherSkeleton);
         }
@@ -137,27 +120,16 @@ pub(super) fn draw(
         }
     }
     if young && kind == Creature::Pigman && appearance & 4 != 0 {
-        combat::ingot(vertices, at, appearance & 8 != 0, ornate);
+        combat::ingot(vertices, at, appearance & 8 != 0);
     }
 }
 
 /// Robed casters use the same hand solver as bow-wielding skeletons.
 /// Keep the bow in the off hand during spells, including the mirror images.
-pub(super) fn sleeves(
-    vertices: &mut Vec<Vertex>,
-    at: Point,
-    kind: Creature,
-    ornate: bool,
-    armed: bool,
-) {
+pub(super) fn sleeves(vertices: &mut Vec<Vertex>, at: Point, kind: Creature, armed: bool) {
     let start = vertices.len();
     let mut model = Model { vertices, seam: 0. };
-    archer::equip(
-        &mut model,
-        kind,
-        ornate,
-        armed && kind == Creature::Illusioner,
-    );
+    archer::equip(&mut model, kind, armed && kind == Creature::Illusioner);
     for v in &mut vertices[start..] {
         v.pos = (Vec3::from(at) + Vec3::from(v.pos) / 32.).to_array();
     }
@@ -213,7 +185,7 @@ impl Model<'_> {
     }
 
     fn art(&mut self, face: Face, pattern: Design) -> &mut Self {
-        paint::cloth(self.vertices, face, pattern as usize);
+        paint::cloth(self.vertices, face, pattern as u8);
         self
     }
 
@@ -229,11 +201,7 @@ impl Model<'_> {
 
     fn joint(&mut self, start: usize, tag: u32) {
         for v in &mut self.vertices[start..] {
-            v.tile = if v.tile == u32::MAX {
-                tag
-            } else {
-                (v.tile & !255) | tag
-            };
+            v.tile = tag;
         }
     }
 
@@ -246,13 +214,4 @@ impl Model<'_> {
             v.pos = (p + q * (Vec3::from(v.pos) - p)).to_array();
         }
     }
-}
-
-fn boot(m: &mut Model<'_>, x: i16, leather: u32) {
-    use Face::*;
-    m.part([x, 2, -1], [7, 4, 10], leather)
-        .art(Front, Design::Boot);
-    m.part([x, 1, -1], [8, 2, 11], 0x352933);
-    m.part([x, 5, 0], [7, 4, 8], leather)
-        .art(Front, Design::Laces);
 }

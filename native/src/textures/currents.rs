@@ -1,6 +1,8 @@
 //! Flow and portal tiles. The material shader scrolls in whole texels, so
 //! streaks need to break up along both axes instead of forming long stripes.
-use super::{Look, Rgba, RgbaImage, Tile, builtin, grain};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, Tile, grain, is_original_face};
 type Rgb = [u8; 3];
 
 pub(super) fn water(x: u32, y: u32) -> Rgb {
@@ -123,101 +125,53 @@ pub(crate) fn pigment(id: u16) -> Rgb {
 
 // Scalloped ridges in compact soil. Each trough tapers before the next
 // one starts. Leave the paired pits to the loose sand.
-const LOAM: [Tile; 2] = [
-    Tile {
-        rows: &[
-            b"3455543233321122",
-            b"2334432101233343",
-            b"1122322212345553",
-            b"4333211234555433",
-            b"5543210144433224",
-            b"3432221233321234",
-            b"2322334443210123",
-            b"3234543332101222",
-            b"3454432112333343",
-            b"3433321123455544",
-            b"2322223344433223",
-            b"1123455433221111",
-            b"2334554322233322",
-            b"3234433223454333",
-            b"3443321123455432",
-            b"4332333212344323",
-        ],
-        colors: &[0x2e2122, 0x392925, 0x43312c, 0x4c3831, 0x594337, 0x684f40],
-    },
-    Tile {
-        rows: &[
-            b"3555543233221122",
-            b"2334432100123443",
-            b"1122322212345553",
-            b"3333211235554433",
-            b"5543210044432224",
-            b"4532221233321234",
-            b"3322345443210123",
-            b"3234543332101222",
-            b"3454432102333343",
-            b"3433321123455544",
-            b"2322223344433223",
-            b"1123555433221011",
-            b"2334543322233322",
-            b"3234433223555333",
-            b"3443321123455432",
-            b"4432333212344323",
-        ],
-        colors: &[0x30212d, 0x3e2b31, 0x483238, 0x50383a, 0x62473d, 0x795847],
-    },
-];
+const LOAM: Tile = Tile {
+    rows: &[
+        b"3455543233321122",
+        b"2334432101233343",
+        b"1122322212345553",
+        b"4333211234555433",
+        b"5543210144433224",
+        b"3432221233321234",
+        b"2322334443210123",
+        b"3234543332101222",
+        b"3454432112333343",
+        b"3433321123455544",
+        b"2322223344433223",
+        b"1123455433221111",
+        b"2334554322233322",
+        b"3234433223454333",
+        b"3443321123455432",
+        b"4332333212344323",
+    ],
+    colors: &[0x2e2122, 0x392925, 0x43312c, 0x4c3831, 0x594337, 0x684f40],
+};
 
 // Wide dark wells with a broken crescent of reflected light just
 // inside the lower lip. Several holes straddle the tile edges.
-const SPONGE: [Tile; 2] = [
-    Tile {
-        rows: &[
-            b"4433455433345523",
-            b"3211234310144344",
-            b"3100135425343323",
-            b"4266244533421103",
-            b"5443441123442644",
-            b"4332540013554345",
-            b"1233425634324431",
-            b"6544334442101332",
-            b"3341102343062344",
-            b"4532653554423433",
-            b"3434344323433211",
-            b"5101343102444300",
-            b"4265443263444426",
-            b"4443324433113434",
-            b"3320143554254433",
-            b"5436444323433214",
-        ],
-        colors: &[
-            0x5a501e, 0x767027, 0x8b8734, 0x9c9a3d, 0xafad46, 0xc2c255, 0xe2df7b,
-        ],
-    },
-    Tile {
-        rows: &[
-            b"4333455433345523",
-            b"3200134310144344",
-            b"3100035426543323",
-            b"4266644533421103",
-            b"5443441123442604",
-            b"4332540013554645",
-            b"0233426634324431",
-            b"6544334442100332",
-            b"3341102343066344",
-            b"4532663554423433",
-            b"3434344323433211",
-            b"5001343100444300",
-            b"4266443266444426",
-            b"4443324433113434",
-            b"3320143554254433",
-            b"5436644323433214",
-        ],
-        colors: &[
-            0x554921, 0x69612f, 0x87803a, 0xa29842, 0xb1b146, 0xd1cd56, 0xedf197,
-        ],
-    },
-];
+const SPONGE: Tile = Tile {
+    rows: &[
+        b"4433455433345523",
+        b"3211234310144344",
+        b"3100135425343323",
+        b"4266244533421103",
+        b"5443441123442644",
+        b"4332540013554345",
+        b"1233425634324431",
+        b"6544334442101332",
+        b"3341102343062344",
+        b"4532653554423433",
+        b"3434344323433211",
+        b"5101343102444300",
+        b"4265443263444426",
+        b"4443324433113434",
+        b"3320143554254433",
+        b"5436444323433214",
+    ],
+    colors: &[
+        0x5a501e, 0x767027, 0x8b8734, 0x9c9a3d, 0xafad46, 0xc2c255, 0xe2df7b,
+    ],
+};
 
 // A continuous network of fissures around stationary plates. A wrinkled
 // cooling rim (3) separates the black crust from molten rock (+ and *).
@@ -245,24 +199,16 @@ fn color(hex: u32) -> Rgb {
     [r, g, b]
 }
 
-fn magma(x: u32, y: u32, frame: u32, story: bool) -> Rgb {
-    let ramp = if story {
-        [
-            0x231426, 0x36192f, 0x532134, 0x8b3035, 0xd74423, 0xf66719, 0xff9125, 0xffc347,
-            0xffe285,
-        ]
-    } else {
-        [
-            0x251519, 0x391c20, 0x512326, 0x7c2c22, 0xc23b13, 0xe74f12, 0xff771a, 0xff9d22,
-            0xffc647,
-        ]
-    };
+fn magma(x: u32, y: u32, frame: u32) -> Rgb {
+    let ramp = [
+        0x251519, 0x391c20, 0x512326, 0x7c2c22, 0xc23b13, 0xe74f12, 0xff771a, 0xff9d22, 0xffc647,
+    ];
     let mark = CRUST[y as usize][x as usize];
     let level = match mark {
         b'+' | b'*' => {
             // The wave returns at both tile boundaries and after two seconds.
             const HEAT: [usize; 16] = [0, 0, 1, 1, 2, 2, 2, 3, 3, 2, 2, 1, 1, 1, 0, 0];
-            let phase = (frame + if story { 2 * x + y } else { x + 2 * y }) % 16;
+            let phase = (frame + (x + 2 * y)) % 16;
             4 + HEAT[phase as usize] + usize::from(mark == b'*')
         }
         _ => usize::from(mark - b'0'),
@@ -272,7 +218,7 @@ fn magma(x: u32, y: u32, frame: u32, story: bool) -> Rgb {
 
 // Tips rise and fall out of phase. Crests move up the twisting spine of
 // each flame. Measure across the horizontal seam like a continuous fire.
-fn flame(x: u32, y: u32, frame: u32, story: bool) -> Option<Rgb> {
+fn flame(x: u32, y: u32, frame: u32) -> Option<Rgb> {
     const SWAY: [i32; 12] = [0, 1, 1, 2, 1, 1, 0, -1, -1, -2, -1, 0];
     let wave = |t: u32| SWAY[(t % 12) as usize];
     let mut heat = -1;
@@ -282,7 +228,7 @@ fn flame(x: u32, y: u32, frame: u32, story: bool) -> Option<Rgb> {
         if depth < 0 {
             continue;
         }
-        let bend = wave(frame + y / 2 + delay / 3 + u32::from(story));
+        let bend = wave(frame + y / 2 + delay / 3);
         let center = root + if y < 8 { bend } else { bend / 2 };
         let dx = center.abs_diff(x as i32) as i32;
         let edge = dx.min(16 - dx);
@@ -296,17 +242,9 @@ fn flame(x: u32, y: u32, frame: u32, story: bool) -> Option<Rgb> {
     if base >= 0 {
         heat = heat.max((base + 1).min(7));
     }
-    let ramp = if story {
-        [
-            0x224581, 0x1065a6, 0x0086be, 0x00b6db, 0x28dada, 0x60f8d9, 0xa7ffed, 0xdffff1,
-            0xffffee,
-        ]
-    } else {
-        [
-            0x095c72, 0x007d8c, 0x009ca5, 0x00bac2, 0x1ad6d9, 0x3ee9ee, 0x75f7ff, 0xb1fdff,
-            0xe7ffff,
-        ]
-    };
+    let ramp = [
+        0x095c72, 0x007d8c, 0x009ca5, 0x00bac2, 0x1ad6d9, 0x3ee9ee, 0x75f7ff, 0xb1fdff, 0xe7ffff,
+    ];
     (heat >= 0).then(|| color(ramp[heat.min(8) as usize]))
 }
 
@@ -315,8 +253,8 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     for (i, id) in PARENTS.into_iter().enumerate() {
         let range = START[i]..START.get(i + 1).copied().unwrap_or(COUNT);
         let parent = id * 3;
-        let look = builtin(pack, id, 0);
-        let story = look == Some(Look::Storybook);
+        let look = is_original_face(pack, id, 0);
+
         for y in 0..16 {
             for x in 0..16 {
                 let pixel = pack[(parent % 16 * 16 + x, parent / 16 * 16 + y)];
@@ -326,7 +264,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                     continue;
                 }
                 let mut wash = [0; 3];
-                if look.is_none() {
+                if !look {
                     let base = super::pixel(id, 0, x, y);
                     for c in 0..3 {
                         wash[c] = (i32::from(pixel[c]) - i32::from(base[c])) * i32::from(pixel[3])
@@ -335,15 +273,15 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                 }
                 for slot in range.clone() {
                     let mut rgb = match slot {
-                        SOIL => LOAM[story as usize].solid(x, y),
-                        WET => SPONGE[story as usize].solid(x, y),
+                        SOIL => LOAM.solid(x, y),
+                        WET => SPONGE.solid(x, y),
                         FIRE.. => {
-                            let Some(rgb) = flame(x, y, slot - FIRE, story) else {
+                            let Some(rgb) = flame(x, y, slot - FIRE) else {
                                 continue;
                             };
                             rgb
                         }
-                        _ => magma(x, y, slot - MAGMA, story),
+                        _ => magma(x, y, slot - MAGMA),
                     };
                     for c in 0..3 {
                         rgb[c] = (i32::from(rgb[c]) + wash[c]).clamp(0, 255) as u8;
@@ -410,7 +348,7 @@ mod tests {
                         let [r, g, b, alpha] = pixel.0;
                         assert_eq!(
                             (alpha != 0).then_some([r, g, b]),
-                            flame(x, y, slot - FIRE + 12, look == Look::Storybook)
+                            flame(x, y, slot - FIRE + 12)
                         );
                         if y == 15 {
                             assert_eq!(pixel[3], 255);
@@ -419,7 +357,7 @@ mod tests {
                 }
                 if (MAGMA..SOIL).contains(&slot) {
                     for (x, y, pixel) in face.enumerate_pixels() {
-                        let expected = magma(x, y, slot - MAGMA + 16, look == Look::Storybook);
+                        let expected = magma(x, y, slot - MAGMA + 16);
                         assert_eq!(pixel.0[..3], expected);
                         let mark = CRUST[y as usize][x as usize];
                         if !matches!(mark, b'+' | b'*') {

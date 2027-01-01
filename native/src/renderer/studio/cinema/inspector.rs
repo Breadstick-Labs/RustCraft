@@ -98,10 +98,11 @@ impl Catalog {
         }
         if let Some(e) = entry {
             let stack = e.stack;
-            let def = rustcraft_survival::item(stack.id).context("Unknown stack")?;
+            let data = e.stack_data();
             result["item"] = json!({
                 "name":e.name, "key":e.key, "creative":e.creative, "armor":e.has_set(),
-                "limit":def.limit, "durability":def.wear, "fuel":def.fuel,
+                "limit":data.limit, "durability":stack.durability().map_or(0, |d| d.total),
+                "fuel":data.fuel, "effectTicks":data.effect_ticks,
                 "meal":consumable_stack(stack).then(|| meal_ticks(stack.id)),
                 "pose": match stack.id { 261 => Some("Draw"), 267|268|272|276|283 => Some("Guard"), _=>None },
             });
@@ -138,7 +139,6 @@ impl Catalog {
 #[derive(serde::Deserialize, Default)]
 #[serde(default)]
 pub(super) struct Options {
-    pub(super) look: Look,
     night: bool,
     yaw: f32,
     pitch: f32,
@@ -166,36 +166,48 @@ pub(super) struct Options {
 }
 
 pub(super) struct Bench {
-    look: Look,
     stage: Stage,
     size: [u32; 2],
     surface: Readback,
-    ctx: egui::Context,
+    icons: Option<egui::Context>,
     site: Option<structures::Site>,
 }
 
+impl Drop for Bench {
+    fn drop(&mut self) {
+        self.release_icons();
+    }
+}
+
 impl Bench {
-    pub fn prepare(slot: &mut Option<Self>, state: RenderState, look: Look) -> &mut Self {
-        if slot.as_ref().is_none_or(|b| b.look != look) {
-            *slot = None;
-            let ctx = egui::Context::default();
-            let stage = Stage::new(&ctx, state, &Art::builtin(look));
+    pub fn prepare(slot: &mut Option<Self>, state: RenderState) -> &mut Self {
+        slot.get_or_insert_with(|| {
+            let stage = Stage::scene(state, &Art::default());
             let size = [640, 480];
             let surface = Readback::new(&stage.state, size);
-            *slot = Some(Self {
-                look,
+            Self {
                 stage,
                 size,
                 surface,
-                ctx,
+                icons: None,
                 site: None,
-            });
+            }
+        })
+    }
+
+    fn release_icons(&mut self) {
+        // The module worker owns one inspector context. Its shared renderer
+        // outlives the inspector when playback resumes, so free the pages too.
+        if let Some(ctx) = self.icons.take() {
+            let mut renderer = self.stage.state.renderer.write();
+            for (id, _) in ctx.tex_manager().read().allocated() {
+                renderer.free_texture(id);
+            }
         }
-        slot.as_mut().unwrap()
     }
 
     pub async fn icons(
-        &self,
+        &mut self,
         catalog: &Catalog,
         states: bool,
         indices: Vec<u32>,
@@ -209,10 +221,15 @@ impl Bench {
                     .map(|(e, _)| e.map(|e| e.stack))
             })
             .collect::<Result<_>>()?;
+        let ctx = self.icons.get_or_insert_with(|| {
+            let ctx = egui::Context::default();
+            item_art::install(&ctx, &crate::textures::original());
+            ctx
+        });
         let state = &self.stage.state;
         let output = Readback::new(state, [32, 32 * indices.len() as u32]);
         let image = output
-            .paint_async(&self.ctx, state, |ctx| {
+            .paint_async(ctx, state, |ctx| {
                 let painter = ctx.layer_painter(egui::LayerId::background());
                 for (i, stack) in stacks.iter().enumerate() {
                     let rect = egui::Rect::from_min_size(
@@ -245,6 +262,9 @@ impl Bench {
         } else {
             [640, 480]
         };
+        if o.actor.is_some() || o.structure.is_some() {
+            self.release_icons();
+        }
         let stage = &mut self.stage;
         if self.size != size {
             self.surface = Readback::new(&stage.state, size);

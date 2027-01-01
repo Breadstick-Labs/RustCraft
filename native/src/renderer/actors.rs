@@ -19,6 +19,8 @@ mod rides;
 mod shelves;
 mod signals;
 mod spawners;
+#[cfg(all(feature = "item-studio", any(test, not(target_arch = "wasm32"))))]
+pub(super) use spawners::preview_model;
 mod spider;
 mod strider;
 use web_time::Instant;
@@ -474,21 +476,77 @@ impl Gait {
     }
 }
 
+#[derive(Clone, Copy)]
+struct CreaturePose {
+    motion: Motion,
+    instance: Instance,
+    key: CreatureModel,
+    tack: Option<Creature>,
+    contact: Option<f32>,
+}
+
 struct Herd {
     model: wgpu::Buffer,
     fit: spawners::Fit,
     count: u32,
+    indexed: bool,
+    attachment: Option<u8>,
     instances: Vec<Instance>,
     range: Range<u32>,
 }
 
 impl Herd {
-    fn new(device: &wgpu::Device, key: CreatureModel, ornate: bool) -> Self {
-        let mut mesh = Vec::new();
-        key.append_with_style(&mut mesh, [0.; 3], ornate);
+    // Sword grips can share a depth sample with fingers, just as a
+    // bridle can share one with a coat. Resolve ties in wearing order
+    // in every process. Visit only occupied layers, without sorting or
+    // allocating a command list for bare herds.
+    fn draw_layers<'a>(
+        pass: &mut wgpu::RenderPass<'_>,
+        herds: impl Iterator<Item = &'a Self> + Clone,
+    ) {
+        let active = herds.filter(|herd| !herd.range.is_empty());
+        let mut pending = 0u8;
+        for herd in active.clone() {
+            if let Some(layer) = herd.attachment {
+                pending |= 1 << layer;
+            } else {
+                herd.draw(pass, herd.range.clone());
+            }
+        }
+        while pending != 0 {
+            let layer = pending.trailing_zeros() as u8;
+            pending &= pending - 1;
+            for herd in active.clone().filter(|h| h.attachment == Some(layer)) {
+                herd.draw(pass, herd.range.clone());
+            }
+        }
+    }
+
+    fn draw(&self, pass: &mut wgpu::RenderPass<'_>, instances: Range<u32>) {
+        pass.set_vertex_buffer(0, self.model.slice(..));
+        if self.indexed {
+            pass.draw_indexed(0..self.count, 0, instances);
+        } else {
+            pass.draw(0..self.count, instances);
+        }
+    }
+
+    fn bytes(&self) -> u64 {
+        let mesh = self.model.size();
+        mesh + (self.instances.capacity() * std::mem::size_of::<Instance>()) as u64
+    }
+
+    fn new(device: &wgpu::Device, key: CreatureModel) -> Self {
+        let mut points = Vec::new();
+        key.build(&mut points, [0.; 3]);
+        let mut mesh = avatars::rig::bake(key, &points);
+        let count = mesh.len() as u32;
+        let indexed = avatars::rig::compact(&mut mesh);
         Self {
-            count: mesh.len() as u32,
-            fit: spawners::Fit::new(&mesh),
+            count,
+            indexed,
+            attachment: key.attachment_layer(),
+            fit: spawners::Fit::new(mesh.iter().map(|v| v.pos)),
             model: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("Creature model"),
                 contents: bytemuck::cast_slice(&mesh),
@@ -503,7 +561,7 @@ impl Herd {
 pub(super) struct Actors {
     pub contacts: Contacts,
     contours: contours::Contours,
-    pub(super) ornate: bool,
+
     pub(super) gateway_beams: crate::ending::GatewayBeams,
     pub(super) vehicle_lids: Vec<(u64, f32)>,
     cart_smoke: cart_smoke::Smoke,
@@ -530,6 +588,7 @@ pub(super) struct Actors {
     arrows: Arrows,
     offsets: Vec<[f32; 4]>,
 
+    face_indices: wgpu::Buffer,
     instance_buffer: wgpu::Buffer,
     staging: Vec<Instance>,
     creature_models: HashMap<CreatureModel, Herd>,
@@ -608,14 +667,14 @@ impl Actors {
         (offset, blend)
     }
 
-    pub fn new(device: &wgpu::Device, contacts: Contacts, ornate: bool) -> Self {
+    pub fn new(device: &wgpu::Device, contacts: Contacts) -> Self {
         Self {
             contacts,
             gateway_beams: [None; 2],
             vehicle_lids: Vec::new(),
             cart_smoke: Default::default(),
             contours: Default::default(),
-            ornate,
+
             bursts: VecDeque::new(),
             pulls: Default::default(),
             fireflies: Default::default(),
@@ -637,6 +696,11 @@ impl Actors {
             arrows: Arrows::default(),
             offsets: Vec::new(),
             staging: Vec::with_capacity(INSTANCE_LIMIT),
+            face_indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("Shared creature face indices"),
+                contents: bytemuck::cast_slice(&avatars::rig::face_indices()),
+                usage: wgpu::BufferUsages::INDEX,
+            }),
             instance_buffer: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("Creature transforms"),
                 size: (INSTANCE_LIMIT * std::mem::size_of::<Instance>()) as u64,
@@ -747,7 +811,7 @@ impl Actors {
             columns.illuminate_at(&mut vertices[start..], center);
         }
         self.fireflies.update(&frame, columns);
-        spawners::relics(&mut vertices, &frame, self.ornate);
+        spawners::relics(&mut vertices, &frame);
         self.channels(&mut vertices, &frame, device, queue);
         motes::append(&mut vertices, &frame, &self.fireflies);
         for (center, kind) in spawners::nearby(&frame).take(spawners::LIMIT) {
@@ -776,12 +840,7 @@ impl Actors {
         self.upload_chips(device, queue, frame.tick);
         self.contacts.upload(device, queue);
         crate::ending::gateway_beams(&mut vertices, self.gateway_beams);
-        crate::ending::mesh_with_style(
-            &mut vertices,
-            frame.encounter,
-            frame.world.seed(),
-            self.ornate,
-        );
+        crate::ending::mesh(&mut vertices, frame.encounter, frame.world.seed());
         if self.boards.retain(
             vertices.len(),
             frame.furnishings,
@@ -902,7 +961,6 @@ impl Actors {
                     peer,
                     layer,
                     (view, self.motion.get(&view.id).and_then(Motion::mount_kind)),
-                    self.ornate,
                     moving,
                     frame.tick,
                 );
@@ -1146,7 +1204,7 @@ impl Actors {
                     hand = Some((offset, vertices.len()));
                 }
                 reaction_details(vertices, entity);
-                avatars::projectiles::casting(vertices, entity, frame.tick, self.ornate);
+                avatars::projectiles::casting(vertices, entity, frame.tick);
                 if vertices.len() > start {
                     columns.illuminate(&mut vertices[start..], entity.at);
                 }
@@ -1189,13 +1247,7 @@ impl Actors {
                 Motion::pickup(self.previous_motion.get(&entity.id).copied(), entity.at);
             self.motion.insert(entity.id, motion);
             avatars::projectiles::guided(
-                vertices,
-                entity.at,
-                velocity,
-                self.ornate,
-                frame.tick,
-                entity.id,
-                prior,
+                vertices, entity.at, velocity, frame.tick, entity.id, prior,
             );
             if blend {
                 interpolate(
@@ -1251,7 +1303,6 @@ impl Actors {
                     yaw,
                     kind,
                     angle,
-                    self.ornate,
                     ride.filter(|r| r.occupied).map(|r| r.stroke.angles()),
                 );
                 self.cart_smoke.emit(entity, frame.tick);
@@ -1282,11 +1333,9 @@ impl Actors {
             } else if !frame
                 .elixirs
                 .and_then(|view| view.projectile(entity.id))
-                .is_some_and(|stack| {
-                    avatars::projectiles::payload(vertices, entity, stack, self.ornate)
-                })
+                .is_some_and(|stack| avatars::projectiles::payload(vertices, entity, stack))
             {
-                avatars::append_entity(vertices, entity, self.ornate);
+                avatars::append_entity(vertices, entity);
             }
             if let Some((velocity, age)) = entity.projectile_sample() {
                 // Sample the exposed shaft, outside the supporting block.
@@ -1333,23 +1382,19 @@ impl Actors {
         }
         self.creature_models
             .entry(key)
-            .or_insert_with(|| Herd::new(device, key, self.ornate))
+            .or_insert_with(|| Herd::new(device, key))
     }
 
-    fn instance_creature(
-        &mut self,
-        vertices: Option<&mut Vec<Vertex>>,
-        device: &wgpu::Device,
+    // Pose evaluation has no dependency on art. Both sides of a
+    // Studio wipe, the body and all attachments consume this one result.
+    fn sample_creature(
+        &self,
         columns: &Columns,
         frame: &ActorFrame<'_>,
         entity: &ActorView,
         mut key: CreatureModel,
-    ) -> [f32; 3] {
+    ) -> CreaturePose {
         let light = columns.light_at(entity.at).map_or(511, u32::from);
-        let status = frame
-            .elixirs
-            .map(|e| e.creature(entity.id))
-            .unwrap_or_default();
         let (mut motion, mut instance) = Motion::sample(
             self.previous_motion.get(&entity.id).copied(),
             entity.at,
@@ -1465,6 +1510,7 @@ impl Actors {
             key = CreatureModel::RIDDEN_SPIDER;
         }
         let mount = jockey_mount(entity, frame.horses, frame.entities);
+        let mut tack = None;
         let chilled = strider::chill(&mut key, frame.world, entity, mount);
         // Full horse gait and the other equines' hinged joints share only
         // the rider anchor. Neither may overwrite the death pose.
@@ -1512,19 +1558,7 @@ impl Actors {
                     *code |= 16;
                 }
             }
-            if let Some(appearance) = look {
-                for gear in CreatureModel::tack(kind, appearance) {
-                    self.herd(device, gear).instances.push(instance);
-                }
-            }
-        }
-        if matches!(entity.body, Body::Creature(Creature::Wolf))
-            && entity.health > 0
-            && let Some(piece) = frame.village.and_then(|v| v.wolf_armor(entity.id))
-        {
-            self.herd(device, CreatureModel::wolf_armor(piece, entity.seated()))
-                .instances
-                .push(instance);
+            tack = look.map(|_| kind);
         }
         if let Some(fish) = frame.fish.and_then(|view| view.animal(entity)) {
             key = CreatureModel::Fish(fish);
@@ -1591,6 +1625,7 @@ impl Actors {
             CreatureModel::Adult(Creature::Chicken, _) => 0.31,
             _ => 0.48,
         };
+        let mut contact = None;
         let seat = self.rides.seat(entity.at);
         #[cfg(feature = "item-studio")]
         let seat = match frame.shot_seats {
@@ -1616,12 +1651,82 @@ impl Actors {
                 entity,
             );
         } else if !instance.rest_on_bed(entity, frame.world)
-            && !status.invisible
             && entity.parrot_shoulder().is_none()
             && !matches!(key, CreatureModel::Adult(Creature::Shulker, _))
         {
+            contact = Some(radius);
+        }
+        CreaturePose {
+            motion,
+            instance,
+            key,
+            tack,
+            contact,
+        }
+    }
+
+    fn instance_creature(
+        &mut self,
+        vertices: Option<&mut Vec<Vertex>>,
+        device: &wgpu::Device,
+        columns: &Columns,
+        frame: &ActorFrame<'_>,
+        entity: &ActorView,
+        key: CreatureModel,
+    ) -> [f32; 3] {
+        let status = frame
+            .elixirs
+            .map(|e| e.creature(entity.id))
+            .unwrap_or_default();
+        #[cfg(feature = "item-studio")]
+        let captured = self.capture_order.is_some() && vertices.is_some();
+        #[cfg(feature = "item-studio")]
+        let cached = if captured {
+            self.capture.motion.get(&entity.id).copied()
+        } else {
+            None
+        };
+        #[cfg(not(feature = "item-studio"))]
+        let pose = self.sample_creature(columns, frame, entity, key);
+        #[cfg(feature = "item-studio")]
+        let pose = cached.unwrap_or_else(|| self.sample_creature(columns, frame, entity, key));
+        #[cfg(feature = "item-studio")]
+        if captured && cached.is_none() {
+            self.capture.motion.insert(entity.id, pose);
+        }
+        let CreaturePose {
+            motion,
+            mut instance,
+            mut key,
+            tack,
+            contact,
+        } = pose;
+        if let Some(radius) = contact
+            && !status.invisible
+        {
             self.contacts
                 .add(frame.world, entity.at, instance.previous, radius);
+        }
+        // A mount in a vehicle and a seated pet share the finished
+        // transform with each attached piece. Sample motion only once.
+        if let Some(kind) = tack
+            && let Some(appearance) = frame.horses.and_then(|h| h.animal(entity.id))
+        {
+            for gear in CreatureModel::tack(kind, appearance) {
+                let (model, tint) = gear.batch();
+                let mut piece = instance;
+                piece.tint = tint;
+                self.herd(device, model).instances.push(piece);
+            }
+        }
+        if matches!(entity.body, Body::Creature(Creature::Wolf))
+            && entity.health > 0
+            && let Some(stack) = frame.village.and_then(|v| v.wolf_armor(entity.id))
+        {
+            let (model, tint) = CreatureModel::wolf_armor(stack, entity.seated()).batch();
+            let mut piece = instance;
+            piece.tint = tint;
+            self.herd(device, model).instances.push(piece);
         }
         self.motion.insert(entity.id, motion);
         let mut legacy = [0; 5];
@@ -1669,7 +1774,7 @@ impl Actors {
                 for copy in copies {
                     mirror.at = copy.position();
                     let start = vertices.len();
-                    avatars::projectiles::casting(vertices, &mirror, frame.tick, self.ornate);
+                    avatars::projectiles::casting(vertices, &mirror, frame.tick);
                     columns.illuminate(&mut vertices[start..], mirror.at);
                 }
             }
@@ -1699,6 +1804,7 @@ impl Actors {
         if embedded {
             instance = instance.enchanted(true, frame.tick);
         }
+        (key, instance.tint) = key.batch();
         if status.glowing {
             self.contours.creature(key, instance);
         }
@@ -1711,16 +1817,44 @@ impl Actors {
         instance.previous
     }
 
+    pub(in crate::renderer) fn idle_mesh_bytes(&self) -> u64 {
+        self.creature_models
+            .values()
+            .filter(|h| h.instances.is_empty())
+            .map(Herd::bytes)
+            .sum()
+    }
+
     fn retain_models(&mut self) {
-        // Retain custom colors and tropical patterns only while visible.
-        // Loading another reef must not keep the last school on the GPU.
-        self.creature_models.retain(|key, herd| {
-            !key.custom_dye() || !herd.instances.is_empty() || self.contours.needs(key)
-        });
+        // A wardrobe can cycle through thousands of valid trims. Cap
+        // idle meshes, including spare capacities and both sides of a
+        // wipe. Sweeping the idle set together preserves draw order
+        // independently of the randomized hash iteration order.
+        const IDLE_BYTES: u64 = 16 << 20;
+        self.trim_idle_models(IDLE_BYTES);
+    }
+
+    pub(in crate::renderer) fn trim_idle_models(&mut self, budget: u64) {
+        // Dye and reef colors live on instances. Keep their canonical
+        // shape warm when Studio scrubs across a cut or a herd returns.
+        if self.idle_mesh_bytes() <= budget {
+            return;
+        }
+        self.creature_models
+            .retain(|key, herd| !herd.instances.is_empty() || self.contours.needs(key));
         #[cfg(feature = "item-studio")]
         if let Some(order) = &mut self.capture_order {
             order.retain(|key| self.creature_models.contains_key(key));
         }
+    }
+
+    #[cfg(all(test, feature = "item-studio", not(target_arch = "wasm32")))]
+    pub(in crate::renderer) fn active_meshes(&self) -> Vec<wgpu::Buffer> {
+        self.creature_models
+            .values()
+            .filter(|herd| !herd.range.is_empty())
+            .map(|herd| herd.model.clone())
+            .collect()
     }
 
     fn upload_instances(&mut self, queue: &wgpu::Queue) {
@@ -1741,7 +1875,7 @@ impl Actors {
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &Pipelines) -> usize {
-        pass.set_pipeline(&pipelines.creatures);
+        pass.set_pipeline(pipelines.creatures());
         pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
         self.draw_herds(pass);
         #[cfg(feature = "item-studio")]
@@ -1766,64 +1900,17 @@ impl Actors {
     }
 
     pub fn draw_contours(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &Pipelines) {
+        pass.set_index_buffer(self.face_indices.slice(..), wgpu::IndexFormat::Uint16);
         self.contours.draw(&self.creature_models, pass, pipelines);
     }
 
     fn draw_herds(&self, pass: &mut wgpu::RenderPass<'_>) {
-        let mut draw = |herd: &Herd| {
-            if !herd.range.is_empty() {
-                pass.set_vertex_buffer(0, herd.model.slice(..));
-                pass.draw(0..herd.count, herd.range.clone());
-            }
-        };
-        // A bridle and a knee guard can share a depth sample with the
-        // underlying coat. Submit clothing in wearing order on every
-        // process, even if cache entries were created in a different order.
-        let mut layered = false;
-        let mut body = |key: &CreatureModel, herd: &Herd| {
-            if key.tack_layer().is_some() {
-                layered |= !herd.range.is_empty();
-            } else {
-                draw(herd);
-            }
-        };
+        pass.set_index_buffer(self.face_indices.slice(..), wgpu::IndexFormat::Uint16);
         #[cfg(feature = "item-studio")]
-        let order = self.capture_order.as_deref();
-        #[cfg(not(feature = "item-studio"))]
-        let order: Option<&[CreatureModel]> = None;
-        if let Some(keys) = order {
-            for key in keys {
-                body(key, &self.creature_models[key]);
-            }
-        } else {
-            for (key, herd) in &self.creature_models {
-                body(key, herd);
-            }
+        if let Some(keys) = &self.capture_order {
+            return Herd::draw_layers(pass, keys.iter().map(|key| &self.creature_models[key]));
         }
-        if layered {
-            for pass in 0..=2 {
-                for (key, herd) in &self.creature_models {
-                    if key.tack_layer() == Some(pass) {
-                        draw(herd);
-                    }
-                }
-            }
-        }
-    }
-
-    // The cache contains one cast at a time. Keep movement history and
-    // in-flight block particles when the player changes the local artwork.
-    pub(super) fn set_look(&mut self, ornate: bool) {
-        if self.ornate != ornate {
-            self.ornate = ornate;
-            self.boards.invalidate();
-            self.contours = Default::default();
-            self.creature_models.clear();
-            #[cfg(feature = "item-studio")]
-            if let Some(order) = &mut self.capture_order {
-                order.clear();
-            }
-        }
+        Herd::draw_layers(pass, self.creature_models.values());
     }
 
     pub fn clear(&mut self) {

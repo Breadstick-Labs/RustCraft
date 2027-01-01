@@ -153,7 +153,9 @@ fn horse_coats_and_equipment_are_distinct_and_repeatable_on_a_warm_stage() -> Re
         night.night = true;
         assert!(saved != night.image(&mut stage)?);
     }
-    assert_eq!(frames.len(), 2 * (70 + 1 + 12 + 3));
+    let coats = 2 * horse::COATS.len() * horse::MARKINGS.len();
+    let equipment = 1 + 2 * horse::PLATES.len() + 3;
+    assert_eq!(frames.len(), Look::ALL.len() * (coats + equipment));
     Ok(())
 }
 
@@ -256,12 +258,12 @@ fn nautilus_mounts_use_only_shell_armor_and_keep_their_coat() -> Result<()> {
                 look.rider = ridden.then_some(0);
                 let layers = CreatureModel::tack(kind, &look).collect::<Vec<_>>();
                 assert_eq!(layers.len(), 2);
-                assert_eq!(layers[0].tack_layer(), Some(0));
-                assert_eq!(layers[1].tack_layer(), Some(1 + u8::from(ridden)));
-                for ornate in [false, true] {
+                assert_eq!(layers[0].attachment_layer(), Some(0));
+                assert_eq!(layers[1].attachment_layer(), Some(1 + u8::from(ridden)));
+                {
                     for &layer in &layers {
                         let mut v = Vec::new();
-                        layer.append_with_style(&mut v, [0.; 3], ornate);
+                        layer.append(&mut v, [0.; 3]);
                         assert!(!v.is_empty() && v.iter().all(|p| (0.2..1.25).contains(&p.pos[1])));
                     }
                 }
@@ -273,7 +275,7 @@ fn nautilus_mounts_use_only_shell_armor_and_keep_their_coat() -> Result<()> {
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
-fn nautilus_taming_saddles_and_plates_remain_distinct_in_both_looks() -> Result<()> {
+fn nautilus_taming_saddles_and_plates_remain_distinct() -> Result<()> {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let state = export::headless(&WgpuConfiguration::default())?;
     let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
@@ -362,11 +364,11 @@ fn donkey_and_mule_chests_layer_with_the_saddle_only_on_adults() -> Result<()> {
             look.rider = ridden.then_some(0);
             let layers = CreatureModel::tack(kind, &look).collect::<Vec<_>>();
             assert_eq!(layers.len(), 2);
-            assert_eq!(layers[0].tack_layer(), Some(0));
-            assert_eq!(layers[1].tack_layer(), Some(1 + u8::from(ridden)));
-            for ornate in [false, true] {
+            assert_eq!(layers[0].attachment_layer(), Some(0));
+            assert_eq!(layers[1].attachment_layer(), Some(1 + u8::from(ridden)));
+            {
                 let mut v = Vec::new();
-                layers[0].append_with_style(&mut v, [0.; 3], ornate);
+                layers[0].append(&mut v, [0.; 3]);
                 assert!(v.iter().all(|p| (0.0..1.6).contains(&p.pos[1])));
                 for sign in [-1., 1.] {
                     assert!(v.iter().any(|p| sign * p.pos[0] > 0.4));
@@ -407,9 +409,9 @@ fn llama_chests_fit_every_strength_alongside_carpet() -> Result<()> {
                 continue;
             }
             assert_eq!(layers.len(), 2);
-            for ornate in [false, true] {
+            {
                 let mut v = Vec::new();
-                layers[1].append_with_style(&mut v, [0.; 3], ornate);
+                layers[1].append(&mut v, [0.; 3]);
                 assert!(v.iter().all(|p| (0.0..1.6).contains(&p.pos[1])));
                 for sign in [-1., 1.] {
                     assert!(v.iter().any(|p| sign * p.pos[0] > 0.60));
@@ -422,13 +424,13 @@ fn llama_chests_fit_every_strength_alongside_carpet() -> Result<()> {
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
-fn donkey_and_mule_chests_are_visible_in_both_looks() -> Result<()> {
+fn donkey_and_mule_chests_are_visible() -> Result<()> {
     render_packs(["Donkey", "Mule"], "saddle")
 }
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
-fn llama_chests_are_visible_in_both_looks() -> Result<()> {
+fn llama_chests_are_visible() -> Result<()> {
     render_packs(["Llama", "TraderLlama"], "carpet 7")
 }
 

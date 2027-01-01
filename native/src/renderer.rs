@@ -16,7 +16,7 @@ pub(crate) mod studio;
 mod timing;
 pub(crate) mod weather;
 
-use crate::textures::{Art, Look};
+use crate::textures::Art;
 use actors::Actors;
 /// Each viewer can hold one lid open. Pairs share a single transform.
 pub(crate) type ChestLids = [[[f32; 4]; 2]; 32];
@@ -129,9 +129,13 @@ pub struct TerrainGpu {
 }
 
 impl TerrainGpu {
-    pub fn new(state: &RenderState, art: &Art) -> Self {
-        let (bindings, layout) = Bindings::new(state, &art.terrain);
-        let (pipelines, contacts) = Pipelines::new(state, &layout);
+    pub fn new(state: &RenderState, art: &Art, inventory: Option<&egui::Context>) -> Self {
+        let sheets = crate::textures::TerrainSheets::new(&art.terrain);
+        if let Some(ctx) = inventory {
+            crate::item_art::PreparedIcons::new(&sheets).install(ctx);
+        }
+        let (bindings, layout) = Bindings::new(state, art, sheets);
+        let (pipelines, contacts) = Pipelines::new(state, &layout, art.mob_cutouts);
         Self {
             clouds: Default::default(),
             weather: Default::default(),
@@ -142,7 +146,7 @@ impl TerrainGpu {
             marks: Vec::new(),
             lids: Default::default(),
             bells: Default::default(),
-            actors: Actors::new(&state.device, contacts, art.look == Look::Storybook),
+            actors: Actors::new(&state.device, contacts),
             world_pass: WorldPass::new(state.target_format),
             bindings,
             pipelines,
@@ -218,9 +222,33 @@ impl TerrainGpu {
         self.actors.block_effect(debris::Burst::dust(cell, tick));
     }
 
-    pub fn apply_art(&mut self, queue: &wgpu::Queue, art: &Art) {
-        self.actors.set_look(art.look == Look::Storybook);
-        crate::textures::upload(queue, &self.bindings.atlas, &art.terrain);
+    pub fn terrain_snapshot(&self) -> image::RgbaImage {
+        self.bindings.terrain.clone()
+    }
+
+    #[cfg(all(feature = "item-studio", any(test, target_arch = "wasm32")))]
+    pub fn apply_art(&mut self, queue: &wgpu::Queue, art: &Art) -> bool {
+        self.apply_edit(queue, art, None)
+    }
+
+    /// Returns true when the same edit must replace terrain-derived thumbnails.
+    pub(crate) fn apply_edit(
+        &mut self,
+        queue: &wgpu::Queue,
+        art: &Art,
+        prepared: Option<&crate::textures::TerrainUpdate>,
+    ) -> bool {
+        self.upload_art(queue, art, prepared)
+    }
+
+    fn upload_art(
+        &mut self,
+        queue: &wgpu::Queue,
+        art: &Art,
+        prepared: Option<&crate::textures::TerrainUpdate>,
+    ) -> bool {
+        self.pipelines.mob_cutouts = art.mob_cutouts;
+        self.bindings.upload_art(queue, art, prepared)
     }
 
     pub fn upload_skin(&self, queue: &wgpu::Queue, layer: u32, rgba: &[u8]) {

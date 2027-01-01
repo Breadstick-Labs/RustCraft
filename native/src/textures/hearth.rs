@@ -1,7 +1,9 @@
 //! Four logs around a bed of broken charcoal. Both cold hearths share
 //! the same model. Advance the two fuel and two flame strips in lockstep,
 //! restarting at frame zero after twelve frames.
-use super::{Look, Rgba, RgbaImage, builtin};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, is_original_face};
 
 pub(crate) const FIRST: u32 = 2377;
 pub(crate) const TOP: u32 = 2080;
@@ -57,14 +59,6 @@ const CLASSIC: Palette = Palette {
     soul: [0x113664,0x096285,0x008d9e,0x00b9c8,0x13dedc,0x5cf6ee,0x98fffa,0xe2ffff],
 };
 
-#[rustfmt::skip]
-const STORY: Palette = Palette {
-    wood: [0x29172c,0x492338,0x74373a,0x99503c,0xb56b41,0xd88b4c,0xf3aa63,0xffcf80,0xffedaf],
-    ash: [0x170f21,0x332039,0x55405d,0x786184],
-    fire: [0x98263d,0xca3339,0xf45132,0xff8432,0xffae39,0xffd758,0xffef91,0xffffe4],
-    soul: [0x202563,0x2853a8,0x167bc6,0x069fd5,0x06d5d7,0x51f2ce,0xa0ffe6,0xf2fff3],
-};
-
 // World side UVs start at row 9 for the upper course, 13 for the lower.
 // Two sawn faces at each height, with a nick and an off-center heart.
 const CUTS: [&[u8; 16]; 7] = [
@@ -85,40 +79,22 @@ const RIDGES: [&[u8; 16]; 7] = [
     b"3122223333211222",
     b"1011001111000111",
 ];
-const CURLS: [&[u8; 16]; 7] = [
-    b"3444554443334554",
-    b"2344432234443222",
-    b"2122233332112232",
-    b"1111110001111111",
-    b"2333344444433332",
-    b"3222221112233222",
-    b"1110001111100111",
-];
 
 // The upper and lower rails use the same long split, rotated into
 // world X or Z. Turn the second rail end to end to break the repeat.
-fn grain(story: bool, mut u: usize, v: usize) -> usize {
+fn grain(mut u: usize, v: usize) -> usize {
     let across = if v >= 8 {
         u = 15 - u;
         15 - v
     } else {
         v
     };
-    let top = if story {
-        [
-            b"3344444333444433",
-            b"4555566555443554",
-            b"2233444322223443",
-            b"2211112221111122",
-        ]
-    } else {
-        [
-            b"3244333344443332",
-            b"4555444323455554",
-            b"3322233344322123",
-            b"2111101222110111",
-        ]
-    };
+    let top = [
+        b"3244333344443332",
+        b"4555444323455554",
+        b"3322233344322123",
+        b"2111101222110111",
+    ];
     usize::from(top[across.clamp(1, 4) - 1][u] - b'0')
 }
 
@@ -187,7 +163,7 @@ fn portrait(x: usize, y: usize, soul: bool) -> u8 {
 
 // Each tongue bows as its tip rises. Roots stay on the coal bed while
 // the three crests exchange height. A narrow fork marks the soul fire.
-fn flame(x: i32, y: i32, frame: u32, soul: bool, story: bool) -> Option<usize> {
+fn flame(x: i32, y: i32, frame: u32, soul: bool) -> Option<usize> {
     const WAVE: [i32; 12] = [0, 1, 1, 2, 2, 1, 0, -1, -2, -2, -1, -1];
     let wave = |t: u32| WAVE[(t % FRAMES) as usize];
     let roots: [(i32, i32, u32); 3] = if soul {
@@ -204,7 +180,7 @@ fn flame(x: i32, y: i32, frame: u32, soul: bool, story: bool) -> Option<usize> {
         }
         // Keep the foot narrow. The hottest part of each curling tongue
         // rolls up through the middle before the edges fade to red or blue.
-        let phase = t + ((15 - y) / 2) as u32 + u32::from(story);
+        let phase = t + ((15 - y) / 2) as u32;
         let center = match y {
             14.. => root.clamp(6, 9),
             12.. => root.clamp(5, 10),
@@ -222,7 +198,7 @@ fn flame(x: i32, y: i32, frame: u32, soul: bool, story: bool) -> Option<usize> {
         let edge = radius - (center - x).abs();
         if edge >= 0 {
             let core = (depth + 3 * edge + y / 4 + wave(phase + 3)) / 4;
-            heat = heat.max(1 + core + i32::from(story && edge > 0));
+            heat = heat.max(1 + core);
         }
     }
     (heat >= 0).then(|| heat.min(7) as usize)
@@ -231,14 +207,14 @@ fn flame(x: i32, y: i32, frame: u32, soul: bool, story: bool) -> Option<usize> {
 pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     let mut sheet = RgbaImage::new(256, HEIGHT);
     for parent in [LOG, CUT, FIRE] {
-        let look = builtin(pack, parent / 3, parent % 3);
-        let story = look == Some(Look::Storybook);
-        let p = if story { &STORY } else { &CLASSIC };
+        let look = is_original_face(pack, parent / 3, parent % 3);
+
+        let p = &CLASSIC;
         for y in 0..16usize {
             for x in 0..16usize {
                 let (u, v) = (x as u32, y as u32);
                 let mut wash = [0; 3];
-                if look.is_none() {
+                if !look {
                     let shade = pack[(parent % 16 * 16 + u, parent / 16 * 16 + v)];
                     let base = super::pixel(parent / 3, parent % 3, u, v);
                     for c in 0..3 {
@@ -261,11 +237,11 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                     continue;
                 }
                 if parent == LOG {
-                    let bark = if story { &CURLS } else { &RIDGES };
+                    let bark = &RIDGES;
                     let ridged = p.wood[usize::from(bark[row][x] - b'0')];
                     put(BARK, ridged);
-                    put(ALONG_X, p.wood[grain(story, x, y)]);
-                    put(ALONG_Z, p.wood[grain(story, y, x)]);
+                    put(ALONG_X, p.wood[grain(x, y)]);
+                    put(ALONG_Z, p.wood[grain(y, x)]);
                     put(CHAR, fuel(p, None, x, y));
                     let scorched = (5..11).contains(&x);
                     let inner = if scorched {
@@ -300,7 +276,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                     }
                     for frame in 0..FRAMES {
                         put(base + frame, fuel(p, Some((ramp, frame)), x, y));
-                        if let Some(heat) = flame(x as i32, y as i32, frame, soul, story) {
+                        if let Some(heat) = flame(x as i32, y as i32, frame, soul) {
                             put(start + frame, ramp[heat]);
                         }
                     }
@@ -372,9 +348,8 @@ mod tests {
     #[test]
     fn fire_returns_to_the_first_frame_and_stays_on_the_coals() {
         for look in Look::ALL {
-            let story = look == Look::Storybook;
             let art = sheet(&look.terrain());
-            let p = if story { &STORY } else { &CLASSIC };
+            let p = &CLASSIC;
             let mut seen = std::collections::HashSet::new();
             for start in [FLAME, SOUL_FLAME, COALS, SOUL_COALS] {
                 let soul = matches!(start, SOUL_COALS | SOUL_FLAME);
@@ -388,8 +363,7 @@ mod tests {
                                 if y == 15 {
                                     assert_eq!(rgba[3] > 0, (5..11).contains(&x));
                                 }
-                                flame(x as i32, y as i32, frame + FRAMES, soul, story)
-                                    .map(|i| ramp[i])
+                                flame(x as i32, y as i32, frame + FRAMES, soul).map(|i| ramp[i])
                             } else {
                                 Some(fuel(
                                     p,

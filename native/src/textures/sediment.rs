@@ -1,6 +1,8 @@
 //! The host grain survives brushing. Drift marks lengthen into fissures
 //! on all six sides, independently of which face is yielding the find.
-use super::{Look, Rgba, RgbaImage, builtin};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage};
 use rustcraft_voxel::Block;
 
 pub(crate) const FIRST: u32 = 3401;
@@ -60,7 +62,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
     for (id, seams) in [(12, SAND), (13, GRAVEL)] {
         for face in 0..3 {
             let tile = id * 3 + face;
-            let story = builtin(pack, id, face) == Some(Look::Storybook);
+
             for stage in 0..4 {
                 let slot = (id - 12) * 12 + stage * 3 + face;
                 for i in 0..256 {
@@ -75,9 +77,7 @@ pub(crate) fn sheet(pack: &RgbaImage) -> RgbaImage {
                         if open(x, y) {
                             c.saturating_sub(depth)
                         } else if open(x, y + 15) {
-                            c.saturating_add(if story { 30 } else { 20 })
-                        } else if story && open(x + 15, y) {
-                            c.saturating_sub(depth / 3)
+                            c.saturating_add(20)
                         } else {
                             c
                         }
@@ -117,7 +117,7 @@ fn archaeology_faces_keep_their_pack_and_progress_on_every_pose() {
                     let original = pack[(parent % 16 * 16 + i % 16, parent / 16 * 16 + i / 16)];
                     let pixel = sheet[(slot % 16 * 16 + i % 16, slot / 16 * 16 + i / 16)];
                     assert_eq!(pixel[3], 255);
-                    // Count seams, excluding the lighter bevel in Storybook.
+                    // Count seams.
                     let threshold = [24, 36, 44, 48][stage as usize];
                     if original[0].saturating_sub(pixel[0]) >= threshold {
                         marked += 1;

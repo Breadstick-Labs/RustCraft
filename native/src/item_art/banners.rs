@@ -1,6 +1,6 @@
 //! Draw runs of a dyed cloth face from the installed pack. No persistent
 //! textures per design and no per-pixel flat colors hiding the weave.
-use super::{BlockIcon, icon_tile, installed_icons, quad};
+use super::{BlockIcon, installed_icons, quad};
 use crate::textures::pennants::masks::colors;
 use eframe::egui::{self, Pos2, Rect};
 use rustcraft_survival::Stack;
@@ -11,8 +11,7 @@ pub(crate) fn cloth(p: &egui::Painter, rect: Rect, stack: Stack) {
         return;
     };
     let base = Block::from_launch_id(stack.id).unwrap();
-    let mut mesh =
-        egui::Mesh::with_texture(BlockIcon::new(base, icon_tile(base, 0), &icons.pages).texture);
+    let mut mesh = egui::Mesh::with_texture(BlockIcon::new(base, &icons.pages).texture);
     let (upper, lower) = rect.split_top_bottom_at_fraction(0.5);
     for (face, half) in [upper, lower].into_iter().enumerate() {
         append(
@@ -45,7 +44,7 @@ pub(crate) fn append(
     };
     let palette: [BlockIcon; 16] = std::array::from_fn(|i| {
         let block = Block::from_launch_id(4257 + i as u16).unwrap();
-        BlockIcon::new(block, icon_tile(block, 0), &icons.pages)
+        BlockIcon::new(block, &icons.pages)
     });
     let dyes = colors(stack);
     let point =
@@ -102,10 +101,8 @@ fn every_loom_motif_uses_the_ordered_dyes_on_both_icon_faces() {
                 assert!(dyes.contains(&base) && dyes.contains(&dye));
                 assert!(unique.insert(dyes));
                 for face in [0, 1] {
-                    let mut mesh = egui::Mesh::with_texture(
-                        BlockIcon::new(block(base), icon_tile(block(base), 0), &icons.pages)
-                            .texture,
-                    );
+                    let mut mesh =
+                        egui::Mesh::with_texture(BlockIcon::new(block(base), &icons.pages).texture);
                     let r = Rect::from_min_size(Pos2::ZERO, egui::Vec2::splat(16.));
                     append(
                         &ctx,

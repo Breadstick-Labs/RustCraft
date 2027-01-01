@@ -908,10 +908,7 @@ at 8 camera smooth 0.4, 1.4, 2.8 | 0, 0.5, 0 | 43
     }
     let art = take(
         source,
-        &Art {
-            look: Look::Classic,
-            terrain: loaded,
-        },
+        &Art::with_terrain(Look::Classic, loaded),
         "art",
         None,
     )?;
@@ -1165,7 +1162,7 @@ fn cage_creature_paint_is_independent_of_terrain_masks() -> Result<()> {
          camera 0,0.4,5 | 0,0.4,0 | 16\n",
     )?;
     let view = |level| -> Result<_> {
-        let mut art = Art::builtin(Look::Storybook);
+        let mut art = Art::with_terrain(Look::Classic, crate::textures::repainted());
         // Joint indices 0 and 1 must never select the air or concrete masks.
         for x in 16..48 {
             for y in 0..16 {
@@ -1245,8 +1242,8 @@ show blue off
 at 1 show blue on
 ";
     let state = export::headless(&WgpuConfiguration::default())?;
-    let art = Art::default();
-    for cue in ["", "pack storybook", "at 1 pack storybook left 2"] {
+    let art = Art::with_terrain(Look::Classic, textures::repainted());
+    for cue in ["", "pack classic", "at 1 pack classic left 2"] {
         let film = Script::compile(&format!("{source}{cue}"), art.look, &Library::default())?;
         let mut reader = worker::Reader::new(state.clone(), film.size, &art)?;
         let mut seek = |n| reader.seek_checked(&film, n, &mut || Ok(()));
@@ -1261,6 +1258,64 @@ at 1 show blue on
             linear.image == direct.image,
             "fish order changed on seek with {cue:?}"
         );
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn named_terrain_keeps_cutout_depth_when_replaying_a_moving_cow() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let root = tempfile::tempdir()?;
+    let skins = root.path().join("herd");
+    std::fs::create_dir(&skins)?;
+    let cow = textures::mob::catalog().skin("Cow").unwrap();
+    image::RgbaImage::from_fn(cow.size.0, cow.size.1, |x, y| {
+        if (x + y) % 2 == 0 {
+            image::Rgba([18, 36, 235, 255])
+        } else {
+            image::Rgba([0; 4])
+        }
+    })
+    .save(skins.join("Cow.png"))?;
+    let art = Art::default()
+        .with_skins(Some(skins))
+        .map_err(anyhow::Error::msg)?;
+    assert!(art.mob_cutouts);
+    // An identical terrain PNG makes any change in the cow's color or
+    // depth on either side of the wipe observable against a clean take.
+    let png = root.path().join("ground.png");
+    art.terrain.save(&png)?;
+    let mut library = Library::default();
+    library.load("ground", png)?;
+    let source = "film 1
+size 320 180
+shot Pasture 4
+world 73 8 95 8 1
+stage meadow 6 6
+mob Scout Cow
+pose Scout -0.2,0,0
+at 3 pose Scout linear 0.2,0,0
+camera 2.1,1,-1.2 | 0,0.8,0 | 43
+";
+    let base = Script::parse(source)?;
+    let take = Script::compile_with_art(
+        &format!("{source}at 1 pack ground left 2\n"),
+        &art,
+        &library,
+    )?;
+    let mut plain = worker::Reader::new(state.clone(), base.size, &art)?;
+    let mut wiped = worker::Reader::new(state, take.size, &art)?;
+    for n in [0, 1, 2, 3, 2, 1] {
+        let a = plain.seek_checked(&base, n, &mut || Ok(()))?.image;
+        let b = wiped.seek_checked(&take, n, &mut || Ok(()))?.image;
+        ensure!(
+            a.pixels()
+                .filter(|p| p[2].saturating_sub(p[0]) > 90)
+                .count()
+                > 500
+        );
+        ensure!(a == b, "terrain cue changed the cow on frame {n}");
     }
     Ok(())
 }
@@ -1291,8 +1346,12 @@ at 8 camera smooth 0.35,1.4,3.6 | 0,0.75,0 | 50
     let reset =
         "shot Reset 2\nworld 73 8 95 8 1\nstage meadow 12 12\ncamera 0,1.6,3.7 | 0,0.75,0 | 51\n";
     let current = Art::default();
-    let target = Art::builtin(Look::Storybook);
-    let library = Library::default();
+    let target = Art::with_terrain(Look::Classic, crate::textures::repainted());
+    let mut library = Library::default();
+    let src = tempfile::tempdir()?;
+    let tile = src.path().join("sunset.png");
+    target.terrain.save(&tile)?;
+    library.load("sunset", tile)?;
     let control = Script::parse(&format!("{base}{reset}"))?;
     let render = |art| -> Result<Vec<image::RgbaImage>> {
         let mut reader = worker::Reader::new(state.clone(), control.size, art)?;
@@ -1303,7 +1362,7 @@ at 8 camera smooth 0.35,1.4,3.6 | 0,0.75,0 | 50
     let original = render(&current)?;
     let other = render(&target)?;
     for mode in ["instant", "left 4", "right 4", "diagonal 4"] {
-        let text = format!("{base}at 2 pack storybook {mode}\n{reset}");
+        let text = format!("{base}at 2 pack sunset {mode}\n{reset}");
         let film = Script::compile(&text, current.look, &library)?;
         let mut playback = worker::Reader::new(state.clone(), film.size, &current)?;
         let mut direct = worker::Reader::new(state.clone(), film.size, &current)?;

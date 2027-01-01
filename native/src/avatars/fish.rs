@@ -1,6 +1,6 @@
 //! Original swimmer meshes. One block is 32 units. The body faces -Z.
 //! Joints 40–43 identify the body, flexible tail and two pectoral fins.
-use super::{Vertex, cuboid};
+use super::rig::{Vertex, cuboid};
 use glam::{Quat, Vec3};
 use rustcraft_survival::{
     fish::{Fish, Pattern, Puff, Tropical},
@@ -10,22 +10,28 @@ use rustcraft_survival::{
 type Ink = u32;
 const EYE: Ink = 0x100f19;
 const PEARL: Ink = 0xf8f1ce;
-const INKS: [Ink; 16] = [
-    0xf2f4ee, 0xfe8935, 0xd34bbe, 0x4fc7dd, 0xffda35, 0xb6e838, 0xfb96b6, 0x556674, 0xadb7b0,
-    0x1aa3ae, 0x9f4acb, 0x4a5ae9, 0x97603d, 0x638d38, 0xdf3938, 0x302a39,
-];
+use super::reef::INKS;
 
+// Keep the authoring palette in RGB. A reef pigment carries the
+// swatch (base/accent) and gain separately to the final vertex.
+const REEF_BASE: u32 = 64 << 24;
+const REEF_ACCENT: u32 = 192 << 24;
 fn shade(c: Ink, level: f32) -> Ink {
-    let [_, r, g, b] = c.to_be_bytes();
+    let [slot, r, g, b] = c.to_be_bytes();
     let [red, green, blue] = [r, g, b].map(|v| (f32::from(v) * level) as u8);
-    u32::from_be_bytes([0, red, green, blue])
+    let gain = if slot == 0 {
+        0
+    } else {
+        (slot & 128) | ((level * 64.).round() as u8).min(127)
+    };
+    u32::from_be_bytes([gain, red, green, blue])
 }
 
-pub(super) fn draw(vertices: &mut Vec<Vertex>, at: Point, fish: Fish, ornate: bool) {
+pub(super) fn draw(vertices: &mut Vec<Vertex>, at: Point, fish: Fish) {
     let start = vertices.len();
     let mut model = Model {
         vertices,
-        ornate,
+
         hinge: 0.,
     };
     let mut scale = 1.;
@@ -51,13 +57,13 @@ pub(super) fn draw(vertices: &mut Vec<Vertex>, at: Point, fish: Fish, ornate: bo
 
 struct Model<'a> {
     vertices: &'a mut Vec<Vertex>,
-    ornate: bool,
+
     hinge: f32,
 }
 
 impl Model<'_> {
     fn piece(&mut self, center: Point, size: Point, ink: Ink, joint: u32) {
-        let [_, r, g, b] = ink.to_be_bytes();
+        let [swatch, r, g, b] = ink.to_be_bytes();
         let start = self.vertices.len();
         cuboid(
             self.vertices,
@@ -69,6 +75,12 @@ impl Model<'_> {
         );
         for v in &mut self.vertices[start..] {
             v.tile = joint;
+            if swatch != 0 {
+                v.pigment = super::rig::Pigment::Reef {
+                    accent: swatch >= 128,
+                    factor: (swatch & 127) * 2,
+                };
+            }
         }
     }
 
@@ -83,16 +95,9 @@ impl Model<'_> {
     }
 
     fn eyes(&mut self, [x, y, z]: Point, unit: f32) {
-        let rim = if self.ornate { 1.4 } else { 1.2 };
+        let rim = 1.2;
         self.both([x, y, z], [0.23, unit * rim, unit * rim], PEARL);
         self.both([x + 0.1, y, z], [0.25, unit, unit], EYE);
-        if self.ornate {
-            self.both(
-                [x + 0.22, y + unit * 0.24, z - unit * 0.22],
-                [0.1, unit * 0.25, unit * 0.25],
-                0xfffbe7,
-            );
-        }
     }
 
     fn fins(&mut self, [x, y, z]: Point, length: f32, ink: Ink) {
@@ -127,14 +132,6 @@ impl Model<'_> {
                 shade(ink, 1.08),
                 41,
             );
-            if self.ornate {
-                self.piece(
-                    [0., y + side * h * 0.42, hinge + len * 0.89],
-                    [0.72, h * 0.14, len * 0.22],
-                    shade(ink, 1.24),
-                    41,
-                );
-            }
         }
     }
 
@@ -151,11 +148,6 @@ impl Model<'_> {
         self.fins([2.35, 3.7, -5.], 4., 0xc7a375);
         self.body([0., 1.5, -11.8], [0.72, 2.8, 0.64], 0xf5dea9);
         self.both([2.58, 4.4, -6.2], [0.25, 3., 0.72], 0x87674c);
-        if self.ornate {
-            for (y, z) in [(7.1, -4.), (4.7, -1.5), (5.4, 2.), (7.15, 3.7)] {
-                self.both([2.61, y, z], [0.25, 0.8, 0.9], 0x805c45);
-            }
-        }
     }
 
     fn salmon(&mut self) {
@@ -172,13 +164,8 @@ impl Model<'_> {
         self.both([3., 6.35, -13.5], [0.32, 6.1, 1.36], 0x99783a);
         for i in 0..6 {
             let z = i as f32 * 3.6 - 9.4;
-            if self.ornate {
-                self.both([3.04, 8.5 - (i % 2) as f32, z], [0.18, 1.6, 2.8], 0xdb5050);
-            }
+
             self.both([3.1, 9.6, z + 0.69], [0.22, 0.92, 0.85], 0x623d3a);
-        }
-        if self.ornate {
-            self.body([0., 5.3, -19.], [5.3, 0.53, 0.33], 0x49342e);
         }
     }
 
@@ -214,20 +201,7 @@ impl Model<'_> {
         );
         self.body([0., y - r * 0.33, -r - 0.36], [2.75, 1.85, 1.3], 0x87532d);
         self.body([0., y - r * 0.33, -r - 1.], [1.75, 0.79, 0.21], 0x412a22);
-        if self.ornate {
-            // Face and cheek accents remain visible when the spines lie flat.
-            self.both(
-                [r * 0.62 - eye * 0.13, y + r * 0.15 + eye * 0.15, -r - 0.41],
-                [eye * 0.21, eye * 0.21, 0.12],
-                0xfffbe7,
-            );
-            self.both(
-                [r, y + r * 0.26, -r * 0.64],
-                [0.24, r * 0.42, r * 0.43],
-                0xd27b26,
-            );
-            self.body([0., y + r * 0.72, -r], [r * 0.68, r * 0.18, 0.23], 0xffce56);
-        }
+
         if puff == Puff::Calm {
             return;
         }
@@ -253,17 +227,12 @@ impl Model<'_> {
                 0xc98430,
             );
         }
-        if self.ornate {
-            for z in [-0.57, 0., 0.57] {
-                self.both([r, y + r * 0.72, z * r], [0.32, 1.45, 1.73], 0x905327);
-            }
-        }
     }
 
     fn reef(&mut self, t: Tropical) {
         let large = t.pattern.large();
-        let base = INKS[usize::from(t.base())];
-        let detail = INKS[usize::from(t.detail())];
+        let base = INKS[usize::from(t.base())] | REEF_BASE;
+        let detail = INKS[usize::from(t.detail())] | REEF_ACCENT;
         let half = if large { 5. } else { 3. };
         let y = 6.3;
         self.body([0., y, 0.], [4., 2. * half, 12.], base);
@@ -350,13 +319,5 @@ impl Model<'_> {
             }
         }
         self.eyes([2.15, y + 0.8, -4.5], 1.98);
-        if self.ornate {
-            self.body(
-                [0., y - half + 0.49, 0.],
-                [4.34, 0.9, 11.9],
-                shade(base, 1.3),
-            );
-            self.body([0., y - 1., -6.1], [2.4, 0.53, 0.38], shade(base, 0.46));
-        }
     }
 }

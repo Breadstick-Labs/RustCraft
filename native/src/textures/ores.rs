@@ -1,6 +1,8 @@
 //! Broken minerals embedded in the same rock as their neighbors.
 //! The two cuts through a deposit turn the crystals, never the host grain.
-use super::{Look, Rgba, RgbaImage, Tile, builtin, quarry};
+#[cfg(test)]
+use super::Look;
+use super::{Rgba, RgbaImage, Tile, is_original_face, quarry};
 use rustcraft_voxel::Block::Deepslate;
 
 pub(crate) const FIRST: u32 = 1897;
@@ -224,31 +226,23 @@ const FLAKES: Rows = [
     b"................",
 ];
 
-// The cooler shadows of Storybook collect into broader planes.
 // The changing redstone palette always follows the same set of cracks.
-fn deposit(id: u16, lit: bool, face: u32, story: bool) -> Tile {
-    let (rows, classic, painted): (&Rows, &[u32], &[u32]) = match id {
+fn deposit(id: u16, lit: bool, face: u32) -> Tile {
+    let (rows, classic): (&Rows, &[u32]) = match id {
         4103 => (
             if face == 0 { &LAYERS } else { &FOLDS },
             &[
                 0x2f2023, 0x422b2b, 0x573a34, 0x724c40, 0x936556, 0xb18a73, 0xd4b099,
             ],
-            &[
-                0x26172c, 0x43273a, 0x603744, 0x83474a, 0xa76455, 0xd39169, 0xffcf98,
-            ],
         ),
         4104 => (
             &COAL,
             &[0x07080d, 0x0c0e15, 0x191b22, 0x262935, 0x484f5c, 0x879099],
-            &[0x0c0812, 0x120d1d, 0x1d1328, 0x2f2042, 0x524361, 0x9788b4],
         ),
         4105 => (
             &DIAMOND,
             &[
                 0x113443, 0x105167, 0x137e96, 0x1ab0bc, 0x3fd6d1, 0x89f3e7, 0xebfff7,
-            ],
-            &[
-                0x26234b, 0x214271, 0x0f829d, 0x10babb, 0x40ebcb, 0xacfcd7, 0xffffef,
             ],
         ),
         4106 | 4110 => (
@@ -256,39 +250,30 @@ fn deposit(id: u16, lit: bool, face: u32, story: bool) -> Tile {
             &[
                 0x593524, 0x95501a, 0xcc771b, 0xefa726, 0xffcd43, 0xffe773, 0xfff8ca,
             ],
-            &[
-                0x50223b, 0x9b392b, 0xd56225, 0xff9823, 0xffc435, 0xffee77, 0xffffd9,
-            ],
         ),
         4107 => (
             &IRON,
             &[0x422e2b, 0x794632, 0xaa6849, 0xc89168, 0xdfaf89, 0xf2ccab],
-            &[0x432336, 0x803e42, 0xb06654, 0xd88e6c, 0xf2b57d, 0xffdbad],
         ),
         4108 => (
             &LAPIS,
             &[
                 0x101c38, 0x102c62, 0x144593, 0x1d5abd, 0x337bd6, 0x729fe9, 0xe2b86c,
             ],
-            &[
-                0x1d133c, 0x2d2368, 0x313ba6, 0x324fd0, 0x457df2, 0x87bcff, 0xffda6b,
-            ],
         ),
         4109 if lit => (
             &REDSTONE,
             &[0x681d25, 0xb02529, 0xf63c22, 0xff6a2a, 0xffab49, 0xffeca1],
-            &[0x741e36, 0xc02348, 0xff3843, 0xff7752, 0xffb65d, 0xffefac],
         ),
         4109 => (
             &REDSTONE,
             &[0x2d101c, 0x4d0e18, 0x8e0d1b, 0xc51723, 0xf43d34, 0xff8465],
-            &[0x2a0c27, 0x550c2e, 0xa40b34, 0xdb1733, 0xff3345, 0xff886d],
         ),
         _ => unreachable!(),
     };
     Tile {
         rows,
-        colors: if story { painted } else { classic },
+        colors: classic,
     }
 }
 
@@ -303,8 +288,8 @@ pub(crate) fn sheet(pack: &RgbaImage, rocks: &RgbaImage) -> RgbaImage {
         let id = if lit { 4109 } else { 4103 + (slot / 3) as u16 };
         let face = slot % 3;
         let parent = source(id, face);
-        let look = builtin(pack, parent / 3, face);
-        let art = deposit(id, lit, face, look == Some(Look::Storybook));
+        let look = is_original_face(pack, parent / 3, face);
+        let art = deposit(id, lit, face);
         // Both horizontal faces meet the end grain of upright deepslate.
         let slate = quarry::index(quarry::selector(Deepslate, face.min(1))).unwrap();
         for y in 0..16 {
@@ -329,9 +314,7 @@ pub(crate) fn sheet(pack: &RgbaImage, rocks: &RgbaImage) -> RgbaImage {
                     let delta =
                         (i32::from(chip[c]) - i32::from(base[c])) * i32::from(chip[3]) / 255;
                     match mineral {
-                        Some(rgb) if look.is_none() => {
-                            (i32::from(rgb[c]) + delta / 4).clamp(0, 255) as u8
-                        }
+                        Some(rgb) if !look => (i32::from(rgb[c]) + delta / 4).clamp(0, 255) as u8,
                         Some(rgb) => rgb[c],
                         None => (i32::from(base[c]) + delta) as u8,
                     }

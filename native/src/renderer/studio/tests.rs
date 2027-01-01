@@ -898,7 +898,7 @@ fn village_fittings_in_world_and_in_hand() -> anyhow::Result<()> {
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
-fn craft_stations_in_both_looks_and_every_loom_direction() -> anyhow::Result<()> {
+fn craft_stations_and_every_loom_direction() -> anyhow::Result<()> {
     use rustcraft_survival::Slot;
 
     let state = export::headless(&WgpuConfiguration::default())?;
@@ -907,14 +907,14 @@ fn craft_stations_in_both_looks_and_every_loom_direction() -> anyhow::Result<()>
     let scene = export::Readback::new(&state, [320, 320]);
     let icons = export::Readback::new(&state, [128, 128]);
     let entries = catalog::items();
-    let mut first_look = Vec::new();
-    for look in Look::ALL {
-        let art = Art::builtin(look);
+    let mut previous_models = Vec::new();
+    let repaint = Art::with_terrain(Look::Classic, crate::textures::repainted());
+    for (label, art) in [("Classic", Art::default()), ("Repaint", repaint)] {
         stage.gpu.apply_art(&state.queue, &art);
         item_art::install(&ctx, &art.terrain);
         let save = |name: String, frame: &image::RgbaImage| -> anyhow::Result<()> {
             if let Some(dir) = std::env::var_os("RUSTCRAFT_CRAFT_SCREENSHOTS") {
-                frame.save(Path::new(&dir).join(format!("{look:?}-{name}.png")))?;
+                frame.save(Path::new(&dir).join(format!("{label}-{name}.png")))?;
             }
             Ok(())
         };
@@ -984,14 +984,14 @@ fn craft_stations_in_both_looks_and_every_loom_direction() -> anyhow::Result<()>
                 if name == "near" {
                     assert!(!models.contains(&frame), "{block:?}");
                     assert!(
-                        !first_look.contains(&frame),
+                        !previous_models.contains(&frame),
                         "{block:?} unchanged on pack switch"
                     );
                     models.push(frame);
                 }
             }
         }
-        first_look = models;
+        previous_models = models;
         let mut seen = Vec::new();
         for id in [58, 4291, 4292, 4293] {
             let stack = Stack::one(id);
@@ -1208,7 +1208,7 @@ fn water_reaches_the_eye_on_both_sides_of_the_near_plane() -> anyhow::Result<()>
 
     let state = export::headless(&WgpuConfiguration::default())?;
     let target = export::Readback::new(&state, [128, 128]);
-    let mut gpu = TerrainGpu::new(&state, &Art::default());
+    let mut gpu = TerrainGpu::new(&state, &Art::default(), None);
     let mut world = World::new(7);
     let pos = ChunkPos { x: 0, z: 0 };
     world.install(pos, Column::empty_for(world.generator()));

@@ -146,7 +146,7 @@ export async function bridge(browser, url, address, out, first, rtt) {
   const contexts = []
   const pages = []
   const traffic = []
-  const looks = ['classic', 'storybook']
+  const looks = ['classic', 'classic']
   for (const look of looks) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
     contexts.push(context)
