@@ -66,7 +66,7 @@ if (hasStudio) {
   copyFileSync('node_modules/mediabunny/dist/bundles/mediabunny.min.mjs', 'dist/studio/mediabunny.mjs')
   copyFileSync('node_modules/mediabunny/LICENSE', 'dist/studio/mediabunny-license.txt')
   cpSync(engine + '/studio', 'dist/studio/engine', { recursive: true })
-  // A development preview can be used before its release tag exists.
+  // Link to the build commit when the release tag may not exist yet.
   const sha = process.env.RUSTCRAFT_BUILD_SHA
   const guide = /^[a-f0-9]{40}$/.test(sha) ? github + '/blob/' + sha + '/docs/shot-scripting.md' : fields.scriptGuide
   const workspace = readFileSync('public/studio/index.html', 'utf8').replace('{{scriptGuide}}', guide)
